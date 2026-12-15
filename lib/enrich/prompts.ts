@@ -458,7 +458,7 @@ export function pitchPrompt(
     ...(plan ? PLAN_RULES : []),
     ...(sweetSpot
       ? [
-          '- Write 40–80 words. End with an easy question inviting a reply; do not promise a page button or link that is unavailable. Use the evidence ledger as the only source of facts: name the one chosen service and one mechanism stated in that offer, ask one easy question. Mention a shared moment only if the note says it. Any unsupported detail must be omitted or asked as a question. Copy any title exactly. Never assume an unconfirmed identity or role. Do not ask to connect on LinkedIn when no lead name and profile are known.',
+          '- Write 40–80 words. End with an easy question inviting a reply; do not promise a page button or link that is unavailable. Use the evidence ledger as the only source of facts: name the one chosen service and one mechanism stated in that offer, ask one easy question. Mention a shared moment only if the note says it. Any unsupported detail must be omitted or asked as a question. Copy any title exactly. Never assume an unconfirmed identity or role. Do not ask to connect on LinkedIn when no lead name and profile are known. Prefer a closing question about how they handle the problem today, taken from the note, over a generic ask to connect or to save details. When the evidence ledger holds a LinkedIn title or role, use it exactly and let it shape the angle.',
         ]
       : []),
   ];
