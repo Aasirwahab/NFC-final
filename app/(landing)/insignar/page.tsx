@@ -4,9 +4,9 @@ import { CardStage } from '@/components/insignar/card-stage';
 import { Exploded } from '@/components/insignar/exploded';
 import { FiveDots } from '@/components/insignar/five-dots';
 import { PilotForm } from '@/components/insignar/pilot-form';
-import { ProspectPage } from '@/components/insignar/prospect-page';
+import { WorkflowDemo } from '@/components/insignar/workflow-demo';
 import { ManagerView } from '@/components/insignar/manager-view';
-import { exploded, faq, five, meta, page, pilot, steps } from './copy';
+import { exploded, faq, five, meta, pilot, steps } from './copy';
 import './insignar.css';
 
 export const metadata: Metadata = {
@@ -60,23 +60,7 @@ export default function InsignarPage() {
 
       <Hero />
 
-      <section className="sec" id="page">
-        <div className="wrap two">
-          <div>
-            <h2>{page.title}</h2>
-            <p className="lead">{page.lead}</p>
-            <div className="trust">
-              {page.trust.map((t) => (
-                <div key={t.h}>
-                  <b>{t.h}</b>
-                  <span>{t.p}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-          <ProspectPage />
-        </div>
-      </section>
+      <WorkflowDemo />
 
       <section className="sec" id="how">
         <div className="wrap">
