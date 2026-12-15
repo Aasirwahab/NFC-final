@@ -18,6 +18,7 @@ import {
   qualityGate,
   qualityGateV13,
   qualityGateSweetSpot,
+  usesFact,
   type GateFailure,
   type GateResult,
 } from './gate';
@@ -61,6 +62,7 @@ import {
 } from './research';
 import { hasConversation } from '@/lib/domain/pitch';
 import { snapshotSchema, type Snapshot } from './snapshot';
+import type { SiteCandidate } from '@/lib/lookup/company';
 
 /**
  * The enrichment pipeline: the `enrich` job handler (spec §14).
@@ -102,6 +104,7 @@ export type CommitOutcome = 'committed' | 'replay' | 'stale' | 'inactive' | 'mis
 export type RejectOutcome = 'rejected' | 'stale' | 'inactive' | 'missing';
 
 export type EnrichDeps = {
+  websiteSearch?(company: string, userId: string): Promise<SiteCandidate[] | null>;
   loadSnapshot(sessionId: string): Promise<unknown | null>;
   commit(input: {
     sessionId: string;
@@ -186,6 +189,9 @@ async function resolveDomain(snapshot: Snapshot, deps: EnrichDeps): Promise<Reso
   // The prospect's own work address is the next strongest evidence.
   const fromEmail = domainFromEmail(snapshot.session.prospect_email);
   if (fromEmail) return { domain: fromEmail, source: 'email' };
+
+  // With search enabled, never read an unconfirmed guessed site.
+  if (deps.websiteSearch) return { domain: null, source: null };
 
   const company = snapshot.session.prospect_company;
   const key = companyKey(company);
@@ -312,6 +318,16 @@ async function research(
   };
   const v13 = Boolean(deps.pitchV13 || deps.pitchSweetSpot);
   if (!site.text || !resolved.domain) {
+    if (deps.websiteSearch) {
+      return {
+        ...base,
+        extraction: {
+          status: !resolved.domain ? 'no_site' : site.pages.length ? 'empty' : 'fetch_failed',
+          proposed: 0,
+          kept: 0,
+        },
+      };
+    }
     return v13
       ? { ...base, evidence: [], extraction: { status: 'no_site', proposed: 0, kept: 0 } }
       : base;
@@ -343,6 +359,12 @@ async function research(
       facts: verifyFacts(output, site.text),
       model: deps.researchModel.id,
     };
+    if (deps.websiteSearch)
+      legacy.extraction = {
+        status: legacy.facts.length ? 'found' : 'empty',
+        proposed: output.facts.length,
+        kept: legacy.facts.length,
+      };
     await deps.cache.set(key, legacy, 7 * DAY);
     return legacy;
   }
@@ -571,6 +593,29 @@ export function createEnrichHandler(deps: EnrichDeps): JobHandler {
       async () => (await research(snapshot, resolved, site, deps, ctx)) as unknown as Json,
     )) as unknown as Research;
 
+    // Search results are suggestions only: they never feed domain resolution or the brief.
+    if (
+      deps.websiteSearch &&
+      snapshot.session.prospect_company &&
+      resolved.source !== 'website' &&
+      resolved.source !== 'email'
+    ) {
+      const suggestions = (await step('website-suggestions', 30_000, async () => {
+        const company = snapshot.session.prospect_company!;
+        const key = `website-suggestions:${companyKey(company)}`;
+        const cached = await deps.cache.get<SiteCandidate[]>(key);
+        if (cached) return cached as unknown as Json;
+        const result = await deps.websiteSearch!(company, snapshot.session.user_id).catch(
+          () => null,
+        );
+        if (result) await deps.cache.set(key, result.slice(0, 3), result.length ? DAY : 3600);
+        return result as unknown as Json;
+      })) as unknown as SiteCandidate[] | null;
+      found.websiteCandidates = (suggestions ?? []).slice(0, 3);
+      found.websiteSearchStatus =
+        suggestions === null ? 'unavailable' : suggestions.length ? 'found' : 'empty';
+    }
+
     // v13 uses only facts that carry a page URL and an exact quote span that is not a directive;
     // research without that (an old checkpoint) contributes no facts.
     const brief = composeBrief(
@@ -777,6 +822,10 @@ export function createEnrichHandler(deps: EnrichDeps): JobHandler {
       );
     }
     const { pitch, verdict, firstFailures, promptVersion } = drafted;
+
+    if (deps.websiteSearch && verdict.pass) {
+      stored.pitchFactCount = brief.facts.filter((fact) => usesFact(pitch, fact, brief)).length;
+    }
 
     const outcome = verdict.pass
       ? await deps.commit({

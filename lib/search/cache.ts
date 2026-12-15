@@ -12,7 +12,7 @@ export function withCache(search: SearchFn, ttlMs = 10 * 60_000, max = 200): Sea
   return async (query, options) => {
     const key = `${options?.count ?? ''}|${query}`;
     const hit = entries.get(key);
-    if (hit && Date.now() - hit.at < ttlMs) return hit.results;
+    if (!options?.bypassCache && hit && Date.now() - hit.at < ttlMs) return hit.results;
 
     const results = await search(query, options);
     if (results.length > 0) {

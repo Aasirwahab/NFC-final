@@ -165,6 +165,11 @@ export function DetailsForm({
       moreDetails.current.open = true;
     }
   }, [email, linkedin, website]);
+  useEffect(() => {
+    if (window.location.hash !== '#website' || !moreDetails.current) return;
+    moreDetails.current.open = true;
+    document.getElementById('website')?.scrollIntoView({ block: 'center' });
+  }, []);
   // Several areas can be ticked: the chips below are everything raised under any of them.
   const [selectedNiches, setSelectedNiches] = useState(() => parseNicheList(session.niche, niches));
   const niche = joinNiches(selectedNiches);
