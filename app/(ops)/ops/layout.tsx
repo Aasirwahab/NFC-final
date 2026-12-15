@@ -1,5 +1,7 @@
 import Link from 'next/link';
+import { signOutAction } from '@/app/(auth)/actions';
 import { Wordmark } from '@/components/brand';
+import { SignOutButton } from '@/components/sign-out-button';
 import { requireStaff } from '@/lib/auth/staff';
 
 /**
@@ -34,6 +36,7 @@ export default async function OpsLayout({ children }: LayoutProps<'/ops'>) {
               Rep app
             </Link>
             <span className="text-ink-3 hidden truncate text-[12px] sm:inline">{staff.email}</span>
+            <SignOutButton action={signOutAction} />
           </div>
         </div>
       </header>

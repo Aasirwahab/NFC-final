@@ -1,6 +1,10 @@
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
+import { signOutAction } from '@/app/(auth)/actions';
+import { SignOutButton } from '@/components/sign-out-button';
+import { isStaffEmail } from '@/lib/auth/staff-check';
 import { requireRep } from '@/lib/db/server';
+import { env } from '@/lib/env';
 import { parseBookingUrl } from '@/lib/booking/link';
 import { readOne } from '@/lib/db/read';
 import { serviceClient } from '@/lib/db/service';
@@ -96,6 +100,20 @@ export default async function SettingsPage() {
           </p>
         </SetupTile>
       </div>
+      <section className={styles.tile} aria-labelledby="account-heading">
+        <h2 id="account-heading" className={styles.label}>
+          Signed in as
+        </h2>
+        <p className="my-2 truncate">{rep.confirmedEmail}</p>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          {isStaffEmail(rep.confirmedEmail, env.STAFF_EMAILS) ? (
+            <Link href="/ops" className="text-[13px] underline underline-offset-2">
+              Operator console
+            </Link>
+          ) : null}
+          <SignOutButton action={signOutAction} />
+        </div>
+      </section>
     </div>
   );
 }
