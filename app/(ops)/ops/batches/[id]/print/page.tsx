@@ -7,6 +7,7 @@ import { qrUrl } from '@/lib/cards/urls';
 import { serviceClient } from '@/lib/db/service';
 import { env } from '@/lib/env';
 import { PrintButton } from './print-button';
+import { BlickSheets } from './blick-sheet';
 
 export const metadata = { title: 'QR labels · Operator console' };
 
@@ -15,9 +16,20 @@ export const metadata = { title: 'QR labels · Operator console' };
  * as the NFC sticker, so a scan and a tap open the same card and only the source
  * differs. The printed code under the QR is the backup when a phone cannot scan.
  */
-export default async function PrintPage({ params }: PageProps<'/ops/batches/[id]/print'>) {
+export default async function PrintPage({
+  params,
+  searchParams,
+}: PageProps<'/ops/batches/[id]/print'>) {
   await requireStaff();
   const { id } = await params;
+  const sp = await searchParams;
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  const sheet = one(sp.sheet) === 'blick';
+  const calibrate = sheet && one(sp.calibrate) === '1';
+  const num = (v: string | string[] | undefined) => {
+    const n = Number(one(v));
+    return Number.isFinite(n) ? Math.max(-5, Math.min(5, n)) : 0;
+  };
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const db = serviceClient();
 
@@ -43,6 +55,47 @@ export default async function PrintPage({ params }: PageProps<'/ops/batches/[id]
       }),
     })),
   );
+
+  if (sheet) {
+    const base = `/ops/batches/${id}/print?sheet=blick`;
+    return (
+      <div>
+        <div className="print:hidden">
+          <Link
+            href={`/ops/batches/${id}`}
+            className="text-ink-3 text-[13px] underline underline-offset-2"
+          >
+            Back to writing
+          </Link>
+          <h1 className="font-display text-ink mt-2 text-2xl font-bold tracking-tight">
+            Blick RS236511 sheets · {profile?.full_name ?? 'Rep'}
+          </h1>
+          <p className="text-ink-3 mt-1 text-[13px]">
+            A4, 65 labels per sheet (38.1 × 21.2 mm). Print at 100% scale, no fit to page, margins
+            none. Test on plain paper first and hold it against a real sheet. Nudge with
+            &amp;dx=0.5&amp;dy=-0.5 (mm). Cut along the orange dashed line: the 21 mm square with
+            the QR goes on the card&apos;s 23 mm QR tile and the rest is the offcut. Add
+            &amp;numbers=1 for the card number under the QR, &amp;qr=16 to set the QR size in mm.
+          </p>
+          <p className="mt-2 flex gap-4 text-[13px] underline underline-offset-2">
+            <Link href={`${base}&calibrate=1`}>Calibration page</Link>
+            <Link href={base}>Real labels ({labels.length})</Link>
+          </p>
+          <div className="mt-3">
+            <PrintButton />
+          </div>
+        </div>
+        <BlickSheets
+          labels={labels.map((l) => ({ code: l.code, shown: printedCode(l.code), svg: l.svg }))}
+          calibrate={calibrate}
+          dx={num(sp.dx)}
+          dy={num(sp.dy)}
+          showNumber={one(sp.numbers) === '1'}
+          qrMm={Math.max(10, Math.min(19.2, Number(one(sp.qr)) || 19))}
+        />
+      </div>
+    );
+  }
 
   return (
     <div>
