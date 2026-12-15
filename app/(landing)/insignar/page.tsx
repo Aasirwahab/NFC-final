@@ -1,13 +1,12 @@
 import type { Metadata } from 'next';
 import { Hero } from '@/components/insignar/hero';
-import { FilmVideo } from '@/components/insignar/film-video';
 import { CardStage } from '@/components/insignar/card-stage';
 import { Exploded } from '@/components/insignar/exploded';
 import { FiveDots } from '@/components/insignar/five-dots';
 import { PilotForm } from '@/components/insignar/pilot-form';
 import { ProspectPage } from '@/components/insignar/prospect-page';
 import { ManagerView } from '@/components/insignar/manager-view';
-import { exploded, faq, film, five, meta, page, pilot, steps } from './copy';
+import { exploded, faq, five, meta, page, pilot, steps } from './copy';
 import './insignar.css';
 
 export const metadata: Metadata = {
@@ -79,13 +78,6 @@ export default function InsignarPage() {
         </div>
       </section>
 
-      <section className="sec dark" id="film" aria-labelledby="film-h">
-        <div className="wrap">
-          <h2 id="film-h">{film.title}</h2>
-          <FilmVideo />
-        </div>
-      </section>
-
       <section className="sec" id="how">
         <div className="wrap">
           <ol className="three">
@@ -150,7 +142,11 @@ export default function InsignarPage() {
         </div>
       </section>
 
-      <section className="sec faq" style={{ borderTop: '1px solid var(--line)', paddingTop: 56 }}>
+      <section
+        id="faq"
+        className="sec faq"
+        style={{ borderTop: '1px solid var(--line)', paddingTop: 56 }}
+      >
         <div className="wrap">
           <h2 style={{ marginBottom: 28 }}>{faq.title}</h2>
           {faq.items.map((f) => (

@@ -1,65 +1,43 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { film } from '@/app/(landing)/insignar/copy';
+import { useRef, useState, type RefObject } from 'react';
 
-export function FilmVideo() {
-  const box = useRef<HTMLDivElement>(null);
-  const video = useRef<HTMLVideoElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const [sound, setSound] = useState(false);
+export function FilmVideo({ videoRef }: { videoRef?: RefObject<HTMLVideoElement | null> }) {
+  const ownRef = useRef<HTMLVideoElement>(null);
+  const video = videoRef ?? ownRef;
+  const [started, setStarted] = useState(false);
+  const [error, setError] = useState(false);
 
-  useEffect(() => {
-    const element = video.current;
-    if (!element || !box.current) return;
-    // Entering the view starts playback and never touches the sound the visitor chose.
-    // Leaving the view pauses and re-mutes, so the film is never audible off screen.
-    const observer = new IntersectionObserver((entries) => {
-      if (entries[0]?.isIntersecting) {
-        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          element.play().catch(() => {});
-        }
-      } else {
-        element.pause();
-        element.muted = true;
-      }
-    });
-    observer.observe(box.current);
-    return () => observer.disconnect();
-  }, []);
-
-  const togglePlayback = () => {
-    if (video.current?.paused) video.current.play().catch(() => {});
-    else video.current?.pause();
-  };
-
-  // One tap must work: unmute and (re)start playback inside the same user gesture,
-  // because muted autoplay may have been blocked or paused. The label follows the
-  // element's real state (volumechange), never a guess.
-  const toggleSound = () => {
-    const element = video.current;
-    if (!element) return;
-    element.muted = !element.muted;
-    if (!element.muted) element.play().catch(() => {});
+  const play = () => {
+    const player = video.current;
+    if (!player) return;
+    void player
+      .play()
+      .then(() => player.focus())
+      .catch(() => setError(true));
   };
 
   return (
     <>
-      <div className="film-box" ref={box}>
+      <div className="film-box">
         <video
           ref={video}
           className="film-video"
-          poster="/insignar/film/poster-16x9.jpg"
-          aria-label={film.title}
-          muted
+          poster="/insignar/film/hero-product-cover.jpg"
+          aria-label="INSIGNAR introduction and follow-up demo"
+          aria-describedby="film-description"
+          width={1920}
+          height={1080}
+          controls
           playsInline
-          loop
-          preload="metadata"
-          onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
-          onVolumeChange={(event) => setSound(!event.currentTarget.muted)}
+          preload="none"
+          tabIndex={0}
+          onPlay={() => {
+            setStarted(true);
+            setError(false);
+          }}
+          onError={() => setError(true)}
         >
-          {/* Phones get the 720p cut (1.2 MB instead of 5.7 MB). */}
           <source
             src="/insignar/film/insignar-v11-16x9-720.mp4"
             type="video/mp4"
@@ -72,17 +50,32 @@ export function FilmVideo() {
             srcLang="en"
             label="English"
           />
+          Your browser does not support this video.{' '}
+          <a href="/insignar/transcript">Read the transcript</a>.
         </video>
+        {!started && !error && (
+          <button
+            className="film-play"
+            type="button"
+            onClick={play}
+            aria-label="Play INSIGNAR demo"
+          >
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true">
+              <path d="M8 4.5a.5.5 0 0 1 .76-.43l12 7.5a.5.5 0 0 1 0 .86l-12 7.5A.5.5 0 0 1 8 19.5z" />
+            </svg>
+          </button>
+        )}
       </div>
-      <div className="film-bar">
-        <button className="btn" type="button" onClick={togglePlayback}>
-          {playing ? film.pause : film.play}
-        </button>
-        <button className="btn ghost" type="button" onClick={toggleSound} aria-pressed={sound}>
-          {sound ? film.soundOff : film.soundOn}
-        </button>
-      </div>
-      <p className="note">{film.note}</p>
+      <p id="film-description" className="film-access">
+        {error && <span role="status">Unable to play the video. </span>}
+        <a href="/insignar/transcript">Read the transcript</a>
+        {error && (
+          <>
+            {' '}
+            or <a href="/insignar/film/insignar-v11-16x9.mp4">open the video</a>
+          </>
+        )}
+      </p>
     </>
   );
 }

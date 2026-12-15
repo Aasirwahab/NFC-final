@@ -10,13 +10,17 @@ export const meta = {
 };
 
 export const hero = {
-  eyebrow: 'Introduction software',
-  headline: 'Be the one they call back.',
+  eyebrow: 'From first hello to what’s next',
+  headline: 'Turn event conversations into',
+  headlineAccent: 'personal follow-up pages',
+  description:
+    'Note what matters. INSIGNAR prepares a page around their needs. Share it with a card tap or QR scan.',
+  videoCaption: 'One conversation. A personal next step.',
   subStrong: 'Turn event conversations into personal follow-up pages.',
   subSoft:
     'Note what they told you. INSIGNAR prepares a page about their problem and how you can help. Share the unlisted page with a card tap or QR scan.',
-  primary: 'Request a founding pilot',
-  secondary: 'Watch the film',
+  primary: 'Request a pilot',
+  secondary: 'Watch demo',
   assure: 'Founding pilot for UK teams: four weeks, ten numbered cards per rep.',
   chipCaption: 'What they told you',
   chipQuote: 'Tickets double after every release.',
