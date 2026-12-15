@@ -40,7 +40,7 @@ export function WorkflowDemo() {
   return (
     <section id="page" className={styles.section} aria-labelledby="workflow-heading">
       <div className={styles.container}>
-        <div className={styles.intro}>
+        <div className={styles.intro} data-reveal>
           <div>
             <h2 id="workflow-heading">Here’s what happens after a conversation.</h2>
             <p>
@@ -61,7 +61,12 @@ export function WorkflowDemo() {
           </button>
         </div>
 
-        <div className={styles.tabs} role="tablist" aria-label="Explore the follow-up workflow">
+        <div
+          id="how"
+          className={styles.tabs}
+          role="tablist"
+          aria-label="Explore the follow-up workflow"
+        >
           {stages.map((item, index) => (
             <button
               key={item}
@@ -82,7 +87,7 @@ export function WorkflowDemo() {
           ))}
         </div>
 
-        <div className={styles.workspace}>
+        <div className={styles.workspace} data-reveal>
           <aside className={styles.sidebar} aria-label="Illustrative application sidebar">
             <div className={styles.wordmark}>
               <i />

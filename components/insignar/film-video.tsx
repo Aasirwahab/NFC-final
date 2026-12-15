@@ -28,7 +28,7 @@ export function FilmVideo({ videoRef }: { videoRef?: RefObject<HTMLVideoElement 
           aria-describedby="film-description"
           width={1920}
           height={1080}
-          controls
+          controls={started || error}
           playsInline
           preload="none"
           tabIndex={0}
@@ -66,6 +66,9 @@ export function FilmVideo({ videoRef }: { videoRef?: RefObject<HTMLVideoElement 
           </button>
         )}
       </div>
+      <noscript>
+        <a href="/insignar/film/insignar-v11-16x9.mp4">Open the demo video</a>
+      </noscript>
       <p id="film-description" className="film-access">
         {error && <span role="status">Unable to play the video. </span>}
         <a href="/insignar/transcript">Read the transcript</a>

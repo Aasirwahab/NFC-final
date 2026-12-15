@@ -166,29 +166,28 @@ export const five = {
 
 export const pilot = {
   title: 'Your next ten introductions, done properly.',
-  offer: ['Ten numbered cards per rep', 'Four weeks', 'A written scorecard at the end'],
+  offer: ['Four weeks', 'Ten numbered cards per rep', 'Written pilot scorecard'],
   outline: '',
   trust: 'You add the details. INSIGNAR prepares the page. You choose who gets the card.',
   form: {
     name: 'Your name',
     email: 'Work email',
     company: 'Company',
-    reps: 'Team size (just you is fine)',
-    submit: 'Request a founding pilot',
+    reps: 'Team size',
+    submit: 'Request a pilot',
     sending: 'Sending…',
     success: 'Thanks. We have your request and will be in touch to arrange your pilot.',
     error: 'Something went wrong. Please check your details and try again.',
-    privacyLine: 'We use these details only to arrange your pilot. Remove them any time.',
-    privacy: 'How we handle your details',
+    privacy: 'Privacy policy',
   },
 };
 
 export const faq = {
-  title: 'Short answers.',
+  title: 'Frequently asked questions',
   items: [
     {
-      q: "I don't have time.",
-      a: 'Add a few notes after the conversation, while the details are fresh.',
+      q: 'How do I get access?',
+      a: 'Send a pilot request. We’ll follow up to discuss whether the pilot fits your work.',
     },
     {
       q: 'What if their phone has no NFC?',
@@ -199,8 +198,12 @@ export const faq = {
       a: 'A digital business card shares your contact details. INSIGNAR gives the prospect a page about their problem, with a way to reply or book when it’s set up.',
     },
     {
-      q: 'Will it feel creepy?',
+      q: 'What information does INSIGNAR use?',
       a: 'The page starts with the details you add and can use public company information. You can edit the details, and they can request removal from the page.',
+    },
+    {
+      q: 'How much does it cost?',
+      a: 'Ask us about pilot terms when you request access.',
     },
   ],
 };
@@ -212,9 +215,9 @@ export const nav = {
 };
 
 export const footer = {
-  line: 'INSIGNAR. Make every introduction count.',
-  privacy: 'Privacy',
-  readFilm: 'Read the film',
-  facts: 'Facts',
-  compare: 'vs digital business cards',
+  line: 'Personal follow-up pages for the conversations that matter.',
+  privacy: 'Privacy policy',
+  readFilm: 'Demo transcript',
+  facts: 'Product facts',
+  compare: 'Compare digital business cards',
 };

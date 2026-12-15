@@ -44,6 +44,7 @@
   background: #f0eee9;
 }
 .tabs {
+  scroll-margin-top: var(--head-h);
   display: flex;
   gap: 12px;
   border-bottom: 1px solid var(--line);
@@ -418,6 +419,19 @@
   font-size: 11px;
   line-height: 1.6;
 }
+@media (prefers-reduced-motion: no-preference) {
+  .stage {
+    animation: stage-enter 240ms ease-out;
+  }
+}
+@keyframes stage-enter {
+  from {
+    opacity: 0.65;
+  }
+  to {
+    opacity: 1;
+  }
+}
 @media (max-width: 1100px) {
   .workspace {
     grid-template-columns: 126px minmax(0, 1fr) 210px;
@@ -451,7 +465,7 @@
 }
 @media (max-width: 640px) {
   .section {
-    padding: 40px 0 44px;
+    padding: 28px 0 30px;
   }
   .intro {
     display: block;
@@ -468,11 +482,12 @@
   }
   .tabs {
     gap: 0;
-    justify-content: space-between;
-    margin: 20px 0;
+    margin: 14px 0;
   }
   .tabs button {
-    padding: 12px 8px;
+    flex: 1 1 0;
+    min-height: 44px;
+    padding: 8px 4px;
     font-size: 13px;
   }
   .workspace {
@@ -480,7 +495,7 @@
     padding: 4px;
   }
   .main {
-    padding: 14px;
+    padding: 12px;
     min-height: 0;
   }
   .person {
@@ -500,11 +515,11 @@
     padding: 4px 6px;
   }
   .stage {
-    padding-top: 16px;
+    padding-top: 12px;
   }
   .stage h3 {
     font-size: 18px;
-    margin-bottom: 14px;
+    margin-bottom: 10px;
   }
   .contextGrid {
     grid-template-columns: 1fr;
@@ -571,7 +586,7 @@
     justify-content: space-between;
     gap: 14px;
     width: 100%;
-    min-height: 64px;
+    min-height: 52px;
     padding: 12px 0;
     border: 0;
     background: transparent;

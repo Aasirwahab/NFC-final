@@ -34,7 +34,7 @@ export function PilotForm() {
   };
   const msg = status === 'success' ? f.success : status === 'error' ? f.error : '';
   return (
-    <form className="pf" onSubmit={onSubmit}>
+    <form className="pf" aria-label="Pilot request" data-reveal onSubmit={onSubmit}>
       <label>
         {f.name}
         <input name="name" autoComplete="name" required maxLength={100} />
@@ -48,8 +48,16 @@ export function PilotForm() {
         <input name="company" autoComplete="organization" required maxLength={120} />
       </label>
       <label>
-        {f.reps}
-        <input name="reps" inputMode="numeric" pattern="[0-9]*" maxLength={4} />
+        <span className="pf-label">
+          {f.reps} <span>optional</span>
+        </span>
+        <input
+          name="reps"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          maxLength={4}
+          placeholder="e.g. 1"
+        />
       </label>
       <input
         name="website"
@@ -62,11 +70,11 @@ export function PilotForm() {
       <button type="submit" className="btn" disabled={status === 'sending'}>
         {status === 'sending' ? f.sending : f.submit}
       </button>
-      <small>{f.privacyLine}</small>
       <p className="msg" role="status" aria-live="polite">
         {msg}
       </p>
-      <small>
+      <small className="pf-privacy">
+        We’ll use your details to follow up about the pilot.{' '}
         <Link href="/privacy">{f.privacy}</Link>
       </small>
     </form>

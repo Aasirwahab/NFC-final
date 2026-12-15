@@ -60,7 +60,7 @@ export function Hero() {
             </button>
           </div>
         </div>
-        <figure className="hero-film" id="film" aria-label="See INSIGNAR in action">
+        <figure className="hero-film" id="film" aria-label="See INSIGNAR in action" data-reveal>
           <FilmVideo videoRef={video} />
           <figcaption>{hero.videoCaption}</figcaption>
         </figure>

@@ -8,7 +8,7 @@ import { nav } from '@/app/(landing)/insignar/copy';
 const sections = [
   { href: '/#page', label: 'Product' },
   { href: '/#how', label: 'How it works' },
-  { href: '/#five', label: 'For teams' },
+  { href: '/#teams', label: 'For teams' },
   { href: '/#faq', label: 'FAQs' },
 ];
 
