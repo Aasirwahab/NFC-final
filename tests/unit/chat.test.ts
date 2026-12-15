@@ -52,6 +52,7 @@ describe('chatContext', () => {
     const prompt = chatInstructions(context);
     expect(prompt).toContain('"event":"Plant Hire Expo"');
     expect(prompt).toContain('"repTitle":"Founder"');
+    expect(prompt).toContain('never say "we met"');
     const bare = chatContext({ ...snapshot, event: null, rep: null }, []);
     expect(bare.eventName).toBeNull();
     expect(bare.repTitle).toBeNull();
