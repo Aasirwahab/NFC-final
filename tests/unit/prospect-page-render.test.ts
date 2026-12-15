@@ -204,7 +204,8 @@ describe('the full page', () => {
     expect(page.match(/id="page-action-reply"/g)).toHaveLength(1);
     expect(at(page, 'Book a meeting')).toBeLessThan(at(page, 'id="page-action-reply"'));
     expect(page).toContain('Ask Sam to message you');
-    expect(page.match(/href="\/privacy"/g)).toHaveLength(1);
+    // The footer link plus the form's own consent line, now that the form is on the page.
+    expect(page.match(/href="\/privacy"/g)).toHaveLength(2);
   });
 
   it('puts the event line above the greeting', () => {
@@ -457,4 +458,59 @@ it('offers WhatsApp first, or direct email as the primary fallback without booki
   );
   expect(email).toMatch(/href="mailto:sam@buildrite.co.uk">Email Sam<\/a>/);
   expect(email).not.toContain('Reply on WhatsApp');
+});
+
+describe("the rep's own contact form", () => {
+  const custom = {
+    ...rep.contactForm,
+    title: 'Tell {first} what you need',
+    intro: 'A line from the rep.',
+    button: 'Send it to {first}',
+    questions: [
+      { id: 'q1', label: 'Which site are you on?', type: 'text', required: false, options: [] },
+      {
+        id: 'q2',
+        label: 'How soon?',
+        type: 'choice',
+        required: true,
+        options: ['This week', 'This month'],
+      },
+    ],
+  } as Owner['rep']['contactForm'];
+  const render = (
+    over: Record<string, unknown>,
+    repOver: Partial<Owner['rep']> = {},
+    preview = false,
+  ) =>
+    html(
+      createElement(ProspectView, {
+        resolved: prospect(over, { contactForm: custom, ...repOver }),
+        preview,
+      }),
+    );
+
+  it('shows the configured title, intro and questions inline, outside any <details>', () => {
+    const page = render({});
+    for (const t of [
+      'Tell Sam what you need',
+      'A line from the rep.',
+      'Which site are you on?',
+      'How soon?',
+      'This week',
+    ])
+      expect(page).toContain(t);
+    expect(page).not.toContain('Share your details');
+    const outside = page.replace(/<details[\s\S]*?<\/details>/g, '');
+    for (const t of ['Tell Sam what you need', 'Which site are you on?', 'This month'])
+      expect(outside).toContain(t);
+  });
+
+  it('is hidden when disabled, held, or in preview', () => {
+    for (const page of [
+      render({}, { contactForm: { ...custom, enabled: false } }),
+      render({ held: true, view: { state: 'held' } as never }),
+      render({}, {}, true),
+    ])
+      expect(page).not.toContain('Tell Sam what you need');
+  });
 });
