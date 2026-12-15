@@ -169,6 +169,19 @@ it('codes cannot be guessed past the sign-in limit', async () => {
   expect(mocks.verifyOtp).not.toHaveBeenCalled();
 });
 
+it('codes are also limited per email alone, whatever the IP', async () => {
+  mocks.check.mockImplementation(async (...args: unknown[]) => ({
+    allowed: args[0] !== 'authCodeEmail',
+    degraded: false,
+    remaining: 0,
+    retryAfter: 9,
+  }));
+  const r = await verifyResetCodeAction({}, form({ email: 'A@B.co', code: '123456' }));
+  expect(r.error).toMatch(/wrong or has expired/);
+  expect(mocks.check).toHaveBeenCalledWith('authCodeEmail', 'a@b.co');
+  expect(mocks.verifyOtp).not.toHaveBeenCalled();
+});
+
 it('the sign-up code confirms the address and signs the rep in', async () => {
   await expect(
     verifySignUpCodeAction({}, form({ email: 'a@b.co', code: '654321' })),

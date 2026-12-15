@@ -84,6 +84,8 @@ export const LIMITS = {
   /** The same actions per IP + email: slows guessing one account's password. */
   authSignInEmail: { tokens: 5, window: '15 m' },
   authSignUpEmail: { tokens: 5, window: '15 m' },
+  /** Emailed codes, per email alone (any IP): many IPs cannot share out the guessing of one code. */
+  authCodeEmail: { tokens: 10, window: '15 m' },
 } as const satisfies Record<string, { tokens: number; window: `${number} ${'m' | 'h' | 's'}` }>;
 
 export type LimitName = keyof typeof LIMITS;
@@ -131,7 +133,7 @@ const DENIED_DEGRADED: RateLimitResult = {
 };
 
 /** Limits that guard paid work: refused, not waved through, when Redis is unusable. */
-const FAIL_CLOSED: ReadonlySet<LimitName> = new Set<LimitName>(['chat']);
+const FAIL_CLOSED: ReadonlySet<LimitName> = new Set<LimitName>(['chat', 'authCodeEmail']);
 
 /**
  * "Nothing to be down" only holds off production with no Redis configured. With Redis

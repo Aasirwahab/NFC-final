@@ -182,7 +182,9 @@ async function verifyEmailCode(
     };
   }
 
-  if (await authBlocked('SignIn', parsed.data.email)) {
+  // Per IP and email, then per email alone: guesses spread over many IPs still run out.
+  const byEmail = await checkRateLimit('authCodeEmail', parsed.data.email.trim().toLowerCase());
+  if (!byEmail.allowed || (await authBlocked('SignIn', parsed.data.email))) {
     return { error: CODE_WRONG, sentTo: parsed.data.email };
   }
 
