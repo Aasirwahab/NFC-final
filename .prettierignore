@@ -1,0 +1,18 @@
+.next
+node_modules
+package-lock.json
+supabase/migrations
+
+# Supabase CLI link state. Git ignores it via supabase/.gitignore, but Prettier
+# only reads the root ignore files.
+supabase/.temp
+
+# Vendored agent skills. Third-party content: formatting it is not our call, and
+# a skills update must not be able to fail CI.
+.agents
+.claude/skills
+skills-lock.json
+
+# The static beta page is hand-written HTML with its own inline CSS/JS and is deployed on
+# its own (Vercel root: beta-site). A formatter should not reflow it.
+beta-site/index.html

@@ -1,0 +1,158 @@
+/* The rep's showcase on the prospect page: video, photos, a PDF, a link, a quote. */
+.section {
+  --sc-bg: #f4f4f2;
+  --sc-ink: #000;
+  --sc-grey: #5c5c5c;
+  --sc-line: #cfcfcb;
+  --sc-red: #d71921;
+  background: var(--sc-bg);
+  color: var(--sc-ink);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.caption {
+  font-family: var(--font-space-mono, ui-monospace, monospace);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sc-grey);
+  margin: 0;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.takeaway {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--sc-ink);
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 14px 18px;
+  border: 1px solid var(--sc-line);
+  border-radius: 22px;
+  background: #fff;
+  color: var(--sc-ink);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.card:focus-visible,
+.strip a:focus-visible {
+  outline: 2px solid var(--sc-red);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card:hover {
+    border-color: var(--sc-ink);
+  }
+}
+
+.icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--sc-red);
+  color: #fff;
+}
+
+.iconPlain {
+  background: var(--sc-ink);
+}
+
+.cardBody {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cardTitle {
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cardMeta {
+  font-family: var(--font-space-mono, ui-monospace, monospace);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--sc-grey);
+  overflow-wrap: anywhere;
+}
+
+.strip {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 0 0 4px;
+  list-style: none;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+.strip li {
+  flex: none;
+  scroll-snap-align: start;
+}
+
+.strip a {
+  display: block;
+  border-radius: 22px;
+}
+
+.strip img {
+  display: block;
+  height: 220px;
+  width: auto;
+  max-width: 80vw;
+  object-fit: cover;
+  border-radius: 22px;
+  border: 1px solid var(--sc-line);
+  background: #fff;
+}
+
+.quote {
+  margin: 0;
+  padding: 24px;
+  border-radius: 22px;
+  background: #000;
+  color: #fff;
+}
+
+.quoteText {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.quoteBy {
+  margin: 14px 0 0;
+  font-family: var(--font-space-mono, ui-monospace, monospace);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #cfcfcb;
+}

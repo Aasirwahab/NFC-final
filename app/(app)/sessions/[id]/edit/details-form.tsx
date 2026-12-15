@@ -1,0 +1,1793 @@
+'use client';
+
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { ArrowLeft, Camera, ChevronDown, CreditCard, Eye, Flame, Lock } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { startPitchRefresh } from './pitch-refresh';
+import { onConfirmedName, openNote } from './lead-form-bridge';
+import { leadSaveError } from '@/lib/capture/lead-validation';
+import { Button } from '@/components/ui/button';
+import { Field, Input, Textarea } from '@/components/ui/field';
+import { COLOUR_HEX, type ColourTag } from '@/lib/domain/colours';
+import type { Niche } from '@/lib/db/rep';
+import type { Row } from '@/lib/db/types';
+import { LookupPicker, type LookupPickerApi } from '@/components/lookup-picker';
+import { shrinkToJpeg } from '@/lib/browser/image';
+import { CONVERSATION_REQUIRED, hasConversation } from '@/lib/domain/pitch';
+import { readQrFromPhoto } from '@/lib/browser/qr-photo';
+import { cleanWebsite, NO_CARD, type CardFields } from '@/lib/capture/card-fields';
+import type { NoteFill } from '@/lib/capture/note';
+import {
+  classifyLink,
+  latinNameFor,
+  reconcileCard,
+  sameValue,
+  withJobTitle,
+  type CardConflict,
+  type ReconciledField,
+  type ScanFields,
+} from '@/lib/capture/reconcile';
+import {
+  draftAction,
+  sameDraft,
+  serializeCaptureDraft,
+  restorableDraft,
+  type CaptureDraft,
+} from '@/lib/capture/draft';
+import {
+  CARD_UPLOAD_TIMEOUT_MS,
+  isSaved,
+  mayWriteFailedDraft,
+  mergeNoteProblems,
+  resyncForEvent,
+  SAVE_TIMEOUT_MS,
+  saveFailureMessage,
+  saveStatus,
+} from '@/lib/capture/form-state';
+import {
+  chipProblemsForAll,
+  FALLBACK_NICHE,
+  joinNiches,
+  nichesFit,
+  keepVisible,
+  MAX_TICKED_PROBLEMS,
+  noteNiches,
+  parseNicheList,
+  visibleChips,
+} from '@/lib/capture/chips';
+import type { SiteLookup } from '@/lib/lookup/company';
+import {
+  LINKEDIN_LOOKUP_TIMEOUT_MS,
+  profileBadge,
+  profileSearchable,
+} from '@/lib/lookup/picker-state';
+import type { ProfileLookup } from '@/lib/lookup/linkedin';
+import { ApiError, apiSend, apiUpload, dailyLimitMessage, NetworkError } from '@/lib/http/client';
+import { linkedinProfileHref } from '@/lib/domain/linkedin';
+import { linkedinAnswerStillWanted } from '@/lib/capture/reconcile';
+import type { LinkedInProfile } from '@/lib/lookup/linkedin-profile';
+import { printedCode } from '@/lib/cards/issue-batch';
+import { leadTitle } from '@/lib/rep/board';
+import { ActiveTab, LeadTabs, useLeadTab } from '../lead-tabs';
+import { ConnectCard } from '../connect-card';
+import { LeadContactActions } from '../../../lead-contact-actions';
+import signal from '../../../signal.module.css';
+
+/**
+ * The capture form (spec §10.2, §21).
+ *
+ * "The capture form is the one screen that must never feel slow." Everything is
+ * local state; there is exactly one network call, on save. In Phase 6 the outbox
+ * slides underneath this without the form changing: the save writes locally
+ * first, the UI confirms from the local write, and the flush happens later
+ * (§17.1). The session id already comes from the device, which is the part of
+ * that contract that had to be right from the start.
+ */
+
+type Session = Row<'sessions'>;
+
+export function DetailsForm({
+  session,
+  niches,
+  fallbackProblems,
+  eventName,
+  cardCode,
+  cardActivity,
+  events,
+  lookupEnabled,
+  scanEnabled,
+  aiEnabled,
+  justRegistered,
+  reach,
+  lead,
+  booking,
+  hot = false,
+  initialTab = 'details',
+  hasFollowUp = false,
+  children,
+}: {
+  session: Session;
+  niches: Niche[];
+  /** The rep's playbook problems, offered as chips when the event has none of its own. */
+  fallbackProblems: string[];
+  eventName: string | null;
+  /** The printed code of the card, the handle for this lead. */
+  cardCode: string;
+  cardActivity?: string;
+  events: { id: string; name: string }[];
+  /** True when a search provider is configured, so the "find it" buttons can work. */
+  lookupEnabled: boolean;
+  /** True when photos without a contact QR can be sent to the card reader. */
+  scanEnabled: boolean;
+  aiEnabled: boolean;
+  justRegistered: boolean;
+  /** The "Reach by" follow-up block; when present it replaces the channel shortcut icons. */
+  reach?: React.ReactNode;
+  /** The top of the Follow up tab: where they met, the open ask, the progress bar. */
+  lead?: React.ReactNode;
+  /** Mark as booked, under the progress bar. */
+  booking?: React.ReactNode;
+  /** The lead has been viewed and nothing is asked or booked: the board's Hot group. */
+  hot?: boolean;
+  /** The tab the server chose: ?tab= if given, else Follow up when there is something to follow up. */
+  initialTab?: 'follow' | 'details';
+  hasFollowUp?: boolean;
+  children?: React.ReactNode;
+}) {
+  const router = useRouter();
+  const [tab, selectTab] = useLeadTab(initialTab, hasFollowUp);
+  // A tab change can hide the control that had focus (Back, "Add one in Details", the dock):
+  // focus then goes to the tab now on show, not to the page.
+  const shownTab = useRef(tab);
+  useEffect(() => {
+    if (shownTab.current === tab) return;
+    shownTab.current = tab;
+    const active = document.activeElement;
+    if (!active || active === document.body || active.closest('[hidden]'))
+      document.querySelector<HTMLElement>('nav[aria-label="Lead"] [aria-current="page"]')?.focus();
+  }, [tab]);
+
+  const [name, setName] = useState(session.prospect_name ?? '');
+  const [company, setCompany] = useState(session.prospect_company ?? '');
+  const [website, setWebsite] = useState(session.prospect_website ?? '');
+  const [email, setEmail] = useState(session.prospect_email ?? '');
+  const [phone, setPhone] = useState(session.prospect_phone ?? '');
+  const [linkedin, setLinkedin] = useState(session.linkedin_url ?? '');
+  const moreDetails = useRef<HTMLDetailsElement>(null);
+  const initiallyHasMoreDetails = Boolean(
+    session.prospect_email?.trim() ||
+    session.linkedin_url?.trim() ||
+    session.prospect_website?.trim(),
+  );
+  useEffect(() => {
+    if (moreDetails.current && (email.trim() || linkedin.trim() || website.trim())) {
+      moreDetails.current.open = true;
+    }
+  }, [email, linkedin, website]);
+  // Several areas can be ticked: the chips below are everything raised under any of them.
+  const [selectedNiches, setSelectedNiches] = useState(() => parseNicheList(session.niche, niches));
+  const niche = joinNiches(selectedNiches);
+  const [problems, setProblems] = useState<string[]>(session.problems ?? []);
+  const [customProblems, setCustomProblems] = useState(session.custom_problems ?? '');
+  const [memorable, setMemorable] = useState(session.memorable_info ?? '');
+  const publicNote = useRef<HTMLTextAreaElement>(null);
+  const saveBar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = saveBar.current;
+    const form = bar?.closest<HTMLElement>('[data-reach-host]');
+    if (!bar || !form) return;
+    const resize = new ResizeObserver(() => {
+      form.style.setProperty('--save-bar-height', `${bar.offsetHeight}px`);
+    });
+    resize.observe(bar);
+    return () => resize.disconnect();
+  }, []);
+
+  // After a card scan: fields that agree with the card, and ones that differ (the rep decides).
+  const [cardSnap, setCardSnap] = useState<Partial<Record<ReconciledField, string | null>>>({});
+  const [cardConflicts, setCardConflicts] = useState<CardConflict[]>([]);
+  // The romanised form of a scanned non-Latin name; only valid while the name is still the scanned one.
+  const [latinName, setLatinName] = useState<{ forName: string; alt: string } | null>(null);
+  // The card's romanisation, kept so taking the card's name from a conflict brings it back.
+  const [cardNames, setCardNames] = useState<{ name: string | null; name_latin: string | null }>({
+    name: null,
+    name_latin: null,
+  });
+  const altNameFor = (n: string) =>
+    latinName && latinName.forName === n.trim() ? latinName.alt : undefined;
+  // Name, job title and company read from the search result for their LinkedIn link.
+  const [fromLinkedin, setFromLinkedin] = useState<'busy' | 'filled' | null>(null);
+  const linkedinRequest = useRef(0);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // The last save never reached the server (no signal): the draft stays on this phone and the retry runs here.
+  const [offline, setOffline] = useState(false);
+  // The form as it was when last saved. "Saved" holds only while the form still matches it.
+  const [savedJson, setSavedJson] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const leavingRef = useRef(false);
+
+  const formJson = JSON.stringify({
+    name,
+    company,
+    website,
+    email,
+    phone,
+    linkedin,
+    niche,
+    problems,
+    customProblems,
+    memorable,
+  });
+  const formRef = useRef(formJson);
+  useEffect(() => {
+    formRef.current = formJson;
+  });
+
+  const saved = isSaved(savedJson, formJson);
+
+  // The newest field values, for callbacks that finish later (a scan, a lookup): a
+  // callback made at click time would otherwise see the form as it was then.
+  const latest = useRef({
+    name,
+    company,
+    website,
+    email,
+    phone,
+    linkedin,
+    customProblems,
+    problemCount: problems.length,
+    problems,
+    selectedNiches,
+  });
+  useEffect(() => {
+    latest.current = {
+      name,
+      company,
+      website,
+      email,
+      phone,
+      linkedin,
+      customProblems,
+      problemCount: problems.length,
+      problems,
+      selectedNiches,
+    };
+  });
+
+  // An unsaved draft survives the phone locking, the app being backgrounded to check a
+  // face on LinkedIn, or the tab being reclaimed. Kept on this phone only, never the
+  // private note, and cleared once the lead is saved.
+  const draftKey = `insignar:draft:${session.id}`;
+  // What the form held when the lead was last saved (or opened): the draft is the difference.
+  const [baseline, setBaseline] = useState<CaptureDraft>({
+    name,
+    company,
+    website,
+    email,
+    phone,
+    linkedin,
+    niche,
+    problems,
+    customProblems,
+    memorable,
+  });
+  // "Yes, that's them" saved the profile's spelling on the server: take it here too, so the
+  // next Save does not write the old typed name back. Not a rep edit, so no unsaved draft.
+  // A confirm that started before the rep's latest name edit must not overwrite it.
+  const nameEditedAt = useRef(0);
+  useEffect(() => {
+    nameEditedAt.current = Date.now();
+  }, [name]);
+  useEffect(
+    () =>
+      onConfirmedName(
+        session.id,
+        () => nameEditedAt.current,
+        (confirmed) => {
+          setName(confirmed);
+          setBaseline((b) => ({ ...b, name: confirmed }));
+        },
+      ),
+    [session.id],
+  );
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(draftKey);
+      if (!raw) return;
+      let d: Record<string, unknown>;
+      try {
+        d = JSON.parse(raw) as Record<string, unknown>;
+      } catch {
+        window.localStorage.removeItem(draftKey);
+        return;
+      }
+      // Brought back field by field, only where the server still holds what the rep started
+      // from. Anything else is deleted at once: it holds a prospect's details.
+      const v = restorableDraft(d, baseline, Date.now());
+      if (!v) {
+        window.localStorage.removeItem(draftKey);
+        return;
+      }
+      startTransition(() => {
+        setName(v.name);
+        setCompany(v.company);
+        setWebsite(v.website);
+        setEmail(v.email);
+        setPhone(v.phone);
+        setLinkedin(v.linkedin);
+        if (v.niche !== baseline.niche) setSelectedNiches(parseNicheList(v.niche, niches));
+        setProblems(v.problems);
+        setCustomProblems(v.customProblems);
+        setMemorable(v.memorable);
+        setRestored(true);
+      });
+    } catch {
+      /* no draft, or storage unavailable */
+    }
+    // Once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // A new capture screen starts saving drafts again (a deleted lead set the flag).
+  useEffect(() => {
+    (window as { insignarClosing?: boolean }).insignarClosing = false;
+  }, [session.id]);
+  const draftNow: CaptureDraft = {
+    name,
+    company,
+    website,
+    email,
+    phone,
+    linkedin,
+    niche,
+    problems,
+    customProblems,
+    memorable,
+  };
+  const draftJson = JSON.stringify(draftNow);
+  const dirty = !sameDraft(draftNow, baseline);
+  const action = draftAction({ saved, dirty });
+  useEffect(() => {
+    if (action === 'skip') return;
+    const timer = setTimeout(() => {
+      // Signing out or deleting the lead: never write the draft back.
+      if ((window as { insignarClosing?: boolean }).insignarClosing) return;
+      try {
+        if (action === 'clear') window.localStorage.removeItem(draftKey);
+        else
+          window.localStorage.setItem(
+            draftKey,
+            serializeCaptureDraft(JSON.parse(draftJson), baseline),
+          );
+      } catch {
+        /* storage unavailable: the draft is a convenience */
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [draftKey, action, draftJson, baseline]);
+  const clearDraft = () => {
+    try {
+      window.localStorage.removeItem(draftKey);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  // The lead was moved to another event: its areas and chips changed, so re-sync the ticks.
+  const eventSeen = useRef(session.event_id);
+  useEffect(() => {
+    if (eventSeen.current === session.event_id) return;
+    eventSeen.current = session.event_id;
+    const next = resyncForEvent(
+      latest.current.selectedNiches,
+      latest.current.problems,
+      niches,
+      fallbackProblems,
+    );
+    startTransition(() => {
+      setSelectedNiches(next.selected);
+      setProblems(next.problems);
+    });
+  }, [session.event_id, niches, fallbackProblems]);
+
+  const setSiteApi = useCallback((api: LookupPickerApi) => {
+    siteLookup.current = api;
+  }, []);
+  const setProfileApi = useCallback((api: LookupPickerApi) => {
+    profileLookup.current = api;
+  }, []);
+
+  const siteLookup = useRef<LookupPickerApi | null>(null);
+  const profileLookup = useRef<LookupPickerApi | null>(null);
+
+  // Look-ups run in the background: after a pause in typing, on leaving the name or company
+  // box, or after a card scan. The rep only ever taps the right answer; nothing is filled in.
+  // What the rep has picked so far (industry, problems): business text that helps Jev order
+  // namesakes. Read from a ref so a lookup that starts later sees the newest ticks.
+  const contextRef = useRef<{ niche?: string; problems?: string[] }>({});
+  const pickedContext = () => contextRef.current;
+  const searchOnLeave = (which: 'name' | 'company') => {
+    if (!lookupEnabled || session.details_completed_at) return;
+    if (which === 'company') siteLookup.current?.runIfChanged();
+    if (profileSearchable(name, company)) profileLookup.current?.runIfChanged();
+  };
+
+  // Searches also start on their own after a short pause in typing, so the rep never has
+  // to tap anything; runIfChanged skips a question already asked or a field already filled.
+  useEffect(() => {
+    if (!lookupEnabled || session.details_completed_at) return;
+    const timer = setTimeout(() => {
+      if (company.trim().length >= 2) siteLookup.current?.runIfChanged();
+      if (profileSearchable(name, company)) profileLookup.current?.runIfChanged();
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [name, company, lookupEnabled, session.details_completed_at]);
+
+  const quickSelect = useMemo(() => {
+    const suggestions = chipProblemsForAll(niches, selectedNiches, fallbackProblems);
+    // A saved selection from the older cross-area list stays removable without
+    // becoming a suggestion for other leads or getting lost on an unrelated edit.
+    const alreadySelected = session.problems.filter(
+      (problem) => problems.includes(problem) && !suggestions.includes(problem),
+    );
+    return [...suggestions, ...alreadySelected];
+  }, [niches, selectedNiches, fallbackProblems, problems, session.problems]);
+
+  useEffect(() => {
+    const ticked = keepVisible(problems, quickSelect).slice(0, MAX_TICKED_PROBLEMS);
+    contextRef.current = {
+      ...(selectedNiches.length > 0 ? { niche: selectedNiches.join(', ').slice(0, 80) } : {}),
+      ...(ticked.length > 0 ? { problems: ticked } : {}),
+    };
+  });
+
+  // Long chip lists stay short on screen: ticked chips first, the rest behind "Show more".
+  const [moreProblems, setMoreProblems] = useState(false);
+  const [areasOpen, setAreasOpen] = useState(false);
+  const problemChips = visibleChips(quickSelect, problems, moreProblems);
+  const tickedCount = keepVisible(problems, quickSelect).length;
+  const atLimit = tickedCount >= MAX_TICKED_PROBLEMS;
+
+  // One search for the link's own address fills name, job title and company the same way a
+  // card scan does: empty fields are filled, differing ones become a question, nothing is
+  // overwritten. A stale answer (the link changed meanwhile) is dropped.
+  async function fillFromLinkedin(url: string) {
+    const link = classifyLink(url);
+    if (!lookupEnabled || link?.kind !== 'linkedin') return;
+    // Only the newest request may touch the form; an older one finishing late is ignored.
+    const mine = ++linkedinRequest.current;
+    setFromLinkedin('busy');
+    let profile: LinkedInProfile | null = null;
+    try {
+      const answer = await apiSend<{ profile: LinkedInProfile | null }>(
+        '/api/lookup/linkedin-profile',
+        'POST',
+        { url: link.value },
+        { timeoutMs: LINKEDIN_LOOKUP_TIMEOUT_MS },
+      );
+      profile = answer.profile;
+    } catch {
+      /* the rep types it; a failed lookup is not an error worth a message */
+    }
+    if (linkedinRequest.current !== mine) return; // superseded: the newer request owns the note
+    const now = latest.current;
+    if (!profile || !linkedinAnswerStillWanted(link.value, now.linkedin)) {
+      setFromLinkedin(null);
+      return;
+    }
+    const result = reconcileCard(
+      {
+        name: now.name,
+        company: now.company,
+        email: now.email,
+        phone: now.phone,
+        website: now.website,
+      },
+      { ...NO_CARD, name: profile.name, company: profile.company },
+    );
+    if (result.fill.name) setName(result.fill.name);
+    if (result.fill.company) setCompany(result.fill.company);
+    if (profile.title) {
+      setMemorable((m) => withJobTitle(m, profile.title));
+    }
+    const asked = result.conflicts.map((c): CardConflict => ({ ...c, from: 'linkedin' }));
+    setCardConflicts((list) => [
+      ...list.filter((c) => !asked.some((a) => a.field === c.field)),
+      ...asked,
+    ]);
+    setFromLinkedin('filled');
+  }
+
+  function applyField(field: ReconciledField, value: string) {
+    if (field === 'name') setName(value);
+    else if (field === 'company') setCompany(value);
+    else if (field === 'email') setEmail(value);
+    else if (field === 'phone') setPhone(value);
+    else if (field === 'linkedin') setLinkedin(value);
+    else setWebsite(value);
+  }
+
+  // A pasted link in Name or Company goes where it belongs and leaves the box empty.
+  // Only on paste: typing "www.e" on the way to "www.example.com" must not be moved mid-word,
+  // and a link never replaces a different value the rep already has.
+  function changeText(field: 'name' | 'company', value: string, pasted: boolean) {
+    const link = pasted ? classifyLink(value) : null;
+    const taken = link?.kind === 'linkedin' ? linkedin : link?.kind === 'website' ? website : '';
+    const free = !taken.trim() || taken.trim() === link?.value;
+    if (link?.kind === 'linkedin' && free) {
+      setLinkedin(link.value);
+      if (!latest.current.name.trim()) void fillFromLinkedin(link.value);
+    } else if (link?.kind === 'website' && free) setWebsite(link.value);
+    else return field === 'name' ? setName(value) : setCompany(value);
+    if (field === 'name') setName('');
+    else setCompany('');
+  }
+
+  // A question about a value the rep has since edited is stale: drop it instead of overwriting their newer typing.
+  const liveConflicts = cardConflicts.filter(
+    (c) => ({ name, company, email, phone, website, linkedin })[c.field].trim() === c.typed,
+  );
+
+  // The button to open their profile shows only for a real LinkedIn profile link.
+  const profileLink = classifyLink(linkedin);
+  const connectHref =
+    profileLink?.kind === 'linkedin' ? linkedinProfileHref(profileLink.value) : null;
+
+  const cardTick = (field: ReconciledField, label: string) =>
+    sameValue(
+      field,
+      { name, company, email, phone, website, linkedin }[field],
+      cardSnap[field] ?? '',
+    ) && !liveConflicts.some((c) => c.field === field)
+      ? `${label} ✓ card`
+      : label;
+
+  function toggleProblem(problem: string) {
+    setProblems((current) => {
+      if (current.includes(problem)) return current.filter((p) => p !== problem);
+      // Over the limit, a new tick is refused: the hint under the chips says why.
+      if (keepVisible(current, quickSelect).length >= MAX_TICKED_PROBLEMS) return current;
+      return [...current, problem];
+    });
+  }
+
+  async function save(destination?: 'dashboard' | 'preview') {
+    const invalid = leadSaveError({
+      name,
+      company,
+      note: memorable,
+      topic: customProblems,
+      problems,
+      phone,
+      email,
+      linkedin,
+      website,
+    });
+    if (invalid) {
+      setError(invalid);
+      return;
+    }
+    const selectedProblems = keepVisible(problems, quickSelect).slice(0, MAX_TICKED_PROBLEMS);
+    if (
+      session.card_id &&
+      !hasConversation({ problems: selectedProblems, custom_problems: customProblems })
+    ) {
+      setOffline(false);
+      setError(CONVERSATION_REQUIRED);
+      publicNote.current?.focus();
+      return;
+    }
+    const sent = formJson;
+    const sentDraft = draftNow;
+    // Another tab may write a newer draft to the same key while this save is in flight.
+    const storedAtStart = readStoredDraft(draftKey);
+    setSaving(true);
+    setError(null);
+
+    try {
+      await apiSend(
+        `/api/sessions/${session.id}`,
+        'PATCH',
+        {
+          prospect_name: name,
+          prospect_company: company,
+          prospect_website: website,
+          prospect_email: email,
+          prospect_phone: phone,
+          linkedin_url: linkedin,
+          niche,
+          problems: selectedProblems,
+          custom_problems: customProblems,
+          memorable_info: memorable,
+        },
+        { timeoutMs: SAVE_TIMEOUT_MS },
+      );
+
+      // Typed something while it saved? Keep the draft and say so: that part is not saved yet.
+      // The server now holds what was sent, so the draft is measured against that: a reload
+      // keeps the newer typing instead of reverting to the old baseline.
+      if (formRef.current !== sent) {
+        setBaseline(sentDraft);
+        setError('Saved, but you changed something while it saved. Tap Save again.');
+        return;
+      }
+      clearDraft();
+      setOffline(false);
+      setBaseline(sentDraft);
+      setSavedJson(sent);
+      if (destination)
+        router.push(destination === 'dashboard' ? '/dashboard' : `/sessions/${session.id}/preview`);
+      else {
+        router.refresh();
+        if (linkedin.trim() && linkedin !== session.linkedin_url)
+          setTimeout(() => router.refresh(), 2000);
+      }
+    } catch (caught) {
+      // A lost connection keeps the draft: nothing was cleared, and autosave carries on.
+      if (caught instanceof NetworkError) {
+        // No signal: write the draft now (not after the autosave pause). Only when the form is
+        // still exactly what was sent: a newer edit is the autosave's to write, and an older
+        // snapshot must never replace it.
+        if (mayWriteFailedDraft(formRef.current, sent, readStoredDraft(draftKey), storedAtStart)) {
+          try {
+            window.localStorage.setItem(draftKey, serializeCaptureDraft(sentDraft, baseline));
+          } catch {
+            /* storage unavailable: the rep stays here until it saves */
+          }
+        }
+        setOffline(true);
+        setError(null);
+      } else {
+        setOffline(false);
+        setError(saveFailureMessage(caught));
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // A failed save for lack of signal tries again by itself: when the phone says it is back
+  // online, and every 15 seconds while it believes it is.
+  const saveRef = useRef(save);
+  useEffect(() => {
+    saveRef.current = save;
+  });
+  const busyRef = useRef(false);
+  useEffect(() => {
+    busyRef.current = saving;
+  });
+  useEffect(() => {
+    if (!offline) return;
+    const retry = () => {
+      if (!busyRef.current && navigator.onLine) void saveRef.current();
+    };
+    window.addEventListener('online', retry);
+    const timer = setInterval(retry, 15_000);
+    return () => {
+      window.removeEventListener('online', retry);
+      clearInterval(timer);
+    };
+  }, [offline]);
+  const status = saveStatus({ saving, saved, offline });
+
+  async function regenerate() {
+    setError(null);
+    try {
+      await apiSend(`/api/sessions/${session.id}/re-enrich`, 'POST');
+      // Not a save: edits still unsent stay unsent, and Save stays offered.
+      router.refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not rewrite the page.');
+    }
+  }
+
+  // Leaving this screen for good (remove, delete, put the card back): one tap only, and the
+  // local draft is forgotten so it cannot come back on a card that is gone.
+  async function leaveAfter(work: () => Promise<unknown>, failure: string) {
+    if (leavingRef.current) return;
+    leavingRef.current = true;
+    setLeaving(true);
+    (window as { insignarClosing?: boolean }).insignarClosing = true;
+    try {
+      await work();
+      clearDraft();
+      router.push('/dashboard');
+    } catch (caught) {
+      (window as { insignarClosing?: boolean }).insignarClosing = false;
+      leavingRef.current = false;
+      setLeaving(false);
+      setError(caught instanceof Error ? caught.message : failure);
+    }
+  }
+
+  async function removeContact() {
+    if (
+      !confirm(
+        'Remove this contact?\n\nThe card cannot be reused — it may already be in ' +
+          'someone’s pocket. Use a fresh card instead.',
+      )
+    ) {
+      return;
+    }
+    await leaveAfter(
+      () => apiSend(`/api/sessions/${session.id}/void`, 'POST'),
+      'Could not remove the contact.',
+    );
+  }
+
+  async function deleteSession() {
+    if (
+      !confirm(
+        'Delete this contact completely?\n\nTheir details, page, messages and any booking are ' +
+          'removed for good. Use this when someone asks to be forgotten. The card stops working.',
+      )
+    ) {
+      return;
+    }
+    await leaveAfter(
+      () => apiSend(`/api/sessions/${session.id}`, 'DELETE'),
+      'Could not delete the contact.',
+    );
+  }
+
+  async function undoRegistration() {
+    await leaveAfter(
+      () => apiSend(`/api/sessions/${session.id}/release`, 'POST', {}),
+      'Could not put the card back.',
+    );
+  }
+
+  const title = leadTitle(session);
+  const hex = COLOUR_HEX[session.colour_tag as ColourTag] ?? '#6F685F';
+
+  return (
+    <div
+      data-reach-host
+      style={{
+        paddingBottom:
+          tab === 'follow'
+            ? 'var(--reach-bar-height, 0px)'
+            : 'calc(var(--save-bar-height, 90px) + 1rem)',
+      }}
+      className={`${signal.capture} [&_input]:scroll-mb-64 [&_select]:scroll-mb-64 [&_textarea]:scroll-mb-64`}
+      // The keyboard goes away when the rep scrolls past it, taps a chip, or presses Enter
+      // in a one-line field, so the form is never stuck half-covered.
+      onTouchMove={(e) => {
+        const active = document.activeElement;
+        if (active && !active.contains(e.target as Node)) dismissKeyboard();
+      }}
+      onKeyDown={(e) => {
+        if (
+          e.key === 'Enter' &&
+          e.target instanceof HTMLInputElement &&
+          !e.target.closest('dialog')
+        ) {
+          e.preventDefault();
+          dismissKeyboard();
+        }
+      }}
+    >
+      <header className={signal.captureHeader}>
+        <Link href="/dashboard" aria-label="Back to Today">
+          <ArrowLeft size={20} aria-hidden="true" />
+        </Link>
+        <h1 className="min-w-0 flex-1 wrap-anywhere" dir="auto">
+          {title}
+        </h1>
+        {hot ? (
+          <span
+            role="img"
+            aria-label="Hot: they have opened their page"
+            className="grid size-12 place-items-center"
+          >
+            <Flame size={20} aria-hidden="true" />
+          </span>
+        ) : null}
+      </header>
+      <LeadTabs
+        id={session.id}
+        current={tab}
+        onSelect={selectTab}
+        onPreview={() => {
+          if (saving) return true;
+          if (sameDraft(draftNow, baseline)) return false;
+          // Unsaved edits are never dropped by leaving: save first (a missing conversation is said
+          // on Details, with the field focused) and go to Their page only once that has worked.
+          if (tab === 'follow') {
+            selectTab('details');
+            setTimeout(() => void save('preview'), 0);
+          } else void save('preview');
+          return true;
+        }}
+      />
+      <div className={signal.pane} hidden={tab !== 'follow'}>
+        {lead}
+        {booking}
+        <section className={signal.noteCard} aria-label="Your private note">
+          <p className={signal.label}>
+            <span>Private note</span>
+            <Lock size={17} aria-hidden="true" />
+          </p>
+          {memorable.trim() ? (
+            <p dir="auto">{memorable}</p>
+          ) : (
+            <button type="button" className={signal.noteAdd} onClick={() => selectTab('details')}>
+              No note yet. Add one in Details.
+            </button>
+          )}
+        </section>
+        <ActiveTab.Provider value={tab}>{reach}</ActiveTab.Provider>
+      </div>
+      <div className={signal.pane} hidden={tab !== 'details'}>
+        {reach ? null : (
+          <LeadContactActions
+            name={name || 'this lead'}
+            phone={phone}
+            email={email}
+            submittedPhone={session.prospect_submitted_phone}
+            submittedEmail={session.prospect_submitted_email}
+          />
+        )}
+        {children}
+        {cardCode ? (
+          <div className={`${signal.tile} flex items-center gap-2`}>
+            <CreditCard size={20} className="shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className={signal.label}>
+                Card {printedCode(cardCode)}
+                {cardActivity ? ` · ${cardActivity.replace(/\s*·\s*$/, '')}` : null}
+              </p>
+              {eventName ? (
+                <p className={`${signal.label} truncate`}>
+                  <bdi>{eventName}</bdi>
+                </p>
+              ) : null}
+            </div>
+            <span
+              aria-hidden="true"
+              className="ml-auto h-3 w-3 shrink-0 rounded-full"
+              style={{ backgroundColor: hex }}
+            />
+          </div>
+        ) : !session.card_id ? (
+          <div id="connect-card" className="flex items-center justify-between gap-2">
+            <p className={signal.label}>{eventName}</p>
+            <ConnectCard id={session.id} title={title} />
+          </div>
+        ) : null}
+
+        {justRegistered && cardCode ? (
+          <p className="bg-ok-bg text-ok mt-4 rounded-lg px-3 py-2.5 text-sm font-medium">
+            Registered. Hand the card over — you can fill this in once you have stepped away.
+          </p>
+        ) : null}
+
+        {restored ? (
+          <p className="bg-surface-2 text-ink-2 mt-4 rounded-lg px-3 py-2.5 text-sm font-medium">
+            Restored your unsaved draft.
+          </p>
+        ) : null}
+
+        {justRegistered && cardCode && !session.details_completed_at && !session.first_viewed_at ? (
+          <button
+            type="button"
+            onClick={() => void undoRegistration()}
+            disabled={leaving}
+            className="text-ink-3 [@media(hover:hover)_and_(pointer:fine)]:hover:text-ink-2 mt-2 text-[13px] underline underline-offset-2"
+          >
+            Tapped by mistake? Put this card back
+          </button>
+        ) : null}
+
+        <CardScan
+          sessionId={session.id}
+          scanEnabled={scanEnabled}
+          onScan={(card: ScanFields) => {
+            // Never overwrite typing: fill what is empty NOW, tick what agrees, ask about the rest.
+            const now = latest.current;
+            const result = reconcileCard(
+              {
+                name: now.name,
+                company: now.company,
+                email: now.email,
+                phone: now.phone,
+                website: now.website,
+                linkedin: now.linkedin,
+              },
+              card,
+            );
+            const f = result.fill;
+            if (f.name) setName(f.name);
+            if (f.company) setCompany(f.company);
+            if (f.email) setEmail(f.email);
+            if (f.phone) setPhone(f.phone);
+            if (f.website) setWebsite(f.website);
+            if (f.linkedin) setLinkedin(f.linkedin);
+            if (card.title) {
+              setMemorable((m) => withJobTitle(m, card.title));
+            }
+            setCardSnap(card);
+            setCardNames({ name: card.name, name_latin: card.name_latin });
+            // The romanisation belongs to the card's name, so keep it only when that name went in.
+            const scanned =
+              f.name ?? (card.name && now.name.trim() === card.name ? card.name : null);
+            setLatinName(
+              card.name_latin && scanned ? { forName: scanned, alt: card.name_latin } : null,
+            );
+            setCardConflicts(result.conflicts);
+            // The scan starts the lookups: the rep only taps the right answers below.
+            const fullName = f.name ?? now.name.trim();
+            const companyName = f.company ?? now.company.trim();
+            // A LinkedIn QR gave the link: one search for it fills name, job title and company.
+            const scannedLinkedin =
+              f.linkedin ?? (result.matched.includes('linkedin') ? card.linkedin : null);
+            if (card.linkedin && scannedLinkedin) void fillFromLinkedin(scannedLinkedin);
+            if (lookupEnabled) {
+              if (!card.website && !now.website.trim() && companyName.length >= 2) {
+                siteLookup.current?.run({ name: companyName });
+              }
+              // A QR code already gave us the link, so there is nothing to search for.
+              if (
+                !card.linkedin &&
+                !now.linkedin.trim() &&
+                profileSearchable(fullName, companyName)
+              ) {
+                profileLookup.current?.run({
+                  name: fullName,
+                  altName: card.name_latin && scanned ? card.name_latin : undefined,
+                  company: companyName || undefined,
+                });
+              }
+            }
+          }}
+        />
+
+        <div className={signal.captureFields}>
+          <Field label={cardTick('name', 'Name')} htmlFor="name">
+            <Input
+              id="name"
+              dir="auto"
+              value={name}
+              onBlur={() => searchOnLeave('name')}
+              onChange={(e) =>
+                changeText(
+                  'name',
+                  e.target.value,
+                  (e.nativeEvent as InputEvent).inputType === 'insertFromPaste',
+                )
+              }
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+          </Field>
+
+          <Field label={cardTick('company', 'Company')} htmlFor="company">
+            <Input
+              id="company"
+              dir="auto"
+              value={company}
+              onBlur={() => searchOnLeave('company')}
+              onChange={(e) =>
+                changeText(
+                  'company',
+                  e.target.value,
+                  (e.nativeEvent as InputEvent).inputType === 'insertFromPaste',
+                )
+              }
+              placeholder="Their company"
+              autoComplete="off"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+          </Field>
+
+          <Field label="WhatsApp or phone" htmlFor="phone">
+            <Input
+              id="phone"
+              type="tel"
+              inputMode="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+          </Field>
+        </div>
+
+        <div className="mt-4 flex flex-col gap-4">
+          {niches.length > 1 && areasOpen ? (
+            <fieldset>
+              <legend className="text-ink-2 text-sm font-medium">
+                Their area (tick any that fit)
+              </legend>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {niches.map(({ name }) => {
+                  const selected = selectedNiches.includes(name);
+                  return (
+                    <button
+                      key={name}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => {
+                        const next = selected
+                          ? selectedNiches.filter((x) => x !== name)
+                          : [...selectedNiches, name];
+                        // The saved value holds 80 characters: a tick that would be dropped is refused.
+                        if (!selected && !nichesFit(next)) {
+                          setError('That is too many areas to save. Untick one first.');
+                          return;
+                        }
+                        setSelectedNiches(next);
+                        // A tick can only stay while its chip is on screen.
+                        const visible = chipProblemsForAll(niches, next, fallbackProblems);
+                        setProblems((current) => keepVisible(current, visible));
+                      }}
+                      className={`shrink-0 rounded-full border px-3 py-2 text-left text-[13px] font-medium ${
+                        selected
+                          ? 'border-accent bg-accent-soft text-accent'
+                          : 'border-line bg-surface text-ink-2'
+                      }`}
+                    >
+                      {name}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+          ) : null}
+
+          <fieldset>
+            <legend className="sr-only">What did they raise?</legend>
+            <div className="flex items-center justify-between gap-3">
+              <span className={`${signal.label} min-w-0`}>
+                Topics
+                {niches.length > 1 ? (
+                  <>
+                    {' · '}
+                    <bdi>{selectedNiches.join(', ') || 'Any area'}</bdi>
+                  </>
+                ) : null}
+              </span>
+              {/* No quota on screen; the limit is said only once it is reached. */}
+              <span className="flex items-center gap-3">
+                {atLimit ? (
+                  <span className={`${signal.label} text-accent`} aria-live="polite">
+                    {MAX_TICKED_PROBLEMS} is the most
+                  </span>
+                ) : null}
+                {niches.length > 1 && !areasOpen ? (
+                  <button
+                    type="button"
+                    onClick={() => setAreasOpen(true)}
+                    className={`${signal.label} ${signal.textAction}`}
+                  >
+                    Change
+                    <span className="sr-only"> area</span>
+                  </button>
+                ) : null}
+              </span>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {problemChips.shown.map((problem) => {
+                const selected = problems.includes(problem);
+                return (
+                  <button
+                    key={problem}
+                    type="button"
+                    onClick={() => {
+                      dismissKeyboard();
+                      toggleProblem(problem);
+                    }}
+                    aria-pressed={selected}
+                    aria-disabled={!selected && atLimit}
+                    className={`rounded-full border px-3 py-1.5 text-left text-[13px] font-medium ${
+                      selected
+                        ? 'border-accent bg-accent-soft text-accent'
+                        : 'border-line bg-surface text-ink-2'
+                    }`}
+                  >
+                    {problem}
+                  </button>
+                );
+              })}
+              {problemChips.hiddenCount > 0 || moreProblems ? (
+                <button
+                  type="button"
+                  onClick={() => setMoreProblems((v) => !v)}
+                  className="text-ink-2 px-2 py-2 text-[13px] font-medium underline underline-offset-2"
+                >
+                  {moreProblems ? 'Show fewer' : `${problemChips.hiddenCount} more`}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="border-field-line bg-surface text-ink-2 rounded-full border px-3 py-1.5 text-left text-base font-medium"
+                onClick={() => openNote(publicNote.current)}
+              >
+                Other
+              </button>
+            </div>
+          </fieldset>
+        </div>
+
+        <section className={`${signal.noteBox} ${signal.private}`}>
+          <label className={`${signal.label} ${signal.noteLabel}`} htmlFor="memorable">
+            Private note <Lock size={17} aria-hidden="true" />
+          </label>
+          <Textarea
+            id="memorable"
+            dir="auto"
+            rows={1}
+            value={memorable}
+            onChange={(e) => setMemorable(e.target.value)}
+            maxLength={500}
+            aria-describedby="private-hint"
+          />
+          <p className={signal.noteHint} id="private-hint">
+            Private. Never shown on their page and never sent to AI.
+            <br />
+            Business details only. No health, religion or politics.
+          </p>
+        </section>
+
+        <NoteBox
+          enabled={aiEnabled}
+          inputRef={publicNote}
+          value={customProblems}
+          setValue={setCustomProblems}
+          niches={noteNiches(niches, fallbackProblems)}
+          onFill={(fill): number => {
+            const fillIfEmpty = (value: string) => (current: string) =>
+              current.trim() ? current : value;
+            if (fill.name) setName(fillIfEmpty(fill.name));
+            if (fill.company) setCompany(fillIfEmpty(fill.company));
+            // Never swap a niche the rep already worked in.
+            const swap =
+              fill.niche && fill.niche !== FALLBACK_NICHE && latest.current.problemCount === 0;
+            if (swap) setSelectedNiches([fill.niche!]);
+            // Only problems whose chip will be on screen may be ticked, five at most.
+            const visible = chipProblemsForAll(
+              niches,
+              swap ? [fill.niche!] : latest.current.selectedNiches,
+              fallbackProblems,
+            );
+            const merged = mergeNoteProblems(latest.current.problems, fill.problems, visible);
+            if (fill.problems.length > 0) setProblems(merged.problems);
+            return merged.added;
+          }}
+        />
+        <details className={signal.moreDetails} ref={moreDetails} open={initiallyHasMoreDetails}>
+          <summary>
+            <span>More details</span>
+            <ChevronDown size={16} aria-hidden="true" />
+          </summary>
+          <div className={signal.captureFields}>
+            <Field label="Email" htmlFor="email">
+              <Input
+                id="email"
+                type="email"
+                inputMode="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </Field>
+
+            <Field
+              label={linkedin.trim() ? 'LinkedIn ✓' : 'LinkedIn'}
+              htmlFor="linkedin"
+              action={
+                connectHref ? (
+                  <a
+                    href={connectHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Connect now: open their LinkedIn profile to send a connection request"
+                    className={`${signal.label} ${signal.textAction} ${signal.textActionTight}`}
+                  >
+                    Connect <span aria-hidden="true">↗</span>
+                  </a>
+                ) : null
+              }
+            >
+              <Input
+                id="linkedin"
+                type="url"
+                inputMode="url"
+                value={linkedin}
+                onChange={(e) => setLinkedin(e.target.value)}
+                onPaste={(e) => {
+                  // A pasted profile link on a lead with no name yet: read the name from it.
+                  const pasted = classifyLink(e.clipboardData.getData('text'));
+                  if (pasted?.kind === 'linkedin' && !latest.current.name.trim())
+                    void fillFromLinkedin(pasted.value);
+                }}
+                placeholder="https://linkedin.com/in/…"
+              />
+            </Field>
+            <Field label={website.trim() ? 'Website ✓' : 'Website'} htmlFor="website">
+              <Input
+                id="website"
+                value={website}
+                onChange={(e) => setWebsite(e.target.value)}
+                placeholder="e.g. theircompany.co.uk"
+                inputMode="url"
+                autoCapitalize="none"
+                autoComplete="off"
+              />
+            </Field>
+          </div>
+        </details>
+
+        <div className="mt-4 flex flex-col gap-4">
+          {liveConflicts.length > 0 ? (
+            <div className="border-accent bg-accent-soft flex flex-col gap-3 rounded-xl border p-3">
+              <p className="text-ink text-[13px] font-medium">
+                {liveConflicts.every((c) => c.from === 'linkedin')
+                  ? 'Their LinkedIn says something different'
+                  : 'The card says something different'}
+              </p>
+              {liveConflicts.map((c) => (
+                <div key={c.field} className="flex flex-col gap-2">
+                  <p className="text-ink-2 text-[14px] leading-snug">
+                    {c.from === 'linkedin' ? 'Their LinkedIn says' : 'The card says'}{' '}
+                    <strong className="text-ink">{c.card}</strong>. You typed{' '}
+                    <strong className="text-ink">{c.typed}</strong>.
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      aria-label={`Use ${c.from === 'linkedin' ? 'LinkedIn’s' : 'the card’s'} ${c.field}: ${c.card}`}
+                      onClick={() => {
+                        applyField(c.field, c.card);
+                        if (c.field === 'name') setLatinName(latinNameFor(c.card, cardNames));
+                        setCardConflicts((list) => list.filter((x) => x.field !== c.field));
+                      }}
+                      className="border-accent bg-accent h-11 rounded-lg border px-3 text-[13px] font-medium text-white"
+                    >
+                      {c.from === 'linkedin' ? 'Use LinkedIn’s' : 'Use the card’s'}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Keep my ${c.field}: ${c.typed}`}
+                      onClick={() =>
+                        setCardConflicts((list) => list.filter((x) => x.field !== c.field))
+                      }
+                      className="border-field-line bg-surface text-ink h-11 rounded-lg border px-3 text-[13px] font-medium"
+                    >
+                      Keep mine
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {fromLinkedin && profileLink?.kind === 'linkedin' ? (
+            <p className="text-ink-3 -mt-2 text-[13px]" role="status">
+              {fromLinkedin === 'busy'
+                ? 'Reading their LinkedIn…'
+                : 'From their LinkedIn (search result). Check it.'}
+            </p>
+          ) : null}
+
+          {/* Lookups run in the background; their suggestions show here, near what was typed. */}
+          {lookupEnabled ? (
+            <LookupPicker
+              failureLabel="LinkedIn search"
+              busyText="Looking for their LinkedIn…"
+              foundText="Is this them?"
+              emptyMessage="No match found. Paste their LinkedIn link or scan their QR."
+              filled={linkedin.trim() !== ''}
+              disabled={!profileSearchable(name, company)}
+              queryText={(b) => `${b.name}${b.company ? ` at ${b.company}` : ''}`}
+              path="/api/lookup/linkedin"
+              body={() => ({
+                name: name.trim(),
+                altName: altNameFor(name),
+                company: company.trim() || undefined,
+                ...pickedContext(),
+              })}
+              toItems={(response: ProfileLookup) =>
+                response.candidates.map((c) => ({
+                  key: c.url,
+                  checkUrl: c.url,
+                  primary: c.headline.replace(/\s*\|\s*LinkedIn.*$/i, ''),
+                  secondary: c.snippet || undefined,
+                  badge: profileBadge(c.url === response.likelyUrl, c.label),
+                  likely: c.url === response.likelyUrl,
+                  value: c.url,
+                }))
+              }
+              timeoutMs={LINKEDIN_LOOKUP_TIMEOUT_MS}
+              onPick={setLinkedin}
+              onReady={setProfileApi}
+            />
+          ) : null}
+          {lookupEnabled ? (
+            <LookupPicker
+              failureLabel="Website search"
+              busyText="Looking for their website…"
+              foundText="Is this their site?"
+              filled={website.trim() !== ''}
+              disabled={company.trim().length < 2}
+              queryText={(b) => String(b.name)}
+              path="/api/lookup/company"
+              body={() => ({ name: company.trim() })}
+              toItems={(response: SiteLookup) =>
+                response.candidates
+                  .filter((c) => c.url === response.likelyUrl)
+                  .map((c) => ({
+                    key: c.url,
+                    primary: c.domain,
+                    secondary: c.title,
+                    badge: c.url === response.likelyUrl ? 'Best match' : undefined,
+                    likely: c.url === response.likelyUrl,
+                    value: c.domain,
+                  }))
+              }
+              onPick={setWebsite}
+              onReady={setSiteApi}
+            />
+          ) : null}
+
+          <EventPicker sessionId={session.id} eventId={session.event_id} events={events} />
+
+          {hasConversation(session) ? (
+            <EnrichmentStatus
+              status={session.enrichment_status}
+              onRegenerate={regenerate}
+              draft={!session.card_id}
+            />
+          ) : (
+            <p className="border-line-soft text-ink-2 border-t pt-3 text-[13px]" role="status">
+              {CONVERSATION_REQUIRED}
+            </p>
+          )}
+
+          {session.details_completed_at || !session.card_id ? (
+            <>
+              {session.rep_pitch ? (
+                <p className="text-ink-3 mt-3 text-[13px]">
+                  You edited their pitch, so saving or rewriting keeps your version. Use Restore
+                  original on the preview to switch back.
+                </p>
+              ) : null}
+
+              <details className={signal.moreDetails}>
+                <summary>
+                  <span>Remove contact</span>
+                  <ChevronDown size={16} aria-hidden="true" />
+                </summary>
+                <div className="flex flex-col gap-4 pb-4">
+                  {session.card_id ? (
+                    <button
+                      type="button"
+                      onClick={removeContact}
+                      disabled={leaving}
+                      className="text-crit mt-2 self-center text-[13px] underline underline-offset-2"
+                    >
+                      Wrong card — remove this contact
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={deleteSession}
+                    disabled={leaving}
+                    className="text-ink-3 [@media(hover:hover)_and_(pointer:fine)]:hover:text-crit self-center text-[13px] underline underline-offset-2"
+                  >
+                    Delete this contact completely
+                  </button>
+                </div>
+              </details>
+            </>
+          ) : null}
+        </div>
+
+        {/* Always in reach: pinned to the bottom (the tab bar is hidden while capturing), with the result of Saving beside it,
+          so a long form never hides the button or its feedback. */}
+        <div className={signal.saveBar} ref={saveBar}>
+          {offline && !saving ? (
+            <p
+              className="bg-warn-bg text-warn rounded-lg px-3 py-2.5 text-sm font-medium"
+              role="status"
+            >
+              {status.label}
+            </p>
+          ) : null}
+          {error ? (
+            <p
+              className="bg-crit-bg text-crit rounded-lg px-3 py-2.5 text-sm font-medium"
+              role="alert"
+            >
+              {error}
+            </p>
+          ) : null}
+          {saved && !error ? (
+            <p
+              className="bg-ok-bg text-ok rounded-lg px-3 py-2.5 text-sm font-medium"
+              role="status"
+            >
+              {session.card_id ? 'Saved. We’re putting their page together now.' : 'Lead saved.'}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              className={signal.saveSecondary}
+              onClick={() => void save()}
+              disabled={saving}
+            >
+              Save
+            </Button>
+            <button
+              type="button"
+              className={signal.primary}
+              onClick={() => void save('dashboard')}
+              disabled={saving}
+            >
+              {saving ? 'Saving…' : 'Save & done'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * What the prospect will see right now, in the rep's terms, and a way to try
+ * again (§15.2 re-enrich). A `failed` session is not an emergency — the prospect
+ * gets the template pitch and cannot tell — so this informs rather than alarms.
+ */
+function EnrichmentStatus({
+  status,
+  onRegenerate,
+  draft,
+}: {
+  status: string;
+  onRegenerate: () => void;
+  draft: boolean;
+}) {
+  const router = useRouter();
+  // Re-reads the lead until the pitch lands; status changes restart (or stop) the polling.
+  useEffect(() => startPitchRefresh(status, () => router.refresh()), [status, router]);
+  const label = draft
+    ? status === 'completed'
+      ? 'Draft pitch ready.'
+      : status === 'failed'
+        ? 'The draft could not be written.'
+        : 'Writing a draft pitch. About 30 seconds.'
+    : status === 'completed'
+      ? 'Page ready'
+      : status === 'failed'
+        ? 'Their page is using the standard note — the tailored one could not be written.'
+        : 'Their page is being put together.';
+
+  return (
+    <div className="border-line-soft text-ink-2 flex items-center justify-between gap-3 border-t pt-3 text-[13px]">
+      <span className={signal.label}>{label}</span>
+      {status === 'completed' || status === 'failed' ? (
+        <button
+          type="button"
+          onClick={onRegenerate}
+          className={`${signal.label} ${signal.textAction} ${signal.textAccent} shrink-0`}
+        >
+          Rewrite
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** File this contact under a different event. Hidden when there is only one to pick. */
+function EventPicker({
+  sessionId,
+  eventId,
+  events,
+}: {
+  sessionId: string;
+  eventId: string;
+  events: { id: string; name: string }[];
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (events.length < 2) return null;
+
+  async function change(next: string) {
+    if (next === eventId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiSend(`/api/sessions/${sessionId}/event`, 'POST', { event_id: next });
+      router.refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not move this contact.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className={signal.selectField}>
+      <label htmlFor="event-picker" className={signal.label}>
+        Event
+      </label>
+      <select
+        id="event-picker"
+        value={eventId}
+        disabled={busy}
+        onChange={(e) => void change(e.target.value)}
+        className="text-ink w-full text-base"
+      >
+        {events.map((event) => (
+          <option key={event.id} value={event.id}>
+            {event.name}
+          </option>
+        ))}
+      </select>
+      {error ? <p className="text-crit mt-1 text-[13px]">{error}</p> : null}
+    </div>
+  );
+}
+
+/** Hands the keyboard back so the form is visible again. */
+function dismissKeyboard() {
+  const active = document.activeElement;
+  if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) active.blur();
+}
+
+/** A photo of their business card fills what is still empty. The photo is read, not stored. */
+function CardScan({
+  sessionId,
+  scanEnabled,
+  onScan,
+}: {
+  sessionId: string;
+  scanEnabled: boolean;
+  onScan: (card: ScanFields) => void;
+}) {
+  const camera = useRef<HTMLInputElement>(null);
+  const [scanning, setScanning] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  // A scan that finishes after the rep left this card (or moved to another) is dropped.
+  const epoch = useRef(0);
+  useEffect(() => {
+    epoch.current += 1;
+    return () => {
+      epoch.current += 1;
+    };
+  }, [sessionId]);
+
+  async function scan(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const mine = epoch.current;
+    const stale = () => epoch.current !== mine;
+    setScanning(true);
+    setMessage(null);
+    try {
+      // A QR code is read here, free, before any photo is uploaded.
+      const qr = await readQrFromPhoto(file);
+      if (stale()) return;
+      if (qr.kind === 'linkedin') {
+        onScan({ ...NO_CARD, linkedin: qr.url });
+        setMessage('From their LinkedIn QR. Check it below.');
+        return;
+      }
+      if (qr.kind === 'vcard') {
+        onScan({ ...qr.card, linkedin: qr.linkedin });
+        setMessage('From their contact QR. Tap any field below to correct it.');
+        return;
+      }
+      if (!scanEnabled) {
+        setMessage('No LinkedIn or contact QR found. Try a clearer photo or type their details.');
+        return;
+      }
+      const blob = await shrinkToJpeg(file, 1400);
+      if (stale()) return;
+      const read = await apiUpload<CardFields>('/api/capture/card', blob, {
+        timeoutMs: CARD_UPLOAD_TIMEOUT_MS,
+      });
+      if (stale()) return;
+      // A plain link in a QR is only a website to offer; the photo may still be a whole card.
+      const card =
+        qr.kind === 'link'
+          ? { ...read, website: read.website ?? cleanWebsite(new URL(qr.url).hostname) }
+          : read;
+      const found = [card.name, card.company, card.email, card.phone, card.website].filter(
+        Boolean,
+      ).length;
+      onScan(card);
+      setMessage(
+        found > 0
+          ? 'Read their card. Tap any field below to correct it, and tap the right website and LinkedIn when they appear.'
+          : 'Could not read that card. Try again in better light, or type it.',
+      );
+    } catch (error) {
+      if (stale()) return;
+      const code = error instanceof ApiError ? error.message : '';
+      setMessage(
+        error instanceof NetworkError
+          ? error.timedOut
+            ? 'The card reader is taking too long. Type the details, or try the scan again in a moment.'
+            : 'No signal, so the card could not be read. Type the details, or scan again when you are back online.'
+          : dailyLimitMessage(error)
+            ? `${dailyLimitMessage(error)} Type the details instead.`
+            : code === 'rate_limited'
+              ? 'That is a lot of scans. Try again in a few minutes, or type it.'
+              : code === 'scan_unavailable' || code === 'scan_not_configured'
+                ? 'The card reader is not working right now. Type the details instead.'
+                : 'Could not read that card. Fill the form below instead.',
+      );
+    } finally {
+      if (!stale()) setScanning(false);
+    }
+  }
+
+  return (
+    <div>
+      <button
+        type="button"
+        disabled={scanning}
+        onClick={() => camera.current?.click()}
+        className={signal.scanButton}
+      >
+        <Camera className="h-5 w-5" aria-hidden="true" />
+        {scanning ? (
+          'Reading photo…'
+        ) : scanEnabled ? (
+          <>
+            <span className="min-[360px]:hidden">Scan card or QR</span>
+            <span className="hidden min-[360px]:inline">Scan card, badge or LinkedIn QR</span>
+          </>
+        ) : (
+          'Scan LinkedIn or contact QR'
+        )}
+      </button>
+      <input
+        ref={camera}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="sr-only"
+        tabIndex={-1}
+        onChange={scan}
+      />
+      {message ? (
+        <p className="text-ink-2 mt-2 text-[13px]" role="status">
+          {message}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The rep's own words about what came up, under the chips. They are saved with the lead as
+ * it stands. "Sort it for me" is optional: it ticks chips that already exist and fills a
+ * blank name or company, and never changes the words. The keyboard's own microphone does
+ * any dictating, so no audio reaches us.
+ */
+function NoteBox({
+  enabled,
+  inputRef,
+  value,
+  setValue,
+  niches,
+  onFill,
+}: {
+  enabled: boolean;
+  inputRef: React.Ref<HTMLTextAreaElement>;
+  value: string;
+  setValue: (value: string) => void;
+  niches: { name: string; problems: string[] }[];
+  /** Applies the fill; returns how many problems were really ticked. */
+  onFill: (fill: NoteFill) => number;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  // A slow answer for words the rep has since edited, or for a screen they left, is dropped.
+  const current = useRef(value);
+  useEffect(() => {
+    current.current = value;
+  });
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  async function run() {
+    dismissKeyboard();
+    const asked = value;
+    const stale = () => !mounted.current || current.current !== asked;
+    setBusy(true);
+    setMessage(null);
+    try {
+      const fill = await apiSend<NoteFill>('/api/capture/note', 'POST', {
+        line: asked.slice(0, 600),
+        niches,
+      });
+      if (stale()) return;
+      const added = onFill(fill);
+      const parts = [
+        fill.name ? 'name' : null,
+        fill.company ? 'company' : null,
+        added > 0 ? `${added} problem${added === 1 ? '' : 's'}` : null,
+      ].filter(Boolean);
+      if (parts.length > 0) {
+        setMessage(
+          `Ticked or filled ${parts.join(', ')}. Your words are still in the box. Check it, then save.`,
+        );
+      } else {
+        setMessage(
+          'Nothing matched a chip. Your words are still in the box: tap Save to keep them.',
+        );
+      }
+    } catch (error) {
+      if (stale()) return;
+      const code = error instanceof ApiError ? error.message : '';
+      setMessage(
+        dailyLimitMessage(error)
+          ? `${dailyLimitMessage(error)} Your words are still in the box: tap Save to keep them.`
+          : code === 'model_not_configured' || code === 'ai_unavailable'
+            ? 'The AI isn’t available right now. Your words are still in the box: tap Save to keep them.'
+            : 'Could not sort that. Your words are still in the box: tap Save to keep them.',
+      );
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }
+
+  return (
+    <section className={signal.noteBox}>
+      <label htmlFor="quick-note" className={`${signal.label} ${signal.noteLabel}`}>
+        Shown to them <Eye size={17} aria-hidden="true" />
+      </label>
+      <Textarea
+        ref={inputRef}
+        id="quick-note"
+        dir="auto"
+        rows={1}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        placeholder="What they brought up"
+        aria-describedby="public-hint"
+        maxLength={1000}
+      />
+      <p className={signal.noteHint} id="public-hint">
+        Shapes their page.
+      </p>
+      {enabled && value.trim().length >= 3 ? (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void run()}
+          className="text-ink-2 mt-1.5 min-h-11 text-[13px] font-medium underline underline-offset-2"
+        >
+          {busy ? 'Reading…' : 'Fill from note'}
+        </button>
+      ) : null}
+      {message ? (
+        <p className="text-ink-2 mt-2 text-[13px]" role="status">
+          {message}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function readStoredDraft(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}

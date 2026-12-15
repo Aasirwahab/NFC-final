@@ -1,0 +1,81 @@
+import { serviceClient } from '@/lib/db/service';
+import { personEnrichOn } from '@/lib/enrich/person/flag';
+import { ProfilePending } from './profile-pending';
+import { loadLeadFacts } from '@/lib/enrich/person/store';
+import { isSafeProfileUrl } from '@/lib/enrich/person/match';
+import { LeadPhoto } from './lead-photo';
+import { ConfirmAboutThem } from './confirm-about-them';
+import { RemoveAboutThem } from './remove-about-them';
+
+/**
+ * T-068: a few public professional facts about this lead, from their LinkedIn profile.
+ * Rep page only; the prospect page never shows it. Renders nothing when there is nothing
+ * matched. The caller has already proved the session belongs to the signed-in rep.
+ */
+export async function AboutThem({ sessionId }: { sessionId: string }) {
+  const found = await loadLeadFacts(sessionId);
+  if (!found) {
+    if (!personEnrichOn()) return null;
+    const { data, error } = await serviceClient()
+      .from('lead_profile')
+      .select('status')
+      .eq('session_id', sessionId)
+      .maybeSingle();
+    if (error) throw new Error(`lead profile status read failed: ${error.code}`);
+    return data?.status === 'queued' ? <ProfilePending /> : null;
+  }
+  const { facts: f } = found;
+  const role = (r: { title: string | null; company: string | null }) =>
+    r.title && r.company ? `${r.title} at ${r.company}` : (r.title ?? r.company);
+  const now = role({ title: f.title, company: f.company });
+  const earlier = f.roles.map(role).filter((r): r is string => Boolean(r) && r !== now);
+  const rows = [
+    ['Now', now],
+    ['Headline', f.headline],
+    ['Before', earlier.join('; ') || null],
+    ['Based in', f.country],
+  ].filter((r): r is [string, string] => Boolean(r[1]));
+  if (rows.length === 0) return null;
+
+  return (
+    <section aria-label="About them" className="border-line bg-surface my-4 rounded-xl border p-4">
+      <div className="flex items-center gap-3">
+        {f.photoUrl && (
+          <LeadPhoto url={f.photoUrl} name={found.profileName?.trim() || 'this person'} />
+        )}
+        <h2 className="text-ink font-semibold">About them</h2>
+      </div>
+      {!found.usedForPitch && (
+        <p className="text-ink-2 mt-1 text-sm">Not sure this is them. Not used for the pitch.</p>
+      )}
+      <dl className="mt-2 space-y-1 text-sm wrap-anywhere">
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-ink-2 inline font-medium">{label}: </dt>
+            <dd className="text-ink inline">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {isSafeProfileUrl(found.url) && (
+        <a
+          href={found.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-ink-2 -mb-1 inline-flex min-h-11 items-center text-sm underline underline-offset-2"
+        >
+          View on LinkedIn ↗
+        </a>
+      )}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-ink-3 text-[13px]">
+          From LinkedIn
+          {found.fetchedAt ? ` · ${new Date(found.fetchedAt).toLocaleDateString('en-GB')}` : ''}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          {!found.usedForPitch && <ConfirmAboutThem sessionId={sessionId} />}
+          <RemoveAboutThem sessionId={sessionId} />
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -1,0 +1,86 @@
+import 'server-only';
+import { getBusinessProfile, getEvent, getProfile } from '@/lib/db/rep';
+import type { Row } from '@/lib/db/types';
+import { primaryProblem, publicEventName } from '@/lib/domain/pitch';
+import { privateNoteFrom } from '@/lib/enrich/brief';
+import { readPlan } from '@/lib/enrich/plan';
+import { loadLeadFacts } from '@/lib/enrich/person/store';
+import { draftForChannel, type FollowupInput } from './draft';
+import { EMAIL_SUBJECT_MAX, DEFAULT_SUBJECT, type ComposerChannel } from './composer';
+import type { PrivateContext } from './refine';
+
+export type DraftInput = Omit<FollowupInput, 'channel'>;
+
+/** The inputs of the app's own draft. The private note is not one of them. */
+export async function followupDraftInput(
+  userId: string,
+  session: Row<'sessions'>,
+): Promise<DraftInput> {
+  const [event, profile, business] = await Promise.all([
+    getEvent(userId, session.event_id),
+    getProfile(userId),
+    getBusinessProfile(userId),
+  ]);
+  return {
+    prospectName: session.prospect_name,
+    repFullName: profile?.full_name?.trim() || 'the team',
+    eventName: publicEventName(event?.name),
+    problem: primaryProblem({
+      problems: session.problems,
+      customProblems: session.custom_problems,
+    }),
+    businessName: business?.company_name ?? null,
+  };
+}
+
+/** The app's draft for one composer channel. */
+export function aiDraft(
+  channel: ComposerChannel,
+  input: DraftInput,
+): { body: string; subject: string | null } {
+  const draft = draftForChannel(channel === 'sms' ? 'text' : channel, input);
+  return {
+    body: draft?.text ?? '',
+    subject:
+      channel === 'email' ? (draft?.subject ?? DEFAULT_SUBJECT).slice(0, EMAIL_SUBJECT_MAX) : null,
+  };
+}
+
+/** Kept on the server, for the local checks only. */
+export function privateContext(session: Row<'sessions'>): PrivateContext {
+  return {
+    privateNote: privateNoteFrom(session.memorable_info),
+    neverMention: readPlan(session.research)?.never_mention ?? [],
+  };
+}
+
+/**
+ * The lead's confirmed person profile: a finished lookup of the lead's current link whose name
+ * matches exactly (the rep's "Yes, that's them" makes a close match exact). Null otherwise, and
+ * then LinkedIn is not offered. Read fresh at every hand-off, never taken from the browser.
+ */
+export async function confirmedLinkedin(sessionId: string): Promise<string | null> {
+  const found = await loadLeadFacts(sessionId);
+  return found?.usedForPitch ? found.url : null;
+}
+
+/**
+ * The one point Mention may add. Always null for now: the plan's usable_context is model-written
+ * and carries no source, so nothing is approved, provenance-backed evidence yet. With no point the
+ * Mention button is hidden and the route refuses 'mention'. Feed this from evidence that has a
+ * stored source the rep has seen before showing the button again.
+ */
+export function approvedPoint(): string | null {
+  return null;
+}
+
+/** Construct model input only from the explicitly allowed fields, never stored draft text. */
+export function modelDraft(channel: ComposerChannel, input: DraftInput): string {
+  return aiDraft(channel, {
+    prospectName: input.prospectName,
+    repFullName: input.repFullName,
+    eventName: input.eventName,
+    businessName: input.businessName,
+    problem: null,
+  }).body;
+}

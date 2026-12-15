@@ -1,0 +1,13 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "taplead",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "port": 3000,
+      "env": { "SUPABASE_URL": "https://gkxvycemqdqwkimjigsg.supabase.co" },
+      "autoPort": true
+    }
+  ]
+}

@@ -1,0 +1,206 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+
+const m = vi.hoisted(() => ({
+  states: [] as unknown[],
+  refs: [] as unknown[],
+  index: 0,
+  refIndex: 0,
+  effectRun: false,
+  send: vi.fn(),
+}));
+vi.mock('react', async (original) => ({
+  ...(await original<typeof import('react')>()),
+  useEffect: (effect: () => void) => {
+    if (!m.effectRun) {
+      m.effectRun = true;
+      effect();
+    }
+  },
+  useState: (initial: unknown) => {
+    const i = m.index++;
+    if (!(i in m.states)) m.states[i] = initial;
+    return [
+      m.states[i],
+      (value: unknown) => {
+        m.states[i] =
+          typeof value === 'function' ? (value as (v: unknown) => unknown)(m.states[i]) : value;
+      },
+    ];
+  },
+  useRef: (initial: unknown) => {
+    const i = m.refIndex++;
+    return (m.refs[i] ??= { current: initial });
+  },
+}));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock('@/lib/http/client', async (original) => ({
+  ...(await original<typeof import('@/lib/http/client')>()),
+  apiSend: m.send,
+}));
+import { Composer } from '@/app/(app)/sessions/[id]/edit/composer';
+import { ApiError } from '@/lib/http/client';
+import type { ComposerChannel } from '@/lib/followup/composer';
+
+const contacts = {
+  email: 'sam@example.com',
+  whatsapp: '447700900123',
+  sms: '+447700900123',
+  linkedin: 'https://www.linkedin.com/in/sam',
+};
+const ai = Object.fromEntries(
+  (['email', 'whatsapp', 'sms', 'linkedin'] as const).map((c) => [
+    c,
+    { body: 'Hello Sam', subject: null, versionId: 'v1' },
+  ]),
+) as Record<ComposerChannel, { body: string; subject: null; versionId: string }>;
+const props: Parameters<typeof Composer>[0] = {
+  sessionId: 's',
+  first: 'Sam',
+  contacts,
+  initialChannel: 'sms',
+  ai,
+  pinned: null,
+  point: null,
+  state: { latest: {}, pending: null, reminder: null, history: [] },
+  closed: null,
+  request: null,
+  timeZone: 'UTC',
+};
+function render(over: Partial<typeof props> = {}) {
+  m.index = 0;
+  m.refIndex = 0;
+  return Composer({ ...props, ...over });
+}
+function button(node: unknown, label: string): (() => void) | undefined {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = button(child, label);
+      if (found) return found;
+    }
+    return;
+  }
+  const element = node as { type?: unknown; props?: { children?: unknown; onClick?: () => void } };
+  if (element.type === 'button' && element.props?.children === label) return element.props.onClick;
+  return button(element.props?.children, label);
+}
+type TestElement = {
+  type?: unknown;
+  props: {
+    children?: unknown;
+    value?: string;
+    onChange: (event: { target: { value: string } }) => void;
+  };
+};
+function element(node: unknown, type: string): TestElement | undefined {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = element(child, type);
+      if (found) return found;
+    }
+    return;
+  }
+  const item = node as TestElement;
+  return item.type === type ? item : element(item.props?.children, type);
+}
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+beforeEach(() => {
+  m.states = [];
+  m.refs = [];
+  m.effectRun = false;
+  m.send.mockReset();
+});
+
+it('copies during the tap before checking, then opens LinkedIn in a new tab', async () => {
+  const copy = vi.fn().mockResolvedValue(undefined);
+  const open = vi.fn();
+  vi.stubGlobal('navigator', { clipboard: { writeText: copy } });
+  vi.stubGlobal('window', { open });
+  m.send.mockResolvedValueOnce({ contacts }).mockResolvedValueOnce({ id: 'h', contacts });
+  button(render({ initialChannel: 'linkedin' }), 'Get LinkedIn ready')!();
+  await tick();
+  button(render({ initialChannel: 'linkedin' }), 'Copy & open LinkedIn')!();
+  expect(copy).toHaveBeenCalledWith('Hello Sam');
+  expect(copy.mock.invocationCallOrder[0]!).toBeLessThan(m.send.mock.invocationCallOrder[1]!);
+  await tick();
+  expect(open).toHaveBeenCalledWith(contacts.linkedin, '_blank', 'noopener');
+  vi.unstubAllGlobals();
+});
+
+it('copies SMS text before the hand-off request', async () => {
+  const copy = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText: copy } });
+  vi.stubGlobal('window', { location: { href: '' } });
+  m.send.mockResolvedValueOnce({ contacts }).mockResolvedValueOnce({ id: 'h', contacts });
+  button(render(), 'Get Text ready')!();
+  await tick();
+  button(render(), 'Copy & open Messages')!();
+  expect(copy).toHaveBeenCalledWith('Hello Sam');
+  expect(copy.mock.invocationCallOrder[0]!).toBeLessThan(m.send.mock.invocationCallOrder[1]!);
+  await tick();
+  expect(window.location.href).toMatch(/^sms:/);
+  vi.unstubAllGlobals();
+});
+
+it.each([409, 422, 404])('clears ready after a %s hand-off failure', async (status) => {
+  m.send.mockResolvedValueOnce({ contacts }).mockRejectedValueOnce(new ApiError(status, 'failure'));
+  button(render({ initialChannel: 'email' }), 'Get Email ready')!();
+  await tick();
+  button(render({ initialChannel: 'email' }), 'Open email')!();
+  await tick();
+  expect(button(render({ initialChannel: 'email' }), 'Get Email ready')).toBeDefined();
+});
+
+it('reuses the saved own version on a direct visit', async () => {
+  const own = {
+    id: 'own-v1',
+    channel: 'sms' as const,
+    origin: 'own' as const,
+    body: 'My words',
+    subject: null,
+    createdAt: '2026-01-01',
+  };
+  m.send.mockResolvedValueOnce({ contacts });
+  button(render({ state: { ...props.state, latest: { sms: own } } }), 'Get Text ready')!();
+  await tick();
+  expect(m.send).toHaveBeenCalledTimes(1);
+  expect(m.send.mock.calls[0]![2]).toEqual({ action: 'handoff', versionId: 'own-v1' });
+});
+
+it('restores typed own words after reload and clears them after saving', async () => {
+  const data = new Map<string, string>();
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => data.set(key, value),
+    removeItem: (key: string) => data.delete(key),
+  });
+  const initial = render();
+  button(initial, 'My own words')!();
+  element(render(), 'textarea')!.props.onChange({ target: { value: 'Unsaved words' } });
+  expect(data.get('followup-own:s:sms')).toContain('Unsaved words');
+  m.states = [];
+  m.refs = [];
+  m.effectRun = false;
+  render();
+  expect(element(render(), 'textarea')!.props.value).toBe('Unsaved words');
+  m.send.mockResolvedValueOnce({ version: 'own-v2' }).mockResolvedValueOnce({ contacts });
+  button(render(), 'Get Text ready')!();
+  await tick();
+  expect(data.size).toBe(0);
+  vi.unstubAllGlobals();
+});
+
+it('offers undo for a replied lead and submits it', async () => {
+  m.send.mockResolvedValueOnce({ ok: true });
+  button(render({ closed: 'replied' }), 'Undo')!();
+  await tick();
+  expect(m.send).toHaveBeenCalledWith(expect.any(String), 'POST', { action: 'undo_replied' });
+});
+
+it('rejects a past reminder before saving a version', () => {
+  element(render(), 'input')!.props.onChange({ target: { value: '2020-01-01T12:00' } });
+  button(render(), 'Remind me')!();
+  expect(m.states).toContain('Pick a time in the future.');
+  expect(m.send).not.toHaveBeenCalled();
+});

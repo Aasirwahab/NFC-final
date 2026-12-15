@@ -1,0 +1,50 @@
+# Release v0.4.0 runbook (draft, slice 1)
+
+> Applied to production on 2026-12-14: all 36 pending migrations (v0.3.0 steps 1-33 and slice-1 steps 1-3) recorded, 82 in total, last `20261214130000`; released with #56. Feature switches: `PLAN_PITCH_ENABLED` and `PERSON_ENRICH_ENABLED` on; `FOLLOWUP_COMPOSER_ENABLED` and `PITCH_V13_ENABLED` off.
+
+Applies after every v0.3.0 step (`docs/RELEASE-v0.3.0.md`) is live.
+
+## 1. Migrations
+
+| #   | File                                 | When          | What                                                                                                                                                                                                                                                   |
+| --- | ------------------------------------ | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | `20261214090000_followup_composer`   | before deploy | Follow-up drafts per lead + channel (email, WhatsApp, SMS, LinkedIn), draft versions, outcome events, reminders; backfills old drafts and sent/replied markers; replaces `save_followup_draft`. Additive for the old build. Needs `lock_session_tree`. |
+| 2   | `20261214120000_followup_model_safe` | before deploy | Adds the `model_safe` revision status so older AI drafts (which may contain custom problem text) are never sent to the model again. Additive; rollback-safe.                                                                                           |
+| 3   | `20261214130000_staff_alerts`        | before deploy | System alerts card on /ops: `staff_alerts` table (service-only, RLS on) and `record_staff_alert()`. Additive; the old build never touches it.                                                                                                          |
+
+Apply all three in timestamp order (090000, 120000, 130000) before deploying. It adds the model-safe revision status used to protect older drafts; rolling the app back is safe with the expanded check.
+
+Step 1 drops and re-adds the `followup_drafts` channel check and swaps its unique index from `(session_id)` to `(session_id, channel)`; `followup_drafts` is small, run it with the file's `lock_timeout = '5s'` in one transaction. Its new foreign keys briefly lock writes to `sessions`, `bookings` (trigger) and `auth.users`. The file has a `BEGIN ROLLBACK` header; rolling back keeps only the oldest draft per lead.
+
+The v0.3 build keeps working on the new schema: it never reads the new tables, `save_followup_draft` keeps its signature, and `mark_followup_sent` still updates `followup_drafts.sent_at`.
+
+## 2. Kill switch
+
+`PITCH_V13_ENABLED` (default off; needs `PLAN_PITCH_ENABLED`). Off: the v12 plan-first pitch, unchanged. Stays OFF until the blind re-test after bb924259 passes. Caps: `PITCH_V13_MAX_CALLS_PER_LEAD` (8), `PITCH_V13_MAX_CALLS_PER_ACCOUNT_DAY` (300); a cap hit or counter-store failure falls back to v12 and raises `pitch_v13_cap_reached`.
+
+`FOLLOWUP_COMPOSER_ENABLED` (default off). Off: the v0.3 Reach by dock, no Today reminders, and `POST /api/sessions/[id]/followup/compose` answers 404. Turn it on per environment after the migration; turn it off to fall back during an event. Reminders already set stay in the database and reappear when it is on again.
+
+## 2b. Rolling the app back to v0.3 after the composer was on
+
+The migration stays (it is additive), but once reps used the composer a lead can hold several `followup_drafts` rows (one per channel, including WhatsApp and Text). The v0.3 build reads one row per lead, would list every channel's draft on Today, and its `mark_followup_sent` marks all of them sent. The old build cannot be changed, so run this once, after setting `FOLLOWUP_COMPOSER_ENABLED=false` and before the v0.3 build serves traffic. It keeps each lead's newest LinkedIn or email draft (carrying over "sent"), and removes the other channels' drafts with their versions, reminders and hand-off history (all cascade). Re-run it if the composer was turned on again in between.
+
+```sql
+update public.followup_drafts k
+   set sent_at = s.sent_at
+  from (select session_id, max(sent_at) as sent_at from public.followup_drafts group by session_id) s
+ where k.session_id = s.session_id and k.sent_at is null and s.sent_at is not null;
+
+delete from public.followup_drafts
+ where id not in (
+   select distinct on (session_id) id from public.followup_drafts
+    where channel in ('linkedin', 'email')
+    order by session_id, generated_at desc, id);
+```
+
+Chosen over changing the read path because the code that needs the fix is the old build, which we cannot patch. The SQL is covered by `tests/integration/followup-composer.test.ts`. Outcomes recorded as replied or booked stay on the lead and are not touched.
+
+## 3. Not in this slice
+
+Reminder email (waits for Resend DNS), legal pack (Art. 14 notice, PECR opt-out line), a refine spend ledger in money (rewrites are capped by count: `FOLLOWUP_REFINE_DAILY_PER_REP`, default 30, and `FOLLOWUP_REFINE_DAILY_ACCOUNT`, default 300 across all reps; 0 turns rewrites off), and the Mention button (hidden until it can use approved evidence with a stored source).
+
+LinkedIn hand-off needs the lead's confirmed person profile, which needs `PERSON_ENRICH_ENABLED` and `APIFY_TOKEN`. With either missing there is no LinkedIn button.
