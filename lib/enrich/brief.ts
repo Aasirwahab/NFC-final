@@ -55,6 +55,8 @@ export type Brief = {
   facts: string[];
   /** Verified public facts about the person. Only the plan step reads them. Filled by a later lookup. */
   personFacts?: string[];
+  evidence?: { claim: string; url: string }[];
+  identity?: { nameConfirmed: boolean; companyConfirmed: boolean; hasProfile: boolean };
   eventName: string | null;
   eventBrief?: Snapshot['eventBrief'];
   knowledgeTopics?: string[];
@@ -148,6 +150,15 @@ export function composeBrief(snapshot: Snapshot, research: Research): Brief {
     // then the pitch is written from the conversation alone.
     facts: research.domainSource === 'guess' ? [] : research.facts,
     personFacts: [],
+    evidence:
+      research.domainSource === 'guess'
+        ? []
+        : (research.evidence ?? []).map(({ claim, url }) => ({ claim, url })),
+    identity: {
+      nameConfirmed: false,
+      companyConfirmed: research.domainSource === 'website' || research.domainSource === 'email',
+      hasProfile: false,
+    },
     eventName: publicEventName(snapshot.event?.name),
     ...(snapshot.eventBrief ? { eventBrief: snapshot.eventBrief } : {}),
     ...(snapshot.knowledge.length

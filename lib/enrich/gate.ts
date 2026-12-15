@@ -757,6 +757,111 @@ export function qualityGateV13(
 /** Apply the existing pitch gate and require a rep-supplied match. */
 export function qualityGateSweetSpot(body: string, brief: Brief, plan: SweetPlan): GateResult {
   const result = qualityGate(body, brief, plan);
+  const ledger = [
+    brief.problems.join(' '),
+    brief.customProblem,
+    ...brief.facts,
+    ...(brief.personFacts ?? []),
+    brief.rep.fullName,
+    brief.rep.title,
+    brief.rep.bio,
+    brief.business.name,
+    brief.business.tagline,
+    ...brief.business.services,
+    brief.business.pricing,
+    brief.business.knowledge,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const statements = body
+    .split(/(?<=[.!?])\s+|\n+/)
+    .filter((sentence) => !sentence.trim().endsWith('?'));
+  const text = statements.join(' ');
+  const sourceWords = new Set(ledger.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+  const issue = (detail: string) => {
+    result.failures.push({ check: 'invented_detail', detail });
+    result.pass = false;
+  };
+  const numbers = text.match(/\b\d[\d,.]*\b/g) ?? [];
+  if (numbers.some((number) => !sourceWords.has(number.toLowerCase())))
+    issue('uses a number absent from the evidence ledger');
+  const names = text.match(/\b[A-Z][a-z]+\b/g) ?? [];
+  if (
+    names.some(
+      (name) =>
+        !sourceWords.has(name.toLowerCase()) &&
+        ![
+          'I',
+          'The',
+          'You',
+          'Your',
+          'We',
+          'It',
+          'This',
+          'That',
+          'If',
+          'Would',
+          'Could',
+          'Thanks',
+          'Hi',
+          'A',
+          'As',
+          'For',
+          'Let',
+        ].includes(name),
+    )
+  )
+    issue('names a detail absent from the evidence ledger');
+  for (const phrase of [
+    'yesterday',
+    'tomorrow',
+    'free',
+    'we spoke',
+    'we met',
+    'good to meet',
+    'met you',
+    'last week',
+    'this week',
+  ]) {
+    if (text.toLowerCase().includes(phrase) && !ledger.toLowerCase().includes(phrase))
+      issue('states a meeting, time or price absent from the evidence ledger');
+  }
+  if (
+    !brief.identity?.companyConfirmed &&
+    brief.prospect.company &&
+    text.toLowerCase().includes(brief.prospect.company.toLowerCase().replace(/\?/g, '').trim())
+  )
+    issue('states an unconfirmed company');
+  if (
+    !brief.identity?.nameConfirmed &&
+    brief.prospect.firstName &&
+    text.toLowerCase().includes(brief.prospect.firstName.toLowerCase().replace(/\?/g, '').trim())
+  )
+    issue('states an unconfirmed name');
+  if (
+    !/\b(owner|manager)\b/i.test(ledger) &&
+    /\b(?:owner|manager|you (?:run|lead)|person running)\b/i.test(text)
+  )
+    issue('assumes the person has a role not in the evidence');
+  const title = (brief.personFacts ?? [])
+    .find((fact) => fact.startsWith('Current role: '))
+    ?.slice(14)
+    .split(' at ')[0];
+  if (
+    title &&
+    /\b(?:as|you are|youre|you’re|you lead|you run)\b/i.test(text) &&
+    /\b(?:cto|ceo|founder|director|head|lead|manager|product)\b/i.test(text) &&
+    !text.includes(title)
+  )
+    issue('paraphrases the stored title instead of quoting it exactly');
+  if (
+    !brief.prospect.firstName &&
+    !brief.identity?.hasProfile &&
+    /\b(?:connect|connecting|connection)\b[^.!?]{0,60}\blinkedin\b|\blinkedin\b[^.!?]{0,60}\bconnect/i.test(
+      body,
+    )
+  )
+    issue('asks for a LinkedIn connection without a lead name or profile');
   if (!validBestFit(brief, plan.match?.best_fit ?? '')) {
     result.failures.push({
       check: 'unsupported_claim',

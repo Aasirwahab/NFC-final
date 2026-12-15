@@ -243,9 +243,7 @@ export type SweetPlan = z.infer<typeof sweetPlanSchema>;
 export function validBestFit(brief: import('./brief').Brief, fit: string): boolean {
   return (
     !!fit.trim() &&
-    [...brief.business.services, ...(brief.knowledgeTopics ?? [])].some(
-      (item) => item.trim().toLowerCase() === fit.trim().toLowerCase(),
-    )
+    brief.business.services.some((item) => item.trim().toLowerCase() === fit.trim().toLowerCase())
   );
 }
 

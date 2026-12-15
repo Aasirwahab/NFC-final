@@ -89,3 +89,49 @@ describe('sweet spot', () => {
     }
   });
 });
+
+describe('evidence-only sweet spot', () => {
+  const evidenceBrief: Brief = {
+    ...brief,
+    prospect: { firstName: null, company: 'Pophams' },
+    identity: { nameConfirmed: false, companyConfirmed: false, hasProfile: false },
+    personFacts: ['Current role: Co-Founder & CTO at Example'],
+    problems: ['Bookings'],
+    business: { ...brief.business, services: ['Booking setup'] },
+  };
+  it('rejects an invented number and date', () => {
+    const result = qualityGateSweetSpot(
+      'Your 40 bookings on Tuesday need attention.',
+      evidenceBrief,
+      plan,
+    );
+    expect(result.failures.some((f) => f.check === 'invented_detail')).toBe(true);
+  });
+  it('rejects a paraphrased title but accepts its exact spelling for the title check', () => {
+    const paraphrase = qualityGateSweetSpot('As CTO you lead product.', evidenceBrief, plan);
+    expect(paraphrase.failures.some((f) => f.detail.includes('paraphrases'))).toBe(true);
+    const exact = qualityGateSweetSpot(
+      'As Co-Founder & CTO you handle bookings.',
+      evidenceBrief,
+      plan,
+    );
+    expect(exact.failures.some((f) => f.detail.includes('paraphrases'))).toBe(false);
+  });
+  it('does not state unconfirmed company or assumed ownership', () => {
+    const result = qualityGateSweetSpot(
+      'As the owner of Pophams, your bookings matter.',
+      evidenceBrief,
+      plan,
+    );
+    expect(result.failures.some((f) => f.detail.includes('unconfirmed company'))).toBe(true);
+    expect(result.failures.some((f) => f.detail.includes('assumes'))).toBe(true);
+  });
+  it('rejects a LinkedIn connection request with no name or profile', () => {
+    const result = qualityGateSweetSpot(
+      'Would connecting on LinkedIn help?',
+      { ...evidenceBrief, personFacts: [] },
+      plan,
+    );
+    expect(result.failures.some((f) => f.detail.includes('LinkedIn connection'))).toBe(true);
+  });
+});

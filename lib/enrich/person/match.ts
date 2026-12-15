@@ -34,3 +34,15 @@ export function isSafeProfileUrl(url: string): boolean {
   }
   return !/[/\\.\u0000-\u001f\u007f-\u009f]/.test(decoded);
 }
+
+/** Canonical URL used for comparing the submitted and returned profile identities. */
+export function canonicalProfileUrl(raw: string | null | undefined): string | null {
+  const slug = raw
+    ?.trim()
+    .toLowerCase()
+    .match(
+      /^https:\/\/(?:[a-z0-9._-]+\.)?linkedin\.com(?::[0-9]+)?\/in\/([a-z0-9_%-]+)\/?(?:[?#][\s\S]*)?$/,
+    )?.[1];
+  const url = `https://www.linkedin.com/in/${slug}`;
+  return slug && isSafeProfileUrl(url) ? url : null;
+}

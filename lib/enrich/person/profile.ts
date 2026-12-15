@@ -1,6 +1,6 @@
 import { FixedApiError } from '@/lib/http/fixed-api';
 import type { JobHandler } from '@/lib/jobs/types';
-import { isSafeProfileUrl, profileNameMatch } from './match';
+import { canonicalProfileUrl, isSafeProfileUrl, profileNameMatch } from './match';
 import type { FetchedProfile, PersonFacts, PersonProvider } from './types';
 
 /** The cached outcome of an earlier lookup of the same link, newer than CACHE_DAYS. */
@@ -142,13 +142,18 @@ export function createProfileFetchHandler(deps: ProfileFetchDeps): JobHandler {
       if (!profile)
         return await end({ status: 'not_matched', evidence: 'no profile found', costUsd });
       const match = profileNameMatch(loaded.leadName, profile.name);
-      if (match === 'different') {
+      const urlOnly = !loaded.leadName?.trim() && canonicalProfileUrl(profile.profileUrl) === url;
+      if (match === 'different' && !urlOnly) {
         return await end({ status: 'not_matched', evidence: 'name mismatch', costUsd });
       }
       return await end({
         status: 'done',
-        evidence: match === 'exact' ? 'name matches' : 'name is close',
-        match,
+        evidence: urlOnly
+          ? 'profile URL matches'
+          : match === 'exact'
+            ? 'name matches'
+            : 'name is close',
+        ...(match !== 'different' ? { match } : {}),
         profileName: profile.name,
         facts: facts(profile),
         costUsd,

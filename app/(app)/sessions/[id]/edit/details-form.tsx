@@ -1456,12 +1456,12 @@ function EnrichmentStatus({
     ? status === 'completed'
       ? 'Draft pitch ready.'
       : status === 'failed'
-        ? 'The draft could not be written.'
+        ? 'The draft could not be completed or did not pass the quality checks. Try rewriting it.'
         : 'Writing a draft pitch. About 30 seconds.'
     : status === 'completed'
       ? 'Page ready'
       : status === 'failed'
-        ? 'Their page is using the standard note — the tailored one could not be written.'
+        ? 'Their page is using the standard note because the tailored draft could not be completed or did not pass the quality checks.'
         : 'Their page is being put together.';
 
   return (

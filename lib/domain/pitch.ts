@@ -118,7 +118,6 @@ export function greeting(prospectName: string | null): string {
  */
 export function templatePitch(input: PitchInput): string {
   const problem = primaryProblem(input);
-  const business = input.businessName?.trim() || `${input.repName}'s team`;
   const company = input.prospectCompany?.trim();
   const where = input.eventName?.trim();
 
@@ -145,12 +144,9 @@ export function templatePitch(input: PitchInput): string {
 
   // Services are stored as labels ("Plant hire automation") but read mid-sentence
   // here, so they take the same lowercasing as the problem.
-  const services = input.services
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map(midSentence);
+  const services = input.services.map((s) => s.trim()).filter(Boolean);
   if (services.length > 0) {
-    sentences.push(`${business} does ${listPhrase(services.slice(0, 3))}.`);
+    sentences.push(`Our services include ${listPhrase(services.slice(0, 3))}.`);
   } else {
     // No services listed: say nothing about experience rather than invent it.
     sentences.push(`I would rather hear how it affects you than guess.`);
