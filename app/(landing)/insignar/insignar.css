@@ -107,17 +107,11 @@ html.lenis body {
 .recipient-link:hover {
   color: var(--ink);
 }
-.ins .relevance-band {
-  padding-block: clamp(28px, 4vw, 56px);
-}
-.ins .relevance-band .wrap {
-  max-width: 1320px;
-  padding-inline: max(22px, 4vw);
-}
-.ins .relevance-band h2 {
-  max-width: 28ch;
-  font-size: clamp(26px, 3.1vw, 44px);
-  line-height: 1.15;
+.ins .recipient-note {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 15px;
+  scroll-margin-top: var(--head-h);
   text-wrap: pretty;
 }
 .teams-section {

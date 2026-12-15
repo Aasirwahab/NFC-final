@@ -76,12 +76,9 @@ export default function InsignarPage() {
           <Link className="recipient-link" href="/sample-follow-up" prefetch={false}>
             Open the sample page <ChevronRight size={16} aria-hidden="true" />
           </Link>
-        </div>
-      </section>
-
-      <section className="relevance-band dark" id="relevance" aria-labelledby="relevance-title">
-        <div className="wrap">
-          <h2 id="relevance-title">Good conversations shouldn’t end with a generic follow-up.</h2>
+          <p className="recipient-note" id="relevance">
+            Good conversations shouldn’t end with a generic follow-up.
+          </p>
         </div>
       </section>
 
