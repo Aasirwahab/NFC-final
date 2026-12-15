@@ -6,7 +6,13 @@ import { RepNav, tabs } from '@/app/(app)/rep-nav';
 import { People } from '@/app/(app)/people/people-board';
 import type { BoardSession, EventSummary } from '@/lib/db/rep';
 import { leadSubtitle } from '@/lib/rep/board';
-import { splitOpened, todayMode, todaySections, type TodayLead } from '@/lib/rep/today';
+import {
+  defaultTodayTab,
+  splitOpened,
+  todayMode,
+  todaySections,
+  type TodayLead,
+} from '@/lib/rep/today';
 
 const pathname = vi.hoisted(() => ({ value: '/dashboard' }));
 vi.mock('next/navigation', () => ({
@@ -432,5 +438,13 @@ describe('leadSubtitle', () => {
     expect(leadSubtitle(base, later)).toBe('Scanned 2m ago');
     expect(leadSubtitle({ ...base, cards: null }, later, 'Expo')).toBe('Added 2m ago · Expo');
     expect(leadSubtitle({ ...base, prospect_name: 'Sam' }, later, 'Expo')).toBeNull();
+  });
+});
+
+describe('defaultTodayTab', () => {
+  it('opens Not opened only when Active is empty and Not opened has leads', () => {
+    expect(defaultTodayTab(0, 3)).toBe('unopened');
+    expect(defaultTodayTab(2, 3)).toBe('active');
+    expect(defaultTodayTab(0, 0)).toBe('active');
   });
 });

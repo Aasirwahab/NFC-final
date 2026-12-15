@@ -29,10 +29,10 @@ async function auditEmail(actor: string, action: string, requestId: string): Pro
   }
 }
 
-async function notifyApproved(actor: string, requestId: string, to: string): Promise<void> {
+async function notifyApproved(actor: string, requestId: string, to: string): Promise<boolean> {
   if (!emailConfigured()) {
     await auditEmail(actor, 'email_skipped', requestId);
-    return;
+    return false;
   }
   try {
     const email = accessApprovedEmail({
@@ -43,10 +43,15 @@ async function notifyApproved(actor: string, requestId: string, to: string): Pro
       to,
       idempotencyKey: `access-approved-${requestId}`,
     });
-    if (result === 'skipped') await auditEmail(actor, 'email_skipped', requestId);
+    if (result === 'skipped') {
+      await auditEmail(actor, 'email_skipped', requestId);
+      return false;
+    }
+    return true;
   } catch (e) {
     console.error(JSON.stringify({ event: 'access_email_failed', requestId, error: String(e) }));
     await auditEmail(actor, 'email_failed', requestId);
+    return false;
   }
 }
 
@@ -96,7 +101,10 @@ export async function inviteAccessAction(formData: FormData): Promise<void> {
   }
 
   await audit({ actor: staff.email, action: 'invite_access', meta: { requestId: invited.id } });
-  if (invited.changed) await notifyApproved(staff.email, invited.id, invited.email);
+  // Say so when the email did not go: the person must be told another way.
+  const emailed = invited.changed
+    ? await notifyApproved(staff.email, invited.id, invited.email)
+    : true;
   revalidatePath('/ops/access');
-  redirect('/ops/access?done=invited');
+  redirect(`/ops/access?done=${emailed ? 'invited' : 'invited_no_email'}`);
 }

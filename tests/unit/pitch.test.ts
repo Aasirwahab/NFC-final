@@ -222,8 +222,12 @@ describe('relevantServices', () => {
     ).toEqual(['Idle machine tracking dashboards']);
   });
 
-  it('shows nothing rather than an unrelated list', () => {
-    expect(relevantServices(['Maritime compliance'], ['Slow software releases'])).toEqual([]);
+  it('shows the first three services when none match the topics', () => {
+    expect(
+      relevantServices(['SEO', 'AI chatbots', 'CRM setup', 'Web design'], ['SEO help']),
+    ).toEqual(['SEO', 'AI chatbots', 'CRM setup']);
+    expect(relevantServices(['Maritime compliance'], [])).toEqual(['Maritime compliance']);
+    expect(relevantServices([], ['Slow software releases'])).toEqual([]);
   });
 });
 

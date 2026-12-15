@@ -96,11 +96,7 @@ export const PATCH = withRep(async (rep, request, context: { params: Promise<{ i
   if (!conversational) {
     const live = await liveRepSession(rep.userId, id);
     if (!live) return fail('session_not_found', 404);
-    if (live.card_id !== null) {
-      return fail('invalid_request', 400, {
-        issues: [{ path: 'custom_problems', message: CONVERSATION_REQUIRED }],
-      });
-    }
+    // A card or tap lead with no topic saves too: research and the pitch just do not start.
   }
 
   let enqueue = false;

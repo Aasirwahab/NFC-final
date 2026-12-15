@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { defaultTodayTab } from '@/lib/rep/today';
 import styles from '../signal.module.css';
 
 /** Active | Not opened. Plain client state; both panels are rendered on the server. */
@@ -15,7 +16,9 @@ export function TodayTabs({
   active: ReactNode;
   unopened: ReactNode;
 }) {
-  const [tab, setTab] = useState<'active' | 'unopened'>('active');
+  const [tab, setTab] = useState<'active' | 'unopened'>(() =>
+    defaultTodayTab(activeCount, unopenedCount),
+  );
   const base = useId();
   const items = [
     { key: 'active', label: `Active (${activeCount})` },

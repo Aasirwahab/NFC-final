@@ -340,7 +340,7 @@ export default async function EditSessionPage({
         >
           {/* Keeps polling for changes at any count; the dock handles one ask, the list shows several. */}
           <ProspectRequestInbox initial={requests} sessionId={id} showAbove={1} />
-          <AboutThem sessionId={id} />
+          <AboutThem sessionId={id} linkedinUrl={session.linkedin_url} />
           {requestStatus?.status === 'done' || requestStatus?.status === 'withdrawn' ? (
             <p className="text-ink-2 my-3 text-sm">
               {requestStatus.kind === 'call' ? 'Call request' : 'Details request'}{' '}

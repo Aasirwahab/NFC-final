@@ -27,6 +27,11 @@ export function splitOpened<T extends TodayLead>(leads: T[]): { active: T[]; uno
   return { active: leads.filter((lead) => !hidden.has(lead)), unopened };
 }
 
+/** Opens on Not opened when Active is empty but fresh leads wait there, so Today never looks empty. */
+export function defaultTodayTab(activeCount: number, unopenedCount: number): 'active' | 'unopened' {
+  return activeCount === 0 && unopenedCount > 0 ? 'unopened' : 'active';
+}
+
 export const JUST_MET_LIMIT = 3;
 export const THIS_WEEK_LIMIT = 5;
 const WEEK_MS = 7 * 86_400_000;

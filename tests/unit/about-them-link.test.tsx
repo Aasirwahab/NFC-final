@@ -79,3 +79,15 @@ describe('About them: View on LinkedIn', () => {
     expect(hits).toEqual(['app/(app)/sessions/[id]/edit/about-them.tsx']);
   });
 });
+
+describe('About them: states when nothing is shown', () => {
+  it('says so when lookups are off and the lead has a LinkedIn link', async () => {
+    loadLeadFacts.mockResolvedValue(null);
+    const html = renderToStaticMarkup(await AboutThem({ sessionId: 's', linkedinUrl: URL_OK }));
+    expect(html).toContain('switched off');
+  });
+  it('stays empty with no LinkedIn link', async () => {
+    loadLeadFacts.mockResolvedValue(null);
+    expect(await AboutThem({ sessionId: 's' })).toBeNull();
+  });
+});

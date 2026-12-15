@@ -111,13 +111,16 @@ describe('PATCH /api/sessions/[id] enrichment budget', () => {
     );
   });
 
-  it('requires a conversation before spending budget or saving a pitch', async () => {
+  it('saves with no topic but spends no budget and starts no pitch', async () => {
     expect(
       (await patch({ prospect_name: 'Ana', custom_problems: '  ', memorable_info: 'Private' }))
         .status,
-    ).toBe(400);
+    ).toBe(200);
     expect(mocks.limit).not.toHaveBeenCalled();
-    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      'save_session_details',
+      expect.objectContaining({ p_enqueue: false }),
+    );
   });
 
   it('saves a card-free private note or empty lead without starting pitch generation', async () => {
@@ -132,6 +135,21 @@ describe('PATCH /api/sessions/[id] enrichment budget', () => {
         p_enqueue: false,
         p_details: expect.objectContaining({ memorable_info: 'Private memory' }),
       }),
+    );
+  });
+
+  it('saves name, company and phone on a card lead with no topic, without starting a pitch', async () => {
+    mocks.session = { id: ID, card_id: 'card-1' };
+    const response = await patch({
+      prospect_name: 'Ana',
+      prospect_company: 'Bloom',
+      prospect_phone: '+44 7700 900123',
+    });
+    expect(response.status).toBe(200);
+    expect(mocks.limit).not.toHaveBeenCalled();
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      'save_session_details',
+      expect.objectContaining({ p_enqueue: false }),
     );
   });
 
