@@ -80,6 +80,12 @@ export const serverEnvSchema = z
         .default('true')
         .transform((v) => v === 'true'),
     ),
+    RESEARCH_WEB_SEARCH_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
     /** Plan-first pitch (pitch-v9): read the conversation into a plan before the note. Off = pitch-v8 as before. */
     PLAN_PITCH_ENABLED: blankAsUnset(
       z

@@ -8,6 +8,10 @@ import { safeFetch } from '@/lib/http/safe-fetch';
 import type { CommitOutcome, EnrichDeps, RejectOutcome } from './pipeline';
 import { createModelSemaphore, redisResearchCache } from './redis';
 import { personFactsFor } from './person/store';
+import { searchClient } from '@/lib/search/server';
+import { findCompanySite } from '@/lib/lookup/company';
+import { jevClient } from '@/lib/jev/server';
+import { spendDailyBudget } from '@/lib/security/budget';
 
 /**
  * Production wiring for the pipeline: Supabase for the session, safeFetch for
@@ -52,6 +56,15 @@ export function productionEnrichDeps(): EnrichDeps {
     },
 
     fetchPage: (url) => safeFetch(url),
+    websiteSearch: env.RESEARCH_WEB_SEARCH_ENABLED
+      ? async (name, userId) => {
+          const search = searchClient();
+          if (!search || (await spendDailyBudget(userId, 'lookups'))) return null;
+          return (
+            await findCompanySite({ search, jev: jevClient(), name, includeSourceUrl: true })
+          ).candidates.slice(0, 3);
+        }
+      : undefined,
     cache: redisResearchCache,
     semaphore: createModelSemaphore(),
     researchModel: modelFor('research'),
