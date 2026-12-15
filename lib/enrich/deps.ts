@@ -58,6 +58,7 @@ export function productionEnrichDeps(): EnrichDeps {
     pitchModel: modelFor('pitch'),
     planModel: env.PLAN_PITCH_ENABLED ? modelFor('chat') : undefined,
     pitchV13: env.PITCH_V13_ENABLED,
+    pitchSweetSpot: env.PITCH_SWEET_SPOT_ENABLED,
     v13Cap: {
       perLead: env.PITCH_V13_MAX_CALLS_PER_LEAD,
       perAccountDay: env.PITCH_V13_MAX_CALLS_PER_ACCOUNT_DAY,

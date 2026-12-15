@@ -1,6 +1,6 @@
 import { greeting } from '@/lib/domain/pitch';
 import { briefText, type Brief } from './brief';
-import type { Plan, PlanV13 } from './plan';
+import { validBestFit, type Plan, type PlanV13, type SweetPlan } from './plan';
 
 /**
  * Step 6: the quality gate (spec §14.2). PURE and DETERMINISTIC.
@@ -752,4 +752,17 @@ export function qualityGateV13(
     (f, i) => failures.findIndex((g) => g.check === f.check && g.detail === f.detail) === i,
   );
   return { pass: unique.length === 0, failures: unique, words: base.words };
+}
+
+/** Apply the existing pitch gate and require a rep-supplied match. */
+export function qualityGateSweetSpot(body: string, brief: Brief, plan: SweetPlan): GateResult {
+  const result = qualityGate(body, brief, plan);
+  if (!validBestFit(brief, plan.match?.best_fit ?? '')) {
+    result.failures.push({
+      check: 'unsupported_claim',
+      detail: 'match best_fit is not a rep service or knowledge topic',
+    });
+    result.pass = false;
+  }
+  return result;
 }

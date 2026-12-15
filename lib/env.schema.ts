@@ -91,6 +91,12 @@ export const serverEnvSchema = z
      * Pitch v13 (plan-v4 + pitch-v13: recall, one useful action, one question, a fact only when it
      * changes the advice). Needs PLAN_PITCH_ENABLED too. Off = pitch-v12 exactly as before.
      */
+    PITCH_SWEET_SPOT_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
     PITCH_V13_ENABLED: blankAsUnset(
       z
         .enum(['true', 'false'])

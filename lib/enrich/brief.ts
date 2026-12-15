@@ -32,6 +32,7 @@ export type Brief = {
     firstName: string;
     fullName: string;
     title: string | null;
+    bio?: string | null;
     language: 'en-GB' | 'en-US';
   };
   /** How the rep wants their notes to sound. Style and their own words, never new facts. */
@@ -55,6 +56,8 @@ export type Brief = {
   /** Verified public facts about the person. Only the plan step reads them. Filled by a later lookup. */
   personFacts?: string[];
   eventName: string | null;
+  eventBrief?: Snapshot['eventBrief'];
+  knowledgeTopics?: string[];
   cta: string;
 };
 
@@ -125,6 +128,7 @@ export function composeBrief(snapshot: Snapshot, research: Research): Brief {
       firstName: repFirstName,
       fullName: repFullName,
       title: snapshot.rep?.title ?? null,
+      ...(snapshot.rep?.bio ? { bio: snapshot.rep.bio.slice(0, 500) } : {}),
       language: snapshot.rep?.language ?? 'en-GB',
     },
     voice: {
@@ -145,6 +149,14 @@ export function composeBrief(snapshot: Snapshot, research: Research): Brief {
     facts: research.domainSource === 'guess' ? [] : research.facts,
     personFacts: [],
     eventName: publicEventName(snapshot.event?.name),
+    ...(snapshot.eventBrief ? { eventBrief: snapshot.eventBrief } : {}),
+    ...(snapshot.knowledge.length
+      ? {
+          knowledgeTopics: snapshot.knowledge
+            .filter((k) => k.topic !== 'pricing' && k.content.trim())
+            .map((k) => k.topic),
+        }
+      : {}),
     cta: callToAction({
       problems: session.problems,
       customProblems: null, // the closing line names a chosen topic, never typed text

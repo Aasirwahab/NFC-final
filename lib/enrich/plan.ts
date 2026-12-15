@@ -228,3 +228,54 @@ export function sanitizePlan(plan: Plan, services: string[]): Plan {
     next_step: keep(plan.next_step, 300),
   };
 }
+
+export const matchSchema = z.object({
+  prospect_problem: z.string().max(400),
+  best_fit: z.string().max(200),
+  evidence: z.array(z.string().max(200)).max(6),
+  why_now: z.string().max(300).nullable(),
+  next_step: z.string().max(300),
+});
+export const sweetPlanSchema = planSchema.extend({ match: matchSchema });
+export type SweetPlan = z.infer<typeof sweetPlanSchema>;
+
+/** Only literal service names and knowledge topics are permitted. */
+export function validBestFit(brief: import('./brief').Brief, fit: string): boolean {
+  return (
+    !!fit.trim() &&
+    [...brief.business.services, ...(brief.knowledgeTopics ?? [])].some(
+      (item) => item.trim().toLowerCase() === fit.trim().toLowerCase(),
+    )
+  );
+}
+
+export function sanitizeSweetPlan(plan: SweetPlan, brief: import('./brief').Brief): SweetPlan {
+  const base = sanitizePlan(plan, brief.business.services);
+  const never = base.never_mention;
+  const safe = (s: string, max: number) => {
+    const value = clip(s, max);
+    return never.some((n) => mentionsPrivateItem(value, n)) ? '' : value;
+  };
+  const facts = [...brief.facts, ...(brief.personFacts ?? [])];
+  const evidence = plan.match.evidence
+    .filter((e) => {
+      const m = /^(F|P)([1-9]\d*)$/i.exec(e.trim());
+      const source = m?.[1]?.toUpperCase() === 'F' ? brief.facts : (brief.personFacts ?? []);
+      return !!m && !!source[Number(m[2]) - 1] && !!safe(source[Number(m[2]) - 1]!, 200);
+    })
+    .map((e) => e.trim().toUpperCase());
+  const why = safe(plan.match.why_now ?? '', 300);
+  return {
+    ...base,
+    match: {
+      prospect_problem: safe(plan.match.prospect_problem, 400),
+      best_fit: safe(plan.match.best_fit, 200),
+      evidence,
+      why_now:
+        why && evidence.length && facts.some((f) => f.toLowerCase().includes(why.toLowerCase()))
+          ? why
+          : null,
+      next_step: safe(plan.match.next_step, 300),
+    },
+  };
+}

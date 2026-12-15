@@ -14,7 +14,13 @@ import {
   domainFromWebsite,
   pageNamesCompany,
 } from './domain';
-import { qualityGate, qualityGateV13, type GateFailure, type GateResult } from './gate';
+import {
+  qualityGate,
+  qualityGateV13,
+  qualityGateSweetSpot,
+  type GateFailure,
+  type GateResult,
+} from './gate';
 import { htmlToText } from './html';
 import {
   homeworkFact,
@@ -22,6 +28,9 @@ import {
   planV13Schema,
   sanitizePlan,
   sanitizePlanV13,
+  sweetPlanSchema,
+  sanitizeSweetPlan,
+  type SweetPlan,
   type Plan,
   type PlanV13,
 } from './plan';
@@ -118,6 +127,7 @@ export type EnrichDeps = {
   planModel?: ModelHandle;
   /** PITCH_V13_ENABLED: plan-v4 + pitch-v13 instead of plan-v3 + pitch-v12. Needs planModel. */
   pitchV13?: boolean;
+  pitchSweetSpot?: boolean;
   /** v13 spend cap, in model calls. Absent: the defaults below. Over a cap, the v12 path runs. */
   v13Cap?: { perLead: number; perAccountDay: number };
   /** lib/alert in production; absent in tests that do not watch it. Never given prospect data. */
@@ -210,7 +220,7 @@ async function resolveDomain(snapshot: Snapshot, deps: EnrichDeps): Promise<Reso
 async function fetchSite(domain: string | null, deps: EnrichDeps): Promise<Site> {
   if (!domain) return { text: '', pages: [] };
 
-  const v13 = Boolean(deps.pitchV13);
+  const v13 = Boolean(deps.pitchV13 && !deps.pitchSweetSpot);
   const cached = await deps.cache.get<Site>(SITE_KEY(domain, v13));
   if (cached) return cached;
 
@@ -299,7 +309,7 @@ async function research(
     domainSource: resolved.source,
     pages: site.pages,
   };
-  const v13 = Boolean(deps.pitchV13);
+  const v13 = Boolean(deps.pitchV13 && !deps.pitchSweetSpot);
   if (!site.text || !resolved.domain) {
     return v13
       ? { ...base, evidence: [], extraction: { status: 'no_site', proposed: 0, kept: 0 } }
@@ -373,6 +383,10 @@ function provenFacts(found: Research): Research {
  * pitch is written exactly as before (pitch-v8). Checkpointed, so a retry does not re-plan.
  */
 async function makePlan(brief: Brief, deps: EnrichDeps, ctx: JobContext): Promise<Plan | null> {
+  if (deps.pitchSweetSpot)
+    return planWith(planPrompt(brief, true), sweetPlanSchema, deps, ctx, (output) =>
+      sanitizeSweetPlan(output, brief),
+    );
   return planWith(planPrompt(brief), planSchema, deps, ctx, (output) =>
     sanitizePlan(output, brief.business.services),
   );
@@ -442,7 +456,7 @@ async function writePitch(
   deps: EnrichDeps,
   ctx: JobContext,
 ): Promise<string> {
-  return writeWith(pitchPrompt(brief, failures, plan), deps, ctx);
+  return writeWith(pitchPrompt(brief, failures, plan, Boolean(deps.pitchSweetSpot)), deps, ctx);
 }
 
 const V13_CAP_DEFAULT = { perLead: 8, perAccountDay: 300 };
@@ -539,7 +553,7 @@ export function createEnrichHandler(deps: EnrichDeps): JobHandler {
 
     const resolved = await step('resolve', STEP_MS.resolve, () => resolveDomain(snapshot, deps));
     // Provenance checkpoints are named apart: a v12 checkpoint is never read as provenance.
-    const suffix = deps.pitchV13 ? '@prov' : '';
+    const suffix = deps.pitchV13 && !deps.pitchSweetSpot ? '@prov' : '';
     const site = await step(`site${suffix}`, STEP_MS.site, () => fetchSite(resolved.domain, deps));
     const found = (await step(
       `research${suffix}`,
@@ -549,7 +563,10 @@ export function createEnrichHandler(deps: EnrichDeps): JobHandler {
 
     // v13 uses only facts that carry a page URL and an exact quote span that is not a directive;
     // research without that (an old checkpoint) contributes no facts.
-    const brief = composeBrief(snapshot, deps.pitchV13 ? provenFacts(found) : found);
+    const brief = composeBrief(
+      snapshot,
+      deps.pitchV13 && !deps.pitchSweetSpot ? provenFacts(found) : found,
+    );
     if (deps.planModel && deps.personFacts) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       brief.personFacts = await Promise.race([
@@ -575,7 +592,7 @@ export function createEnrichHandler(deps: EnrichDeps): JobHandler {
       throw new CapReached();
     };
     const planV13 =
-      deps.pitchV13 && deps.planModel
+      deps.pitchV13 && !deps.pitchSweetSpot && deps.planModel
         ? ((await step(
             `plan@${PLAN_PROMPT_VERSION_V13}`,
             STEP_MS.plan,
@@ -587,9 +604,9 @@ export function createEnrichHandler(deps: EnrichDeps): JobHandler {
         : null;
     // v12 plan: when v13 is off, or when its cap was hit (here or mid-run, see below).
     const planV12 = async () =>
-      deps.planModel && (!deps.pitchV13 || capFallback)
+      deps.planModel && (!deps.pitchV13 || deps.pitchSweetSpot || capFallback)
         ? ((await step(
-            `plan@${PLAN_PROMPT_VERSION}`,
+            `plan@${deps.pitchSweetSpot ? 'sweet-spot-v1' : PLAN_PROMPT_VERSION}`,
             STEP_MS.plan,
             async () => (await makePlan(brief, deps, ctx)) as unknown as Json,
           )) as unknown as Plan | null)
@@ -693,9 +710,16 @@ export function createEnrichHandler(deps: EnrichDeps): JobHandler {
       const plan12 = planV13 ? await planV12() : plan;
       if (plan12) stored = { ...found, plan: plan12 };
       drafted = await draft(
-        plan12 ? PITCH_PROMPT_VERSION : PITCH_PROMPT_VERSION_NO_PLAN,
+        plan12
+          ? deps.pitchSweetSpot
+            ? 'pitch-sweet-spot-v1'
+            : PITCH_PROMPT_VERSION
+          : PITCH_PROMPT_VERSION_NO_PLAN,
         (failures) => writePitch(brief, failures, plan12, deps, ctx),
-        (text) => qualityGate(text, brief, plan12),
+        (text) =>
+          deps.pitchSweetSpot && plan12
+            ? qualityGateSweetSpot(text, brief, plan12 as SweetPlan)
+            : qualityGate(text, brief, plan12),
       );
     }
     const { pitch, verdict, firstFailures, promptVersion } = drafted;
