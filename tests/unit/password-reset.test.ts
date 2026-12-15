@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   signIn: vi.fn(async () => ({ data: { user: { email: 'a@b.co' } }, error: null })),
   getUser: vi.fn(async () => ({ data: { user: { id: 'u1' } } })),
   updateUser: vi.fn(async () => ({ error: null })),
+  pwned: vi.fn(async (): Promise<boolean | null> => false),
 }));
 vi.mock('next/headers', () => ({
   cookies: async () => ({ delete: vi.fn() }),
@@ -31,6 +32,10 @@ vi.mock('@/lib/env', () => ({
   env: { STAFF_EMAILS: [], NEXT_PUBLIC_APP_URL: 'https://app.example.com/' },
 }));
 vi.mock('@/lib/auth/approval', () => ({ emailMayUseApp: async () => true }));
+vi.mock('@/lib/auth/pwned', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/pwned')>()),
+  isPwnedPassword: mocks.pwned,
+}));
 vi.mock('@/lib/security/rate-limit', async () => ({
   checkRateLimit: mocks.check,
   clientIp: (h: Headers) => h.get('x-forwarded-for') ?? 'unknown',
@@ -41,6 +46,7 @@ import {
   signInAction,
   updatePasswordAction,
 } from '@/app/(auth)/actions';
+import { PWNED_PASSWORD_MESSAGE } from '@/lib/auth/pwned';
 
 const form = (o: Record<string, string>) => {
   const f = new FormData();
@@ -51,6 +57,23 @@ const form = (o: Record<string, string>) => {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.check.mockResolvedValue({ allowed: true, degraded: false, remaining: 5, retryAfter: 0 });
+  mocks.pwned.mockResolvedValue(false);
+});
+
+it('a new password found in a data breach is refused before Supabase is asked', async () => {
+  mocks.pwned.mockResolvedValueOnce(true);
+  const r = await updatePasswordAction(
+    {},
+    form({ password: 'longenough1', confirm: 'longenough1' }),
+  );
+  expect(r.error).toBe(PWNED_PASSWORD_MESSAGE);
+  expect(mocks.updateUser).not.toHaveBeenCalled();
+
+  // The check being unavailable (null) never blocks a reset.
+  mocks.pwned.mockResolvedValueOnce(null);
+  await expect(
+    updatePasswordAction({}, form({ password: 'longenough1', confirm: 'longenough1' })),
+  ).rejects.toThrow('REDIRECT:/dashboard');
 });
 
 it('password reset answers the same whether the address exists, errors, or is rate limited', async () => {

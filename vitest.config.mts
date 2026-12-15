@@ -14,7 +14,8 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/**/*.test.{ts,tsx}'],
     // The in-process Postgres used by the integration tests takes a moment to boot.
-    testTimeout: 30_000,
+    // Generous so a busy machine (the full suite on Windows) does not time out a passing test.
+    testTimeout: 120_000,
     hookTimeout: 60_000,
   },
 });

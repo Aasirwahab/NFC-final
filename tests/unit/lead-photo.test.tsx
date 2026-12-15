@@ -150,7 +150,7 @@ describe('the photo never reaches a public surface', () => {
     });
   const root = join(__dirname, '..', '..');
   const files = ['app', 'lib'].flatMap((d) => walk(join(root, d)));
-  const rel = (p: string) => p.slice(root.length + 1);
+  const rel = (p: string) => p.slice(root.length + 1).replaceAll('\\', '/');
 
   it('only the rep card, the profile routes and the job import the person module', () => {
     const importers = files

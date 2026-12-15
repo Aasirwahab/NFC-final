@@ -64,6 +64,11 @@ vi.mock('@/lib/db/service', () => ({
   }),
 }));
 
+vi.mock('@/lib/auth/pwned', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/pwned')>()),
+  isPwnedPassword: async () => false,
+}));
+
 import { signUpAction } from '@/app/(auth)/actions';
 import AwaitingApprovalPage from '@/app/(auth)/awaiting-approval/page';
 import { mayUseApp } from '@/lib/auth/approval';

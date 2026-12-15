@@ -12,6 +12,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 const BUDGET_KB = 190;
@@ -19,7 +20,7 @@ const NEXT = join(process.cwd(), '.next');
 const ROUTE = '/c/[code]/page';
 
 globalThis.self = globalThis;
-await import(join(NEXT, 'server/app/c/[code]/page_client-reference-manifest.js'));
+await import(pathToFileURL(join(NEXT, 'server/app/c/[code]/page_client-reference-manifest.js')).href);
 const manifest = globalThis.__RSC_MANIFEST?.[ROUTE];
 if (!manifest?.entryJSFiles) {
   console.error(`prospect budget: no client manifest for ${ROUTE}; build layout changed?`);

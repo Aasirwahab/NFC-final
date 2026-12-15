@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   signIn: vi.fn(async () => ({ data: {}, error: { message: 'bad' } })),
   signUp: vi.fn(),
   upsert: vi.fn(async () => ({ error: null })),
+  pwned: vi.fn(async (): Promise<boolean | null> => false),
 }));
 vi.mock('next/headers', () => ({
   cookies: async () => ({ delete: vi.fn() }),
@@ -25,12 +26,17 @@ vi.mock('@/lib/db/service', () => ({
 }));
 vi.mock('@/lib/env', () => ({ env: { STAFF_EMAILS: [] } }));
 vi.mock('@/lib/auth/approval', () => ({ emailMayUseApp: async () => true }));
+vi.mock('@/lib/auth/pwned', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/auth/pwned')>()),
+  isPwnedPassword: mocks.pwned,
+}));
 vi.mock('@/lib/security/rate-limit', async () => ({
   checkRateLimit: mocks.check,
   clientIp: (h: Headers) => h.get('x-forwarded-for') ?? 'unknown',
 }));
 
 import { signInAction, signUpAction } from '@/app/(auth)/actions';
+import { PWNED_PASSWORD_MESSAGE } from '@/lib/auth/pwned';
 
 const form = (o: Record<string, string>) => {
   const f = new FormData();
@@ -44,6 +50,14 @@ const GENERIC = 'That email and password do not match an account.';
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.check.mockResolvedValue({ allowed: true, degraded: false, remaining: 5, retryAfter: 0 });
+  mocks.pwned.mockResolvedValue(false);
+});
+
+it('sign-up refuses a password found in a data breach and never calls Supabase', async () => {
+  mocks.pwned.mockResolvedValueOnce(true);
+  const r = await signUpAction({}, signUpForm());
+  expect(r.error).toBe(PWNED_PASSWORD_MESSAGE);
+  expect(mocks.signUp).not.toHaveBeenCalled();
 });
 
 it('sign-in is blocked by the limiter with the generic error and never calls Supabase', async () => {

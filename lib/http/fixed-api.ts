@@ -11,6 +11,8 @@ const ALLOWED_HOSTS = new Set([
   'google.serper.dev',
   'serpapi.com',
   'api.apify.com',
+  // Leaked-password check (lib/auth/pwned.ts): only a 5-character hash prefix is sent.
+  'api.pwnedpasswords.com',
 ]);
 
 export class FixedApiError extends Error {
@@ -30,6 +32,8 @@ export async function callFixedApi(input: {
   headers: Record<string, string>;
   body?: unknown;
   timeoutMs: number;
+  /** `text` for APIs that do not answer in JSON. Default `json`. */
+  responseType?: 'json' | 'text';
 }): Promise<unknown> {
   const url = new URL(input.url);
   if (url.protocol !== 'https:' || !ALLOWED_HOSTS.has(url.hostname)) {
@@ -59,5 +63,5 @@ export async function callFixedApi(input: {
   if (!response.ok) {
     throw new FixedApiError('status', `HTTP ${response.status}`, response.status);
   }
-  return response.json();
+  return input.responseType === 'text' ? response.text() : response.json();
 }

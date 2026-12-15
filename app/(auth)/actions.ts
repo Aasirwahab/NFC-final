@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { REP_DEVICE_COOKIE } from '@/lib/domain/audience';
 import { APPROVAL_UNAVAILABLE_MESSAGE, INVITE_ONLY_MESSAGE } from '@/lib/auth/access-copy';
 import { emailMayUseApp } from '@/lib/auth/approval';
+import { isPwnedPassword, PWNED_PASSWORD_MESSAGE } from '@/lib/auth/pwned';
 import { safeNextPath } from '@/lib/auth/safe-next';
 import { isStaffEmail } from '@/lib/auth/staff-check';
 import { createAuthClient } from '@/lib/db/server';
@@ -92,6 +93,8 @@ export async function signUpAction(
     return { error: INVITE_ONLY_MESSAGE, requestAccess: true };
   }
 
+  if (await isPwnedPassword(parsed.data.password)) return { error: PWNED_PASSWORD_MESSAGE };
+
   const supabase = await createAuthClient();
   const { data, error } = await supabase.auth.signUp({
     email: parsed.data.email,
@@ -171,6 +174,8 @@ export async function updatePasswordAction(
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { error: 'This link has expired. Ask for a new one from the sign-in page.' };
+
+  if (await isPwnedPassword(parsed.data.password)) return { error: PWNED_PASSWORD_MESSAGE };
 
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
   if (error) return { error: 'Could not change the password. Try again, or ask for a new link.' };

@@ -75,7 +75,7 @@ describe('About them: View on LinkedIn', () => {
       })
       .flatMap((d) => walk(join(root, d)))
       .filter((f) => readFileSync(f, 'utf8').includes('View on LinkedIn'))
-      .map((f) => f.slice(root.length + 1));
+      .map((f) => f.slice(root.length + 1).replaceAll('\\', '/'));
     expect(hits).toEqual(['app/(app)/sessions/[id]/edit/about-them.tsx']);
   });
 });

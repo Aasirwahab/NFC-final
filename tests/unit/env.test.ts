@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { productionModelIssues, serverEnvSchema } from '@/lib/env.schema';
 
@@ -179,7 +180,7 @@ describe('build gate (scripts/check-env.ts)', () => {
         process.execPath,
         [
           '--import',
-          join(process.cwd(), 'node_modules', 'tsx', 'dist', 'loader.mjs'),
+          pathToFileURL(join(process.cwd(), 'node_modules', 'tsx', 'dist', 'loader.mjs')).href,
           join(process.cwd(), 'scripts', 'check-env.ts'),
         ],
         {
