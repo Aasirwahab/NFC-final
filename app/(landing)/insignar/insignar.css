@@ -72,10 +72,6 @@ html.lenis body {
 }
 
 /* Landing navigation: shared capsule geometry with the hero actions. */
-.ins .relevance {
-  background: #f0eee9;
-  border-block: 1px solid var(--line);
-}
 .ins .recipient-example {
   display: grid;
   grid-template-columns: 1.55fr 1fr;
@@ -83,7 +79,7 @@ html.lenis body {
   gap: clamp(32px, 5vw, 80px);
   max-width: 1320px;
   margin-inline: auto;
-  padding: clamp(40px, 5vw, 76px) max(22px, 4vw);
+  padding: clamp(24px, 3vw, 48px) max(22px, 4vw) clamp(40px, 5vw, 76px);
 }
 .recipient-example img {
   width: 100%;
@@ -92,50 +88,37 @@ html.lenis body {
 .recipient-copy {
   max-width: 43ch;
 }
-.recipient-copy .recipient-label,
-.recipient-copy small {
-  font-size: 14px;
-  color: var(--muted);
-}
 .recipient-copy h2 {
   font-size: clamp(26px, 2.5vw, 34px);
   line-height: 1.13;
   margin-block: 16px;
 }
-.recipient-copy summary {
+.recipient-link {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   min-height: 44px;
   margin-top: 12px;
-  cursor: pointer;
   color: var(--verm-ink);
   font-weight: 500;
-  list-style: none;
-}
-.recipient-copy summary::-webkit-details-marker {
-  display: none;
-}
-.recipient-copy summary:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-.recipient-copy details[open] summary svg {
-  transform: rotate(180deg);
+.recipient-link:hover {
+  color: var(--ink);
 }
-.recipient-copy article {
-  margin-top: 6px;
-  padding: 16px 20px;
-  border-left: 2px solid var(--verm-ink);
-  background: #f0eee9;
+.ins .relevance-band {
+  padding-block: clamp(28px, 4vw, 56px);
 }
-.recipient-copy article h3 {
-  font-size: 18px;
-  margin-top: 8px;
+.ins .relevance-band .wrap {
+  max-width: 1320px;
+  padding-inline: max(22px, 4vw);
 }
-.recipient-copy article p {
-  margin-top: 8px;
-  font-size: 15px;
+.ins .relevance-band h2 {
+  max-width: 28ch;
+  font-size: clamp(26px, 3.1vw, 44px);
+  line-height: 1.15;
+  text-wrap: pretty;
 }
 .teams-section {
   border-block: 1px solid var(--line);
@@ -163,10 +146,6 @@ html.lenis body {
 .teams-copy h2 {
   font-size: clamp(26px, 2.5vw, 34px);
   line-height: 1.15;
-}
-.ins .teams-copy > p {
-  margin-top: 10px;
-  color: var(--muted);
 }
 .teams-copy dl {
   margin: 24px 0 0;
@@ -219,77 +198,9 @@ html.lenis body {
     margin-block: 8px 12px;
   }
 }
-.relevance-main,
-.relevance-points {
-  padding-inline: max(22px, 4vw, calc((100% - 1320px) / 2 + 4vw));
-  display: grid;
-}
-.relevance-main {
-  grid-template-columns: 1.15fr 1fr;
-  align-items: center;
-  gap: clamp(32px, 8vw, 120px);
-  padding-block: clamp(44px, 5vw, 80px);
-}
-.relevance-copy {
-  display: grid;
-  justify-items: start;
-  gap: 16px;
-  max-width: 48ch;
-}
-.relevance-copy h2 {
-  font-size: clamp(26px, 2.5vw, 34px);
-  line-height: 1.13;
-}
-.relevance-copy p,
-.relevance-points p,
-.relevance-stat figcaption {
-  color: var(--muted);
-}
-.relevance-label,
-.relevance a,
-.relevance-points p {
-  font-size: 14px;
-}
-.relevance a {
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-.relevance-stat {
-  margin: 0;
-  max-width: 44ch;
-}
-.relevance-stat p {
-  font-size: 18px;
-  line-height: 1.4;
-}
-.relevance-stat strong {
-  display: block;
-  margin-bottom: 8px;
-  color: var(--verm-ink);
-  font: 650 clamp(54px, 6vw, 76px)/1 var(--f-display);
-  letter-spacing: -0.06em;
-}
-.relevance-meter {
-  height: 10px;
-  margin-block: 20px 14px;
-  background: #cbc8bf;
-  mask-image: linear-gradient(to right, black 60%, transparent 60%);
-  mask-size: 1% 100%;
-}
-.relevance-meter span {
-  display: block;
-  height: 100%;
-  width: 73%;
-  background: var(--verm-ink);
-  transform-origin: left;
-}
 @media (prefers-reduced-motion: no-preference) {
   .ins [data-reveal][data-entered] {
     animation: landing-enter 560ms var(--ease-out) backwards;
-  }
-  .relevance-stat[data-entered] .relevance-meter span {
-    animation: relevance-fill 800ms var(--ease-out) 100ms backwards;
   }
   .ins [data-reveal][data-entered]:focus-within {
     opacity: 1 !important;
@@ -297,8 +208,7 @@ html.lenis body {
   }
   .ins .hero-copy > :is(.hero-eyebrow, h1, .hero-description, .hero-actions),
   .ins-top .landing-menu:not([hidden]),
-  .ins .faq details[open] p,
-  .ins .recipient-copy details[open] article {
+  .ins .faq details[open] p {
     animation: landing-detail 300ms var(--ease-out) backwards;
   }
   .ins .hero-copy > .hero-description {
@@ -331,88 +241,6 @@ html.lenis body {
     translate: 0 0;
   }
 }
-@keyframes relevance-fill {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-.relevance-stat figcaption,
-.relevance-stat a {
-  font-size: 13px;
-}
-.relevance-stat small {
-  display: block;
-  font-size: 12px;
-}
-.relevance-points {
-  grid-template-columns: repeat(3, 1fr);
-  gap: 32px;
-  list-style: none;
-  margin: 0;
-  padding-block: 30px;
-  border-top: 1px solid var(--line);
-  background: var(--canvas);
-}
-.relevance-points h3 {
-  font-size: 17px;
-  margin-bottom: 4px;
-}
-.relevance-points li::before {
-  content: '';
-  display: block;
-  width: 22px;
-  height: 2px;
-  margin-bottom: 12px;
-  background: var(--verm-ink);
-}
-@media (max-width: 640px) {
-  .relevance-main,
-  .relevance-points {
-    grid-template-columns: 1fr;
-  }
-  .relevance-main {
-    gap: 18px;
-    padding-block: 26px;
-  }
-  .relevance-copy {
-    gap: 8px;
-  }
-  .relevance-stat {
-    border-top: 1px solid var(--line);
-    padding-top: 14px;
-  }
-  .relevance-stat strong {
-    font-size: 48px;
-  }
-  .relevance-stat p {
-    font-size: 16px;
-  }
-  .relevance-meter {
-    margin-block: 12px 10px;
-  }
-  .relevance-points {
-    gap: 10px;
-    padding-block: 16px;
-  }
-  .relevance-points li {
-    position: relative;
-    padding-left: 20px;
-  }
-  .relevance-points li::before {
-    position: absolute;
-    left: 0;
-    top: 12px;
-    width: 10px;
-  }
-  .relevance-points h3 {
-    font-size: 16px;
-    margin-bottom: 0;
-  }
-}
-
 .ins.ins-top {
   position: sticky;
   top: 0;
@@ -1618,7 +1446,7 @@ html.lenis body {
   color: #cfcbc2;
 }
 
-/* Workflow fit, pilot and FAQ */
+/* Pilot and FAQ */
 .ins .landing-end {
   padding-block: clamp(32px, 4.5vw, 64px);
 }
@@ -1636,42 +1464,6 @@ html.lenis body {
   max-width: 34ch;
   margin-top: 12px;
   color: var(--muted);
-}
-.ins .fit-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.35fr);
-  gap: clamp(24px, 6vw, 84px);
-}
-.fit-layout dl {
-  margin: 0;
-}
-.fit-layout dl > div {
-  display: grid;
-  grid-template-columns: minmax(0, 0.77fr) minmax(0, 1fr);
-  gap: 16px;
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--line);
-  align-items: center;
-}
-.fit-layout dt {
-  font-weight: 600;
-}
-.fit-layout dd {
-  margin: 0;
-  color: var(--muted);
-}
-.fit-layout dl > div:last-child {
-  margin-top: 8px;
-  padding-left: 16px;
-  border: 0;
-  border-left: 2px solid var(--verm-ink);
-  background: #f0eee9;
-}
-.fit-layout dl > div:last-child dt {
-  color: var(--verm-ink);
-}
-.fit-layout dl > div:last-child dd {
-  color: var(--ink);
 }
 .ins .pilot-section {
   background: #f0eee9;
@@ -1695,18 +1487,6 @@ html.lenis body {
 .ins .landing-end.faq details[open] {
   padding-bottom: 14px;
 }
-@media (max-width: 700px) {
-  .ins .fit-layout {
-    grid-template-columns: 1fr;
-    gap: 16px;
-  }
-  .fit-layout dl > div {
-    grid-template-columns: 1fr;
-    gap: 4px;
-    padding-block: 10px;
-  }
-}
-
 /* pilot */
 .ins .pilot-grid {
   display: grid;
@@ -2297,47 +2077,13 @@ html:has(.ins) {
   overflow-x: clip;
 }
 
-/* Section rhythm: one dark band and card lists, so the page keeps its shape without motion and on phones. */
-.ins .relevance {
-  background: var(--dark);
-  border-color: var(--dark);
-  color: #f4f2ec;
-}
-.ins .relevance :is(.relevance-copy p, .relevance-stat figcaption, .relevance-points p) {
-  color: #b9b5ab;
-}
-.ins .relevance a {
-  color: #f4f2ec;
-}
-.ins .relevance-stat strong {
-  color: var(--verm-block);
-}
-.ins .relevance-meter {
-  background: #3d3b37;
-}
-.ins .relevance-meter span {
-  background: var(--verm-block);
-}
-.ins .relevance-points {
-  gap: 16px;
-  padding-bottom: clamp(32px, 5vw, 72px);
-  border-top: 0;
-  background: transparent;
-}
-.ins .relevance-points li {
-  padding: 20px 22px;
-  border: 1px solid #33322e;
-  border-radius: 14px;
-  background: #1d1c1a;
-}
-.ins .teams-copy dl,
-.ins .fit-layout dl {
+/* Audience cards */
+.ins .teams-copy dl {
   display: grid;
   gap: 10px;
   border-top: 0;
 }
-.ins .teams-copy dl > div,
-.ins .fit-layout dl > div {
+.ins .teams-copy dl > div {
   margin: 0;
   padding: 16px 18px;
   border: 1px solid var(--line);
@@ -2353,25 +2099,7 @@ html:has(.ins) {
   border-radius: 50%;
   background: var(--verm-block);
 }
-.ins .fit-layout dl > div:last-child {
-  border: 1px solid var(--verm-ink);
-  border-left-width: 4px;
-  background: #fff4ef;
-}
 @media (max-width: 640px) {
-  .ins .relevance-stat {
-    border-top-color: #33322e;
-  }
-  .ins .relevance-points {
-    gap: 10px;
-  }
-  .ins .relevance-points li {
-    padding: 14px 16px 14px 34px;
-  }
-  .ins .relevance-points li::before {
-    left: 16px;
-    top: 24px;
-  }
   .ins .teams-photo {
     height: 180px;
     border-radius: 12px;
@@ -2390,13 +2118,10 @@ html:has(.ins) {
 }
 
 /* Staggered card reveal: when a section enters, its cards appear one after another. */
-.ins :is(.relevance-points, .fit-layout dl, .faq [data-reveal]:has(details))[data-entered] {
+.ins .faq [data-reveal][data-entered]:has(details) {
   animation: none;
 }
-.ins
-  [data-entered]
-  :is(.relevance-points > li, .teams-copy dl > div, .fit-layout dl > div, .faq details, .offer li),
-.ins [data-entered]:is(.relevance-points, .fit-layout dl) > :is(li, div) {
+.ins [data-entered] :is(.teams-copy dl > div, .faq details, .offer li) {
   animation: card-rise 650ms var(--ease-out) 80ms backwards;
 }
 .ins [data-entered] :is(li, dl > div, details):nth-child(2) {
@@ -2420,16 +2145,7 @@ html:has(.ins) {
 }
 /* Reduced motion: the same stagger, but cards sharpen into view instead of moving. */
 @media (prefers-reduced-motion: reduce) {
-  .ins
-    [data-entered]
-    :is(
-      .relevance-points > li,
-      .teams-copy dl > div,
-      .fit-layout dl > div,
-      .faq details,
-      .offer li
-    ),
-  .ins [data-entered]:is(.relevance-points, .fit-layout dl) > :is(li, div) {
+  .ins [data-entered] :is(.teams-copy dl > div, .faq details, .offer li) {
     animation-name: card-focus;
   }
 }

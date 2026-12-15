@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, type KeyboardEvent } from 'react';
+import Link from 'next/link';
 import {
   ArrowLeft,
   Check,
@@ -13,17 +14,21 @@ import {
   UserRound,
 } from 'lucide-react';
 import styles from './workflow-demo.module.css';
+import { sampleConversation, sampleEvent, sampleNote, sampleSteps } from './sample-steps';
 
-const stages = ['Capture', 'Research', 'Prepare', 'Share'] as const;
+const stages = sampleSteps.map(({ label }) => label);
 type Stage = (typeof stages)[number];
 
 export function WorkflowDemo() {
-  const [stage, setStage] = useState<Stage>('Research');
-  const [preview, setPreview] = useState(false);
+  const [stage, setStage] = useState<Stage>('Capture');
   const [contextOpen, setContextOpen] = useState(false);
   const [mobilePageOpen, setMobilePageOpen] = useState(false);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
-  const panel = useRef<HTMLDivElement>(null);
+
+  function selectStage(next: Stage) {
+    setStage(next);
+    if (next === 'Share') setMobilePageOpen(true);
+  }
 
   function navigate(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let next = index;
@@ -33,33 +38,16 @@ export function WorkflowDemo() {
     else if (event.key === 'End') next = stages.length - 1;
     else return;
     event.preventDefault();
-    setStage(stages[next] ?? 'Capture');
+    selectStage(stages[next] ?? 'Capture');
     tabs.current[next]?.focus();
   }
 
   return (
     <section id="page" className={styles.section} aria-labelledby="workflow-heading">
       <div className={styles.container}>
-        <div className={styles.intro} data-reveal>
-          <div>
-            <h2 id="workflow-heading">Here’s what happens after a conversation.</h2>
-            <p>
-              Your notes and relevant prospect research become a considered next step, ready for you
-              to review.
-            </p>
-          </div>
-          <button
-            type="button"
-            className={styles.explore}
-            onClick={() => {
-              setStage('Capture');
-              tabs.current[0]?.focus({ preventScroll: true });
-              panel.current?.scrollIntoView({ block: 'center', behavior: 'auto' });
-            }}
-          >
-            Explore the workflow
-          </button>
-        </div>
+        <h2 className={styles.heading} id="workflow-heading" data-reveal>
+          From conversation to follow-up
+        </h2>
 
         <div
           id="how"
@@ -79,7 +67,7 @@ export function WorkflowDemo() {
               aria-controls="workflow-panel"
               aria-selected={stage === item}
               tabIndex={stage === item ? 0 : -1}
-              onClick={() => setStage(item)}
+              onClick={() => selectStage(item)}
               onKeyDown={(event) => navigate(event, index)}
             >
               {item}
@@ -105,15 +93,9 @@ export function WorkflowDemo() {
               <Layers />
               Pages
             </div>
-            <span className={styles.sidebarNote}>
-              A personal follow-up.
-              <br />
-              Built from real context.
-            </span>
           </aside>
 
           <div
-            ref={panel}
             className={styles.main}
             id="workflow-panel"
             role="tabpanel"
@@ -130,17 +112,16 @@ export function WorkflowDemo() {
 
             {stage === 'Capture' && (
               <div className={styles.stage}>
-                <h3>Keep the context while it’s fresh.</h3>
-                <p className={styles.stageLead}>Start with what the person actually told you.</p>
+                <h3>Capture what they told you</h3>
                 <div className={styles.box}>
                   <h4>
                     <MessageCircle />
                     Your conversation note
                   </h4>
-                  <blockquote>“Manual onboarding is stretching our operations team.”</blockquote>
+                  <blockquote>“{sampleConversation}”</blockquote>
                   <div className={styles.detailRow}>
                     <span>Met at</span>
-                    <strong>A business event</strong>
+                    <strong>{sampleEvent}</strong>
                   </div>
                   <div className={styles.saved}>
                     <Check />
@@ -156,11 +137,11 @@ export function WorkflowDemo() {
 
             {stage === 'Research' && (
               <div className={styles.stage}>
-                <h3>Research &amp; conversation context</h3>
+                <h3>Add company context</h3>
                 <div className={styles.contextGrid}>
                   <div className={styles.box}>
                     <h4>From your conversation</h4>
-                    <blockquote>“Manual onboarding is stretching our operations team.”</blockquote>
+                    <blockquote>“{sampleConversation}”</blockquote>
                   </div>
                   <div className={`${styles.box} ${styles.businessContext}`}>
                     <h4 className={styles.desktopContextTitle}>Relevant business context</h4>
@@ -205,10 +186,7 @@ export function WorkflowDemo() {
 
             {stage === 'Prepare' && (
               <div className={styles.stage}>
-                <h3>A considered approach, ready for review.</h3>
-                <p className={styles.stageLead}>
-                  Check the problem, the approach and what to suggest next.
-                </p>
+                <h3>Review their follow-up</h3>
                 <div className={styles.box}>
                   <dl className={styles.plan}>
                     <div>
@@ -229,9 +207,8 @@ export function WorkflowDemo() {
                   type="button"
                   className={styles.darkButton}
                   onClick={() => {
-                    setStage('Share');
-                    setPreview(false);
-                    setMobilePageOpen(true);
+                    selectStage('Share');
+                    tabs.current[stages.indexOf('Share')]?.focus();
                   }}
                 >
                   Review personal page
@@ -241,10 +218,7 @@ export function WorkflowDemo() {
 
             {stage === 'Share' && (
               <div className={styles.stage}>
-                <h3>A personal page. One tap away.</h3>
-                <p className={styles.stageLead}>
-                  Once you’ve reviewed it, share their page by card tap or QR scan.
-                </p>
+                <h3>Share by card tap or QR scan</h3>
                 <div className={styles.shareCard}>
                   {/* Existing first-party card artwork, not a generated product claim. */}
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -255,10 +229,6 @@ export function WorkflowDemo() {
                     height="244"
                   />
                 </div>
-                <p className={styles.private}>
-                  <LockKeyhole />
-                  Your prospect sees the page you choose to share.
-                </p>
               </div>
             )}
           </div>
@@ -289,46 +259,19 @@ export function WorkflowDemo() {
                 Prepared for Daniel
               </div>
               <div className={styles.recipientContent}>
-                <span className={styles.previewTag}>Personal page preview</span>
-                <h3>A simpler next client onboarding</h3>
-                <p>
-                  A practical way to reduce handoffs and free up your operations team, built around
-                  what you shared.
-                </p>
-                {preview && (
-                  <div className={styles.previewDetail}>
-                    <h4>A useful first step</h4>
-                    <p>
-                      Map one recent client journey. Let’s identify a repeated handoff and one
-                      improvement to test.
-                    </p>
-                    <span>Maya · Fieldwork</span>
-                  </div>
-                )}
-                <button
-                  type="button"
+                <h3>About your onboarding handoffs</h3>
+                <p>{sampleNote[0]}</p>
+                <Link
                   className={styles.darkButton}
-                  aria-expanded={preview}
-                  onClick={() => setPreview(!preview)}
+                  href={`/sample-follow-up?step=${stage.toLowerCase()}`}
+                  prefetch={false}
                 >
-                  {preview ? 'Close example' : 'Preview their page'}
-                </button>
-                <small>
-                  {preview
-                    ? 'In the live page, recipients can book a call or request a reply.'
-                    : 'Example only. No booking is made.'}
-                </small>
-              </div>
-              <div className={styles.recipientFooter}>
-                <FileText />A follow-up made personal.
+                  Explore this step
+                </Link>
               </div>
             </div>
           </aside>
         </div>
-        <p className={styles.caption}>
-          Illustrative workspace with fictional details. Explore the tabs to see how the workflow
-          connects.
-        </p>
       </div>
     </section>
   );

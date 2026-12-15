@@ -14,8 +14,6 @@ import { contactLinks } from '@/lib/landing/contact-links';
 import { formatEventDate, greetingName } from '@/lib/landing/meta';
 import { openingLine } from '@/lib/chat/assistant';
 import {
-  midSentence,
-  pitchParagraphs,
   promisesBooking,
   publicEventName,
   relevantServices,
@@ -42,6 +40,7 @@ import { TrustStrip } from './trust-strip';
 import { ProspectRequest } from './prospect-request';
 import { ContactRow } from './contact-row';
 import { ProspectShowcase } from './showcase';
+import { firstName, Header, Pitch, ProspectIntro } from './prospect-note';
 
 /**
  * The prospect landing page (spec §16). THIS IS THE PRODUCT — everything else
@@ -110,6 +109,14 @@ export function ProspectView({
     canReply: !preview && resolved.repliesOpen,
   });
   const metaDate = publicEvent ? formatEventDate(eventDate) : null;
+  const context = publicEvent
+    ? metaDate
+      ? `${publicEvent} · ${metaDate}`
+      : `Great meeting you at ${publicEvent}`
+    : `A note from ${first}`;
+  const companyLine = [company, topics.length > 1 ? `Also: ${topics.slice(1).join(', ')}` : null]
+    .filter(Boolean)
+    .join(' · ');
   // LinkedIn and the website already have their own place on this page: only direct contact is added.
   const directContact = contactLinks({
     phone: rep.callPhone,
@@ -183,41 +190,13 @@ export function ProspectView({
       <Header rep={rep} business={business} />
 
       <main className="flex-1">
-        {/* Context first (where we met), then the greeting, then what it is about. */}
-        <p className={styles.metaLine}>
-          <span className={styles.signalDot} aria-hidden="true" />
-          {publicEvent
-            ? metaDate
-              ? `${publicEvent} · ${metaDate}`
-              : `Great meeting you at ${publicEvent}`
-            : `A note from ${first}`}
-        </p>
-        <h1
-          className={prospectFirst ? `${styles.headline} ${styles.greeting}` : styles.headline}
-          data-size={prospectFirst ? greetingSize(prospectFirst) : undefined}
-        >
-          {prospectFirst
-            ? `Hi ${prospectFirst}`
-            : lead
-              ? `About ${midSentence(lead)}`
-              : `Nice to meet you`}
-        </h1>
-        {prospectFirst && lead ? (
-          <h2 className={styles.topicLine}>About {midSentence(lead)}</h2>
-        ) : null}
-        <div className={styles.arrive}>
-          {/* The rep's own one-line promise, from their business profile. Nothing is made up. */}
-          {tagline ? <p className={styles.outcomeLine}>{tagline}</p> : null}
-          {company || topics.length > 1 ? (
-            <p className={styles.companyLine}>
-              {[company, topics.length > 1 ? `Also: ${topics.slice(1).join(', ')}` : null]
-                .filter(Boolean)
-                .join(' · ')}
-            </p>
-          ) : null}
-        </div>
-
-        <div className={styles.rule} aria-hidden="true" />
+        <ProspectIntro
+          context={context}
+          prospectFirst={prospectFirst}
+          lead={lead}
+          tagline={tagline}
+          companyLine={companyLine}
+        />
 
         <section
           className={styles.pitchSection}
@@ -375,108 +354,6 @@ function PlaybookBlock({
         </a>
       ) : null}
     </section>
-  );
-}
-
-/** "Director · Acme", but not "Director, Acme · Acme" when the title already names it. */
-function titleLine(title: string | null, company: string | null): string {
-  const t = title?.trim() || null;
-  const c = company?.trim() || null;
-  if (t && c && t.toLowerCase().includes(c.toLowerCase())) return t;
-  return [t, c].filter(Boolean).join(' · ');
-}
-
-function firstName(fullName: string): string {
-  return fullName.trim().split(/\s+/)[0] || fullName;
-}
-
-/** The big greeting shrinks for long names so it never runs off a phone. */
-function greetingSize(name: string): 'l' | 'm' | 's' {
-  const length = `Hi ${name}`.length;
-  return length <= 7 ? 'l' : length <= 10 ? 'm' : 's';
-}
-
-function initials(fullName: string): string {
-  const parts = fullName.trim().split(/\s+/).filter(Boolean);
-  const first = parts[0]?.[0] ?? '?';
-  const last = parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? '') : '';
-  return (first + last).toUpperCase();
-}
-
-export function Header({
-  rep,
-  business,
-  children,
-}: {
-  children?: React.ReactNode;
-  rep: ProspectResolved['rep'];
-  business: ProspectResolved['business'];
-}) {
-  return (
-    <header className="flex items-center gap-3.5">
-      {rep.photoUrl ? (
-        /*
-         * A plain <img> on purpose. photo_url is an arbitrary URL the rep typed,
-         * so next/image would reject any host not in remotePatterns and the rep
-         * would silently lose their face on the one page that must not look
-         * broken. Revisit when photos move to Supabase Storage on a known host.
-         */
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={rep.photoUrl}
-          alt=""
-          width={56}
-          height={56}
-          className="border-line h-14 w-14 shrink-0 rounded-full border object-cover"
-        />
-      ) : (
-        <div
-          aria-hidden="true"
-          className="bg-accent-soft text-accent font-display flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-lg font-semibold"
-        >
-          {initials(rep.fullName)}
-        </div>
-      )}
-
-      <div className="min-w-0">
-        <p className="font-display text-ink truncate text-[17px] font-semibold tracking-tight">
-          {rep.fullName}
-        </p>
-        <p className="text-ink-2 truncate text-sm">
-          {titleLine(rep.title, business?.companyName ?? null)}
-        </p>
-      </div>
-      {children}
-    </header>
-  );
-}
-
-function Pitch({ text, signer }: { text: string; signer: string }) {
-  // Two short paragraphs are enough to read at a glance; the rest opens on tap.
-  // A trailing sign-off ("— Sam") stays visible.
-  const { body, signOff } = pitchParagraphs(text, signer);
-  const shown = body.slice(0, 2);
-  const rest = body.slice(2);
-  return (
-    <div className={`${styles.pitch} ${styles.arrive}`}>
-      {shown.map((paragraph, index) => (
-        <p key={index}>{paragraph}</p>
-      ))}
-      {rest.length > 0 ? (
-        <details className={styles.more}>
-          <summary>Read the rest</summary>
-          {rest.map((paragraph, index) => (
-            <p key={index}>{paragraph}</p>
-          ))}
-        </details>
-      ) : null}
-      {signOff ? (
-        // The rep's first name as a handwritten signature; the text stays real text.
-        <p className={styles.signOff}>
-          <span className={styles.signature}>{firstName(signer)}</span>
-        </p>
-      ) : null}
-    </div>
   );
 }
 

@@ -198,6 +198,10 @@ export const faq = {
       a: 'A digital business card shares your contact details. INSIGNAR gives the prospect a page about their problem, with a way to reply or book when it’s set up.',
     },
     {
+      q: 'Where does INSIGNAR fit alongside my CRM?',
+      a: 'Your CRM keeps the relationship record. INSIGNAR turns your notes into a personal page with a suggested next step.',
+    },
+    {
       q: 'What information does INSIGNAR use?',
       a: 'The page starts with the details you add and can use public company information. You can edit the details, and they can request removal from the page.',
     },
