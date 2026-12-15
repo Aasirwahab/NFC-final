@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useActionState, useState } from 'react';
 import { Field, Input } from '@/components/ui/field';
+import { PasswordInput } from '@/components/ui/password-input';
 import { ACCESS_REQUEST_PATH } from '@/lib/auth/access-copy';
 import { resendSignUpCodeAction, signUpAction, verifySignUpCodeAction } from '../actions';
 import { CodeStep, Message, Submit } from '../code-step';
@@ -41,7 +42,7 @@ function SignUpSteps({ onRestart }: { onRestart: () => void }) {
         <Input id="email" name="email" type="email" autoComplete="email" required />
       </Field>
       <Field label="Password" hint="At least 10 characters." htmlFor="password">
-        <Input id="password" name="password" type="password" autoComplete="new-password" required />
+        <PasswordInput id="password" name="password" autoComplete="new-password" required />
       </Field>
 
       {state.error && state.requestAccess ? (

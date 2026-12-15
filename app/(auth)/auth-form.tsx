@@ -5,6 +5,7 @@ import { useActionState } from 'react';
 import { useFormStatus } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
+import { PasswordInput } from '@/components/ui/password-input';
 import { ACCESS_REQUEST_PATH } from '@/lib/auth/access-copy';
 import type { AuthFormState } from '@/lib/schemas/auth';
 
@@ -50,13 +51,22 @@ export function AuthForm({
 
       {fields.map((field) => (
         <Field key={field.name} label={field.label} hint={field.hint} htmlFor={field.name}>
-          <Input
-            id={field.name}
-            name={field.name}
-            type={field.type}
-            autoComplete={field.autoComplete}
-            required={field.required}
-          />
+          {field.type === 'password' ? (
+            <PasswordInput
+              id={field.name}
+              name={field.name}
+              autoComplete={field.autoComplete}
+              required={field.required}
+            />
+          ) : (
+            <Input
+              id={field.name}
+              name={field.name}
+              type={field.type}
+              autoComplete={field.autoComplete}
+              required={field.required}
+            />
+          )}
         </Field>
       ))}
 
