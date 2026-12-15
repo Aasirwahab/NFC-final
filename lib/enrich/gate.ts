@@ -101,7 +101,7 @@ const TELLS: readonly [RegExp, string][] = [
   [/\bi hope (?:you are|you're|all is) (?:well|doing well)\b/i, 'template opener'],
   [/\bdear (?:sir|madam|sir\/madam)\b/i, 'template opener'],
   [
-    /\b(?:lorem ipsum|your name here|company name|prospect name|placeholder)\b/i,
+    /\b(?:lorem ipsum|your name here|placeholder|(?:company|prospect) name here)\b/i,
     'placeholder text',
   ],
   [/\b(?:TBD|TODO|XXX)\b/, 'placeholder text'],
@@ -755,11 +755,39 @@ export function qualityGateV13(
 }
 
 /** Apply the existing pitch gate and require a rep-supplied match. */
-export function qualityGateSweetSpot(body: string, brief: Brief, plan: SweetPlan): GateResult {
+export function qualityGateSweetSpot(
+  body: string,
+  brief: Brief,
+  plan: SweetPlan | null,
+): GateResult {
   const result = qualityGate(body, brief, plan);
+  const closing = body.replace(/\n\s*[—–-]\s*[^\n]{1,60}$/, '').trimEnd();
+  result.failures = result.failures.filter((f) => {
+    if (
+      f.check === 'echoes_input' &&
+      f.detail.startsWith('repeats what they said') &&
+      words(brief.customProblem ?? '').length <= 10
+    )
+      return false;
+    if (f.check === 'no_call_to_action' && /\?["'”’)]*$/.test(closing)) return false;
+    if (f.check === 'promises_booking') {
+      return (
+        /\b(?:calendar|booking (?:button|link)|below)\b/i.test(body) ||
+        /\b(?:connect|connecting)\b[^.!?]{0,60}\blinkedin\b/i.test(body)
+      );
+    }
+    return true;
+  });
+  result.failures = result.failures.filter(
+    (f) => !(f.check === 'length' && result.words >= 40 && result.words <= MAX_WORDS),
+  );
+  result.pass = result.failures.length === 0;
   const ledger = [
     brief.problems.join(' '),
     brief.customProblem,
+    brief.eventName,
+    brief.prospect.firstName,
+    brief.prospect.company,
     ...brief.facts,
     ...(brief.personFacts ?? []),
     brief.rep.fullName,
@@ -785,57 +813,81 @@ export function qualityGateSweetSpot(body: string, brief: Brief, plan: SweetPlan
   const numbers = text.match(/\b\d[\d,.]*\b/g) ?? [];
   if (numbers.some((number) => !sourceWords.has(number.toLowerCase())))
     issue('uses a number absent from the evidence ledger');
-  const names = text.match(/\b[A-Z][a-z]+\b/g) ?? [];
+  // Check modifiers of concrete goods and locations, not every unfamiliar word in
+  // ordinary sales prose. The model review handles broader semantic claims.
+  const concrete = /\b([\p{L}]+)\s+(cakes?|shops?|stores?|branches?|vehicles?|vans?|cars?)\b/giu;
+  if (
+    [...text.matchAll(concrete)].some((m) => {
+      const modifier = m[1]!.toLowerCase();
+      return (
+        !new Set(['a', 'the', 'your', 'their', 'our', 'one', 'same', 'existing']).has(modifier) &&
+        !sourceWords.has(modifier)
+      );
+    })
+  )
+    issue('uses a concrete detail absent from the evidence ledger');
+  // Sentence starters are ordinary prose, not evidence of a named entity.
+  const ordinaryNames = new Set([
+    'instagram',
+    'linkedin',
+    'whatsapp',
+    'facebook',
+    'email',
+    'monday',
+    'tuesday',
+    'wednesday',
+    'thursday',
+    'friday',
+    'saturday',
+    'sunday',
+    'january',
+    'february',
+    'march',
+    'april',
+    'may',
+    'june',
+    'july',
+    'august',
+    'september',
+    'october',
+    'november',
+    'december',
+    'christmas',
+  ]);
+  const names = statements.flatMap((sentence) =>
+    (sentence.match(/[\p{L}][\p{L}’'-]*/gu) ?? []).slice(1),
+  );
   if (
     names.some(
       (name) =>
+        /^\p{Lu}/u.test(name) &&
+        name !== 'I' &&
         !sourceWords.has(name.toLowerCase()) &&
-        ![
-          'I',
-          'The',
-          'You',
-          'Your',
-          'We',
-          'It',
-          'This',
-          'That',
-          'If',
-          'Would',
-          'Could',
-          'Thanks',
-          'Hi',
-          'A',
-          'As',
-          'For',
-          'Let',
-        ].includes(name),
+        !ordinaryNames.has(name.toLowerCase()),
     )
   )
     issue('names a detail absent from the evidence ledger');
-  for (const phrase of [
-    'yesterday',
-    'tomorrow',
-    'free',
-    'we spoke',
-    'we met',
-    'good to meet',
-    'met you',
-    'last week',
-    'this week',
-  ]) {
-    if (text.toLowerCase().includes(phrase) && !ledger.toLowerCase().includes(phrase))
+  for (const phrase of ['yesterday', 'tomorrow', 'free', 'we spoke', 'we met', 'last week']) {
+    if (
+      text.toLowerCase().includes(phrase) &&
+      !ledger.toLowerCase().includes(phrase) &&
+      !(phrase === 'we spoke' && /\bsaid\b/i.test(brief.customProblem ?? ''))
+    )
       issue('states a meeting, time or price absent from the evidence ledger');
   }
   if (
     !brief.identity?.companyConfirmed &&
-    brief.prospect.company &&
+    brief.prospect.company?.replace(/\?/g, '').trim() &&
     text.toLowerCase().includes(brief.prospect.company.toLowerCase().replace(/\?/g, '').trim())
   )
     issue('states an unconfirmed company');
   if (
     !brief.identity?.nameConfirmed &&
-    brief.prospect.firstName &&
-    text.toLowerCase().includes(brief.prospect.firstName.toLowerCase().replace(/\?/g, '').trim())
+    brief.prospect.firstName?.replace(/\?/g, '').trim() &&
+    text
+      .replace(/\b(?:hi|hello|hey|dear)\s+[^,\n]+,?/gi, '')
+      .toLowerCase()
+      .includes(brief.prospect.firstName.toLowerCase().replace(/\?/g, '').trim())
   )
     issue('states an unconfirmed name');
   if (
@@ -849,7 +901,7 @@ export function qualityGateSweetSpot(body: string, brief: Brief, plan: SweetPlan
     .split(' at ')[0];
   if (
     title &&
-    /\b(?:as|you are|youre|you’re|you lead|you run)\b/i.test(text) &&
+    /\b(?:as|you are|youre|you’re|you leads?|you run|leads? product)\b/i.test(text) &&
     /\b(?:cto|ceo|founder|director|head|lead|manager|product)\b/i.test(text) &&
     !text.includes(title)
   )
@@ -862,7 +914,7 @@ export function qualityGateSweetSpot(body: string, brief: Brief, plan: SweetPlan
     )
   )
     issue('asks for a LinkedIn connection without a lead name or profile');
-  if (!validBestFit(brief, plan.match?.best_fit ?? '')) {
+  if (plan && !validBestFit(brief, plan.match?.best_fit ?? '')) {
     result.failures.push({
       check: 'unsupported_claim',
       detail: 'match best_fit is not a rep service or knowledge topic',

@@ -166,7 +166,7 @@ export function boundPersonFacts(facts: string[] | undefined): string[] {
 export function evidenceLedger(brief: Brief) {
   return {
     rep_note: { topics: brief.problems, words: brief.customProblem },
-    research: brief.evidence ?? [],
+    research: brief.evidence ?? brief.facts,
     person_profile: brief.personFacts ?? [],
     rep: brief.rep,
     rep_business: brief.business,
@@ -451,14 +451,14 @@ export function pitchPrompt(
   const rules = [
     ...base.map((rule) =>
       sweetSpot && rule.includes('80 to 130 words')
-        ? '- 60 to 80 words, plain text, two or three short paragraphs.'
+        ? '- 40 to 80 words, plain text, two or three short paragraphs.'
         : rule,
     ),
     ...(hasProblem ? WITH_PROBLEM_RULES : NO_PROBLEM_RULES),
     ...(plan ? PLAN_RULES : []),
-    ...(sweetSpot && plan
+    ...(sweetSpot
       ? [
-          '- Write 60–80 words. Use the evidence ledger as the only source of facts: name the one chosen service and one mechanism stated in that offer, ask one easy question. Mention a shared moment only if the note says it. Any unsupported detail must be omitted or asked as a question. Copy any title exactly. Never assume an unconfirmed identity or role. Do not ask to connect on LinkedIn when no lead name and profile are known.',
+          '- Write 40–80 words. End with an easy question inviting a reply; do not promise a page button or link that is unavailable. Use the evidence ledger as the only source of facts: name the one chosen service and one mechanism stated in that offer, ask one easy question. Mention a shared moment only if the note says it. Any unsupported detail must be omitted or asked as a question. Copy any title exactly. Never assume an unconfirmed identity or role. Do not ask to connect on LinkedIn when no lead name and profile are known.',
         ]
       : []),
   ];
