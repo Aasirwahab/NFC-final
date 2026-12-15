@@ -16,16 +16,14 @@ export default async function UpdatePasswordPage() {
     return (
       <div className="border-line bg-surface shadow-card rounded-xl border p-6">
         <h1 className="font-display text-ink mb-1 text-2xl font-semibold tracking-tight">
-          This link has expired
+          Your reset has expired
         </h1>
-        <p className="text-ink-2 mb-4 text-sm">
-          Links to reset a password work once, for a short time.
-        </p>
+        <p className="text-ink-2 mb-4 text-sm">A reset code works once, for a short time.</p>
         <Link
           href="/forgot-password"
           className="text-accent inline-flex min-h-11 items-center font-medium underline underline-offset-2"
         >
-          Send a new link
+          Send a new code
         </Link>
       </div>
     );

@@ -128,7 +128,8 @@ describe('signUpAction', () => {
     mocks.signUp.mockResolvedValue({ data: { user: { id: 'u1' }, session: null }, error: null });
     const r = await signUpAction({}, form('Rep@Example.com'));
     expect(mocks.signUp).toHaveBeenCalled();
-    expect(r.notice).toMatch(/Check your email/);
+    expect(r.notice).toMatch(/emailed you a code/);
+    expect(r.sentTo).toBe('Rep@Example.com');
   });
 
   it('allows a staff email without any approval row', async () => {

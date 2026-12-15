@@ -1,6 +1,6 @@
 import Link from 'next/link';
-import { requestPasswordResetAction } from '../actions';
-import { AuthForm } from '../auth-form';
+import { requestPasswordResetAction, verifyResetCodeAction } from '../actions';
+import { EmailCodeFlow } from '../code-step';
 
 export const metadata = { title: 'Reset your password' };
 
@@ -11,22 +11,13 @@ export default function ForgotPasswordPage() {
         Reset your password
       </h1>
       <p className="text-ink-2 mb-6 text-sm">
-        Enter your email and we will send a link to choose a new password. Open it on this phone or
-        computer.
+        Enter your email and we will send a code to choose a new password.
       </p>
 
-      <AuthForm
-        action={requestPasswordResetAction}
-        submitLabel="Send the link"
-        fields={[
-          {
-            name: 'email',
-            label: 'Email',
-            type: 'email',
-            autoComplete: 'email',
-            required: true,
-          },
-        ]}
+      <EmailCodeFlow
+        sendAction={requestPasswordResetAction}
+        verifyAction={verifyResetCodeAction}
+        sendLabel="Send the code"
       />
 
       <p className="text-ink-2 mt-6 text-center text-sm">

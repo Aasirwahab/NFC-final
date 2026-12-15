@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   signIn: vi.fn(async () => ({ data: { user: { email: 'a@b.co' } }, error: null })),
   getUser: vi.fn(async () => ({ data: { user: { id: 'u1' } } })),
   updateUser: vi.fn(async () => ({ error: null })),
+  resend: vi.fn(async () => ({ data: {}, error: null })),
+  verifyOtp: vi.fn(async (): Promise<{ error: unknown }> => ({ error: null })),
   pwned: vi.fn(async (): Promise<boolean | null> => false),
 }));
 vi.mock('next/headers', () => ({
@@ -24,6 +26,8 @@ vi.mock('@/lib/db/server', () => ({
       signInWithPassword: mocks.signIn,
       getUser: mocks.getUser,
       updateUser: mocks.updateUser,
+      verifyOtp: mocks.verifyOtp,
+      resend: mocks.resend,
     },
   }),
 }));
@@ -43,8 +47,11 @@ vi.mock('@/lib/security/rate-limit', async () => ({
 
 import {
   requestPasswordResetAction,
+  resendSignUpCodeAction,
   signInAction,
   updatePasswordAction,
+  verifyResetCodeAction,
+  verifySignUpCodeAction,
 } from '@/app/(auth)/actions';
 import { PWNED_PASSWORD_MESSAGE } from '@/lib/auth/pwned';
 
@@ -83,7 +90,7 @@ it('password reset answers the same whether the address exists, errors, or is ra
   });
 
   mocks.reset.mockRejectedValueOnce(new Error('boom'));
-  const failed = await requestPasswordResetAction({}, form({ email: 'nobody@b.co' }));
+  const failed = await requestPasswordResetAction({}, form({ email: 'a@b.co' }));
 
   mocks.check.mockResolvedValue({ allowed: false, degraded: false, remaining: 0, retryAfter: 9 });
   mocks.reset.mockClear();
@@ -91,6 +98,8 @@ it('password reset answers the same whether the address exists, errors, or is ra
   expect(mocks.reset).not.toHaveBeenCalled();
 
   expect(ok.notice).toBeTruthy();
+  // The form moves on to the code step for any address, existing or not.
+  expect(ok.sentTo).toBe('a@b.co');
   expect(failed).toEqual(ok);
   expect(blocked).toEqual(ok);
 });
@@ -123,4 +132,81 @@ it('sign-in returns to the original same-origin path, and ignores any other', as
   await expect(go('//evil.com')).rejects.toThrow('REDIRECT:/dashboard');
   await expect(go('https://evil.com')).rejects.toThrow('REDIRECT:/dashboard');
   await expect(go('/\\evil.com')).rejects.toThrow('REDIRECT:/dashboard');
+});
+
+it('the emailed code signs the rep in to choose a new password', async () => {
+  await expect(
+    verifyResetCodeAction({}, form({ email: 'a@b.co', code: ' 123 456 ' })),
+  ).rejects.toThrow('REDIRECT:/update-password');
+  expect(mocks.verifyOtp).toHaveBeenCalledWith({
+    email: 'a@b.co',
+    token: '123456',
+    type: 'recovery',
+  });
+});
+
+it('a wrong, expired or malformed code is refused and the rep stays on the code step', async () => {
+  mocks.verifyOtp.mockResolvedValueOnce({ error: { message: 'Token has expired or is invalid' } });
+  const wrong = await verifyResetCodeAction({}, form({ email: 'a@b.co', code: '000000' }));
+  expect(wrong.error).toMatch(/wrong or has expired/);
+  expect(wrong.sentTo).toBe('a@b.co');
+
+  mocks.verifyOtp.mockRejectedValueOnce(new Error('network'));
+  const down = await verifyResetCodeAction({}, form({ email: 'a@b.co', code: '000000' }));
+  expect(down).toEqual(wrong);
+
+  mocks.verifyOtp.mockClear();
+  const letters = await verifyResetCodeAction({}, form({ email: 'a@b.co', code: 'abcdef' }));
+  expect(letters.error).toBe('Enter the code from the email.');
+  expect(letters.sentTo).toBe('a@b.co');
+  expect(mocks.verifyOtp).not.toHaveBeenCalled();
+});
+
+it('codes cannot be guessed past the sign-in limit', async () => {
+  mocks.check.mockResolvedValue({ allowed: false, degraded: false, remaining: 0, retryAfter: 9 });
+  const r = await verifyResetCodeAction({}, form({ email: 'a@b.co', code: '123456' }));
+  expect(r.error).toMatch(/wrong or has expired/);
+  expect(mocks.verifyOtp).not.toHaveBeenCalled();
+});
+
+it('the sign-up code confirms the address and signs the rep in', async () => {
+  await expect(
+    verifySignUpCodeAction({}, form({ email: 'a@b.co', code: '654321' })),
+  ).rejects.toThrow('REDIRECT:/dashboard');
+  expect(mocks.verifyOtp).toHaveBeenCalledWith({ email: 'a@b.co', token: '654321', type: 'email' });
+
+  mocks.verifyOtp.mockResolvedValueOnce({ error: { message: 'Token has expired or is invalid' } });
+  const wrong = await verifySignUpCodeAction({}, form({ email: 'a@b.co', code: '000000' }));
+  expect(wrong.error).toMatch(/wrong or has expired/);
+  expect(wrong.sentTo).toBe('a@b.co');
+});
+
+it('a new sign-up code answers the same whether it was sent, failed or was rate limited', async () => {
+  const ok = await resendSignUpCodeAction({}, form({ email: 'a@b.co' }));
+  expect(mocks.resend).toHaveBeenCalledWith({ type: 'signup', email: 'a@b.co' });
+  expect(ok.sentTo).toBe('a@b.co');
+
+  mocks.resend.mockRejectedValueOnce(new Error('boom'));
+  expect(await resendSignUpCodeAction({}, form({ email: 'a@b.co' }))).toEqual(ok);
+
+  mocks.check.mockResolvedValue({ allowed: false, degraded: false, remaining: 0, retryAfter: 9 });
+  mocks.resend.mockClear();
+  expect(await resendSignUpCodeAction({}, form({ email: 'a@b.co' }))).toEqual(ok);
+  expect(mocks.resend).not.toHaveBeenCalled();
+});
+
+it('signing in before confirming the address points to the confirm-email page', async () => {
+  mocks.signIn.mockResolvedValueOnce({
+    data: { user: null as never },
+    error: { code: 'email_not_confirmed', message: 'Email not confirmed' } as never,
+  });
+  const r = await signInAction({}, form({ email: 'a@b.co', password: 'password123' }));
+  expect(r).toEqual({ error: 'Confirm your email address first.', confirmEmail: true });
+
+  mocks.signIn.mockResolvedValueOnce({
+    data: { user: null as never },
+    error: { code: 'invalid_credentials', message: 'Invalid login credentials' } as never,
+  });
+  const bad = await signInAction({}, form({ email: 'a@b.co', password: 'password123' }));
+  expect(bad.error).toBe('That email and password do not match an account.');
 });

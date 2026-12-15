@@ -71,6 +71,14 @@ export function AuthForm({
               </Link>
             </>
           ) : null}
+          {state.confirmEmail ? (
+            <>
+              {' '}
+              <Link href="/confirm-email" className="underline underline-offset-2">
+                Get a code
+              </Link>
+            </>
+          ) : null}
         </p>
       ) : null}
 
