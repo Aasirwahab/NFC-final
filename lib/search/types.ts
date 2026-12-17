@@ -16,4 +16,7 @@ export class SearchUnavailableError extends Error {
  * "type it yourself". Throws SearchUnavailableError when the vendor itself failed, so the
  * rep is told the search is down instead of being shown a false "nothing found".
  */
-export type SearchFn = (query: string, options?: { count?: number }) => Promise<SearchResult[]>;
+export type SearchFn = (
+  query: string,
+  options?: { count?: number; bypassCache?: boolean },
+) => Promise<SearchResult[]>;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ProspectContactForm } from '@/components/prospect-contact-form';
 import ui from '@/app/ui-slice.module.css';
 import type { ContactForm } from '@/lib/domain/contact-form-view';
@@ -24,27 +24,16 @@ export function LeaveDetails({
   const [error, setError] = useState('');
   const path = `/api/landing/${encodeURIComponent(code)}/answers`;
 
-  const section = useRef<HTMLElement>(null);
-
-  // Lives inside a collapsed <details>: nothing to show until it opens, so read then.
+  // Is there already a saved submission? Until this answers, show the form for a new one.
   useEffect(() => {
-    const parent = section.current?.closest('details');
     let active = true;
-    let started = false;
-    const read = () => {
-      if (started || (parent && !parent.open)) return;
-      started = true;
-      void apiGet<{ saved: boolean }>(path)
-        .then((state) => {
-          if (active) setSaved(state.saved);
-        })
-        .catch(() => {});
-    };
-    read();
-    parent?.addEventListener('toggle', read);
+    void apiGet<{ saved: boolean }>(path)
+      .then((state) => {
+        if (active) setSaved(state.saved);
+      })
+      .catch(() => {});
     return () => {
       active = false;
-      parent?.removeEventListener('toggle', read);
     };
   }, [path]);
 
@@ -76,20 +65,15 @@ export function LeaveDetails({
     }
   }
 
+  const editing = !saved || open;
   return (
-    <section ref={section} className={ui.shareCard} aria-label="Share your details">
-      <h2 className={ui.shareTitle}>Share your details</h2>
+    <section className={ui.shareCard} aria-label="Your details">
       {saved ? (
         <p className={ui.shareDone} role="status">
           Your details were shared with {first}.
         </p>
-      ) : (
-        <p className={ui.shareIntro}>
-          Leave your details and {first} can follow up with you. Shared with {first} only. Stored
-          securely; see Privacy.
-        </p>
-      )}
-      {!saved || canEdit ? (
+      ) : null}
+      {saved && canEdit ? (
         <button
           type="button"
           className={ui.shareToggle}
@@ -98,18 +82,17 @@ export function LeaveDetails({
           disabled={busy}
           onClick={() => setOpen(!open)}
         >
-          {open ? 'Close' : saved ? 'Update your details' : `Share your details with ${first}`}
+          {open ? 'Close' : 'Update your details'}
         </button>
       ) : null}
-      <form
-        id="leave-details-form"
-        hidden={!open}
-        onSubmit={(event) => {
-          event.preventDefault();
-          void submit();
-        }}
-      >
-        {open ? (
+      {editing && (!saved || canEdit) ? (
+        <form
+          id="leave-details-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submit();
+          }}
+        >
           <ProspectContactForm
             config={config}
             first={first}
@@ -117,13 +100,13 @@ export function LeaveDetails({
             busy={busy}
             onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))}
           />
-        ) : null}
-        {error ? (
-          <p className="text-crit mt-2 text-sm" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </form>
+          {error ? (
+            <p className="text-crit mt-2 text-sm" role="alert">
+              {error}
+            </p>
+          ) : null}
+        </form>
+      ) : null}
     </section>
   );
 }

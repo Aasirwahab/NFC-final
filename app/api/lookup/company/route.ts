@@ -11,6 +11,7 @@ import { SearchUnavailableError } from '@/lib/search/types';
 const bodySchema = z.object({
   name: z.string().trim().min(2).max(160),
   place: z.string().trim().max(80).optional(),
+  retry: z.boolean().optional(),
 });
 
 /** Search vendors can take a while; the default would cut the lookup short. */
@@ -39,6 +40,7 @@ export const POST = withRep(async (rep, request) => {
       jev: jevClient(),
       name: parsed.data.name,
       place: parsed.data.place ?? null,
+      bypassCache: parsed.data.retry === true,
       fetchPage: (url) => safeFetch(url),
     });
     return json(lookup);

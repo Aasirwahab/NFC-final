@@ -57,7 +57,7 @@ export type Evidence = {
  * claim survived verification; found = at least one claim kept.
  */
 export type Extraction = {
-  status: 'no_site' | 'empty' | 'found';
+  status: 'no_site' | 'empty' | 'found' | 'fetch_failed';
   proposed: number;
   kept: number;
   /** The model's summary was dropped because it repeated our own instructions. */
@@ -66,6 +66,9 @@ export type Extraction = {
 
 /** What step 3 checkpoints and the commit stores in sessions.research. */
 export type Research = {
+  websiteCandidates?: import('@/lib/lookup/company').SiteCandidate[];
+  websiteSearchStatus?: 'found' | 'empty' | 'unavailable';
+  pitchFactCount?: number;
   domain: string | null;
   /** 'website' = typed or confirmed by the rep; 'guess' = unconfirmed, never shown. */
   domainSource: 'website' | 'email' | 'guess' | null;

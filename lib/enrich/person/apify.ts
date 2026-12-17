@@ -139,6 +139,8 @@ export function parseApifyItem(raw: unknown): FetchedProfile | null {
     roles: roles.slice(0, 3).map(({ title, company }) => ({ title, company })),
     country,
   };
+  const profileUrl = clean(item.linkedinUrl ?? item.profileUrl ?? item.url, 2000);
+  if (profileUrl) facts.profileUrl = profileUrl;
   const photoUrl = photoFrom(item);
   if (photoUrl) facts.photoUrl = photoUrl;
   return facts.name || facts.title || facts.company || facts.headline ? facts : null;

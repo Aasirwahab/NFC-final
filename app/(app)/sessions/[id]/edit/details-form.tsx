@@ -15,6 +15,7 @@ import type { Row } from '@/lib/db/types';
 import { LookupPicker, type LookupPickerApi } from '@/components/lookup-picker';
 import { shrinkToJpeg } from '@/lib/browser/image';
 import { CONVERSATION_REQUIRED, hasConversation } from '@/lib/domain/pitch';
+import { savedMessage } from '@/lib/capture/saved-message';
 import { readQrFromPhoto } from '@/lib/browser/qr-photo';
 import { cleanWebsite, NO_CARD, type CardFields } from '@/lib/capture/card-fields';
 import type { NoteFill } from '@/lib/capture/note';
@@ -165,6 +166,12 @@ export function DetailsForm({
       moreDetails.current.open = true;
     }
   }, [email, linkedin, website]);
+  // The website check links here with #website: open "More details" so the field is in view.
+  useEffect(() => {
+    if (window.location.hash !== '#website' || !moreDetails.current) return;
+    moreDetails.current.open = true;
+    document.getElementById('website')?.scrollIntoView({ block: 'center' });
+  }, []);
   // Several areas can be ticked: the chips below are everything raised under any of them.
   const [selectedNiches, setSelectedNiches] = useState(() => parseNicheList(session.niche, niches));
   const niche = joinNiches(selectedNiches);
@@ -205,6 +212,8 @@ export function DetailsForm({
   const [offline, setOffline] = useState(false);
   // The form as it was when last saved. "Saved" holds only while the form still matches it.
   const [savedJson, setSavedJson] = useState<string | null>(null);
+  // What the server did with the pitch job on the last save, for the line under the form.
+  const [savedStatus, setSavedStatus] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   const leavingRef = useRef(false);
 
@@ -570,15 +579,6 @@ export function DetailsForm({
       return;
     }
     const selectedProblems = keepVisible(problems, quickSelect).slice(0, MAX_TICKED_PROBLEMS);
-    if (
-      session.card_id &&
-      !hasConversation({ problems: selectedProblems, custom_problems: customProblems })
-    ) {
-      setOffline(false);
-      setError(CONVERSATION_REQUIRED);
-      publicNote.current?.focus();
-      return;
-    }
     const sent = formJson;
     const sentDraft = draftNow;
     // Another tab may write a newer draft to the same key while this save is in flight.
@@ -587,7 +587,7 @@ export function DetailsForm({
     setError(null);
 
     try {
-      await apiSend(
+      const response = await apiSend<{ session?: { enrichment_status?: string | null } }>(
         `/api/sessions/${session.id}`,
         'PATCH',
         {
@@ -617,6 +617,7 @@ export function DetailsForm({
       setOffline(false);
       setBaseline(sentDraft);
       setSavedJson(sent);
+      setSavedStatus(response?.session?.enrichment_status ?? null);
       if (destination)
         router.push(destination === 'dashboard' ? '/dashboard' : `/sessions/${session.id}/preview`);
       else {
@@ -1408,7 +1409,11 @@ export function DetailsForm({
               className="bg-ok-bg text-ok rounded-lg px-3 py-2.5 text-sm font-medium"
               role="status"
             >
-              {session.card_id ? 'Saved. We’re putting their page together now.' : 'Lead saved.'}
+              {savedMessage({
+                isCardLead: Boolean(session.card_id),
+                hasTopic: hasConversation({ problems, custom_problems: customProblems }),
+                status: savedStatus,
+              })}
             </p>
           ) : null}
           <div className="flex flex-wrap gap-2">
@@ -1456,12 +1461,12 @@ function EnrichmentStatus({
     ? status === 'completed'
       ? 'Draft pitch ready.'
       : status === 'failed'
-        ? 'The draft could not be written.'
+        ? 'The draft could not be completed or did not pass the quality checks. Try rewriting it.'
         : 'Writing a draft pitch. About 30 seconds.'
     : status === 'completed'
       ? 'Page ready'
       : status === 'failed'
-        ? 'Their page is using the standard note — the tailored one could not be written.'
+        ? 'Their page is using the standard note because the tailored draft could not be completed or did not pass the quality checks.'
         : 'Their page is being put together.';
 
   return (

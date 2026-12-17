@@ -27,7 +27,7 @@ export const factsSchema = z.object({
 export type PersonFacts = z.infer<typeof factsSchema>;
 
 /** What a provider returns for one profile: the facts plus the name, for the match check. */
-export type FetchedProfile = PersonFacts & { name: string | null };
+export type FetchedProfile = PersonFacts & { name: string | null; profileUrl?: string | null };
 
 export type FetchResult = {
   /** Null: the provider answered but has no usable profile. Throws FixedApiError when it cannot answer. */

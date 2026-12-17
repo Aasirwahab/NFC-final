@@ -80,6 +80,12 @@ export const serverEnvSchema = z
         .default('true')
         .transform((v) => v === 'true'),
     ),
+    RESEARCH_WEB_SEARCH_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
     /** Plan-first pitch (pitch-v9): read the conversation into a plan before the note. Off = pitch-v8 as before. */
     PLAN_PITCH_ENABLED: blankAsUnset(
       z
@@ -91,6 +97,12 @@ export const serverEnvSchema = z
      * Pitch v13 (plan-v4 + pitch-v13: recall, one useful action, one question, a fact only when it
      * changes the advice). Needs PLAN_PITCH_ENABLED too. Off = pitch-v12 exactly as before.
      */
+    PITCH_SWEET_SPOT_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
     PITCH_V13_ENABLED: blankAsUnset(
       z
         .enum(['true', 'false'])

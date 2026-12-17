@@ -1,6 +1,6 @@
 /**
  * Blind-check samples: the real enrich handler (brief -> plan -> pitch -> gate) run twice per
- * made-up scenario, v12 (pitchV13 off) then v13 (on), same inputs, plan step on both.
+ * made-up scenario, A (sweet spot off) then B (on), same inputs, plan step on both.
  * Fake web, no database. Models are the real ones from the environment (read by name, never printed).
  *
  *   npx tsx scripts/v13-samples.ts <out.json>
@@ -26,6 +26,11 @@ type Scenario = {
   memorable_info?: string | null;
   event?: string | null;
   web?: Record<string, string>;
+  eventBrief?: {
+    goal: 'sell_services' | 'product_feedback' | 'partners_hiring' | 'networking' | 'custom';
+    focus?: string;
+    cta?: string;
+  };
 };
 
 const page = (title: string, body: string) =>
@@ -264,11 +269,29 @@ const SCENARIOS: Scenario[] = [
       ),
     },
   },
+  ...[
+    ['s16', 'A founder wants feedback on a prototype for tracking leads.'],
+    ['s17', 'A founder wants feedback on a prototype for event follow-up.'],
+    ['s18', 'A founder wants feedback on a prototype for customer reminders.'],
+  ].map(([id, problem]) => ({
+    id: id!,
+    kind: 'founder feedback',
+    description: problem!,
+    prospect_name: 'Alex Morgan',
+    prospect_company: 'Northstar Software',
+    custom_problems: problem!,
+    eventBrief: {
+      goal: 'product_feedback' as const,
+      focus: 'Learn how founders evaluate software prototypes',
+      cta: 'Share feedback on a prototype',
+    },
+  })),
 ];
 
 const REP = {
   full_name: 'Priya Anand',
   title: 'Founder',
+  bio: 'Priya is a software founder who builds practical tools for small businesses and seeks candid product feedback.',
   language: 'en-GB' as const,
   pitch_tone: 'warm' as const,
   pitch_hook: null,
@@ -299,7 +322,6 @@ const KNOWLEDGE = [
 type Usage = { calls: number; inputTokens: number; outputTokens: number; ms: number };
 const newUsage = (): Usage => ({ calls: 0, inputTokens: 0, outputTokens: 0, ms: 0 });
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function track(model: LanguageModel, usage: Usage, texts?: string[]): LanguageModel {
   return wrapLanguageModel({
     model: model as never,
@@ -334,7 +356,7 @@ type Ids = { pitch: string; chat: string; research: string };
 
 async function runOne(
   s: Scenario,
-  v13: boolean,
+  sweetSpot: boolean,
   cache: Map<string, unknown>,
   apiKey: string,
   ids: Ids,
@@ -370,6 +392,13 @@ async function runOne(
     business: BUSINESS,
     knowledge: KNOWLEDGE,
     event: s.event ? { name: s.event } : null,
+    eventBrief: s.eventBrief ?? {
+      goal: (
+        ['sell_services', 'product_feedback', 'partners_hiring', 'networking', 'custom'] as const
+      )[(Number(s.id.slice(1)) - 1) % 5],
+      focus: 'Find useful connections at this event',
+      cta: 'Continue the conversation',
+    },
   };
   const logs: { event: string; details: Record<string, unknown> }[] = [];
   let result: {
@@ -378,13 +407,16 @@ async function runOne(
     prompt?: string;
     reason?: string;
   } | null = null;
+  let match: unknown = null;
   const deps: EnrichDeps = {
     loadSnapshot: async () => snapshot,
-    commit: async ({ pitch, prompt }) => {
+    commit: async ({ pitch, prompt, research }) => {
+      match = (research as { plan?: { match?: unknown } }).plan?.match ?? null;
       result = { kind: 'committed', pitch, prompt };
       return 'committed';
     },
-    reject: async ({ reason }) => {
+    reject: async ({ reason, research }) => {
+      match = (research as { plan?: { match?: unknown } }).plan?.match ?? null;
       result = { kind: 'rejected', pitch: '', reason };
       return 'rejected';
     },
@@ -406,7 +438,8 @@ async function runOne(
     researchModel: mk(ids.research, u.research),
     pitchModel: mk(ids.pitch, u.pitch, drafts),
     planModel: mk(ids.chat, u.plan),
-    pitchV13: v13,
+    pitchV13: false,
+    pitchSweetSpot: sweetSpot,
     log: (event, details) => logs.push({ event, details }),
   };
 
@@ -436,7 +469,8 @@ async function runOne(
   const retried = logs.find((l) => l.event === 'quality_gate_retry')?.details.failures ?? null;
   const rejected = res?.kind === 'rejected';
   return {
-    version: v13 ? 'v13' : 'v12',
+    version: sweetSpot ? 'B' : 'A',
+    match,
     error,
     outcome: res?.kind ?? null,
     promptVersion: res?.prompt ?? null,
@@ -475,14 +509,14 @@ async function main() {
   const queue = [...SCENARIOS];
   const worker = async () => {
     for (let s = queue.shift(); s; s = queue.shift()) {
-      const cache = new Map<string, unknown>(); // shared by v12 and v13: same site, same research
+      const cache = new Map<string, unknown>(); // shared by A and B: same site, same research
       // A plan call that timed out or errored drops the run to pitch-v8, which is neither version
       // under test: run it again (up to 2 more times) and record how many tries it took.
-      const once = async (v13: boolean) => {
-        let r = await runOne(s, v13, cache, apiKey, ids);
+      const once = async (sweetSpot: boolean) => {
+        let r = await runOne(s, sweetSpot, cache, apiKey, ids);
         let tries = 1;
         while (r.planFailed && tries < 3) {
-          r = await runOne(s, v13, cache, apiKey, ids);
+          r = await runOne(s, sweetSpot, cache, apiKey, ids);
           tries++;
         }
         return { ...r, tries };
@@ -490,7 +524,7 @@ async function main() {
       const v12 = await once(false);
       const v13 = await once(true);
       results.push({ scenario: s, runs: [v12, v13] });
-      console.log(s.id + ' done v12=' + v12.outcome + ' v13=' + v13.outcome);
+      console.log(s.id + ' done A=' + v12.outcome + ' B=' + v13.outcome);
     }
   };
   await Promise.all([worker(), worker()]);

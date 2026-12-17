@@ -34,6 +34,7 @@ export const snapshotSchema = z.object({
     .object({
       full_name: z.string(),
       title: text,
+      bio: text.optional(),
       /** Which spelling the pitch uses. */
       language: z.enum(['en-GB', 'en-US']).catch('en-GB'),
       /** The rep's standing pitch voice. Style, one of their own sentences, and words to avoid. */
@@ -58,6 +59,22 @@ export const snapshotSchema = z.object({
     .catch(null),
   knowledge: z.array(z.object({ topic: z.string(), content: z.string() })).catch([]),
   event: z.object({ name: z.string() }).nullable().catch(null),
+  eventBrief: z
+    .object({
+      goal: z.enum([
+        'sell_services',
+        'product_feedback',
+        'partners_hiring',
+        'networking',
+        'custom',
+      ]),
+      label: text.optional(),
+      focus: text.optional(),
+      cta: text.optional(),
+    })
+    .optional()
+    .nullable()
+    .catch(null),
 });
 
 export type Snapshot = z.infer<typeof snapshotSchema>;

@@ -11,6 +11,10 @@ const MESSAGES: Record<string, { text: string; bad?: boolean }> = {
   approved: { text: 'Approved. They can now sign up or sign in.' },
   revoked: { text: 'Approval removed.' },
   invited: { text: 'Invited. They can now sign up with that email.' },
+  invited_no_email: {
+    text: 'Invited, but the email was NOT sent (email is not set up or failed). Tell them yourself: they can sign up with that email.',
+    bad: true,
+  },
   invalid: { text: 'Check the name and email and try again.', bad: true },
   not_found: { text: 'That request no longer exists.', bad: true },
   failed: { text: 'Could not save. Try again.', bad: true },

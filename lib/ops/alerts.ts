@@ -47,6 +47,13 @@ const DESCRIPTIONS: Record<string, string> = {
   redis_degraded: 'The rate-limit store (Redis) is failing.',
   retention_purge_stale: 'The data-retention purge has not run when it should have.',
   contact_alert_enqueue_failed: 'A contact-form alert could not be queued.',
+  search_unavailable: 'Web search is failing for one provider (key, credit or outage).',
+  search_all_down: 'Web search is down: every provider failed, so research finds no sites.',
+  apify_unavailable: 'The LinkedIn profile lookup (Apify) is failing, so About them stays empty.',
+  ai_provider_unavailable:
+    'The AI provider is failing (key, credit or outage): pitches and chat are affected.',
+  pitch_v13_cap_reached:
+    'A pitch-writing call limit was reached (or its counter is down); those leads fall back to the older, simpler pitch path.',
 };
 
 export function describeAlert(event: string): string {

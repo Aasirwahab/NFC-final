@@ -6,7 +6,11 @@ import { useRouter } from 'next/navigation';
 import { ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { apiSend } from '@/lib/http/client';
+import { tabHref } from '@/lib/domain/lead-tabs';
 import signal from '../../../signal.module.css';
+
+/** The edit screen's Details tab, opened at the website field. */
+export const websiteFieldHref = (sessionId: string) => `${tabHref(sessionId, 'details')}#website`;
 
 /**
  * "Is this their website?" (2026-09-25 review).
@@ -57,7 +61,7 @@ export function WebsiteCheck({ sessionId, domain }: { sessionId: string; domain:
           The pitch uses the problem they raised.
         </p>
         <Link
-          href={`/sessions/${sessionId}/edit`}
+          href={websiteFieldHref(sessionId)}
           className={`${signal.rowLink} border-line -mx-4 mt-3 -mb-4 border-t`}
         >
           <span>Add website</span>
@@ -79,7 +83,7 @@ export function WebsiteCheck({ sessionId, domain }: { sessionId: string; domain:
           {busy ? 'Saving…' : 'Yes, use it'}
         </Button>
         <Link
-          href={`/sessions/${sessionId}/edit`}
+          href={websiteFieldHref(sessionId)}
           className="text-ink-2 hover:text-ink self-center text-[14px] underline underline-offset-2"
         >
           No, enter their site

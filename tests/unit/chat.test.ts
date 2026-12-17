@@ -46,6 +46,18 @@ const snapshot = {
 const context: ChatContext = chatContext(snapshot, []);
 
 describe('chatContext', () => {
+  it('carries the event name and the rep title into the prompt data', () => {
+    expect(context.eventName).toBe('Plant Hire Expo');
+    expect(context.repTitle).toBe('Founder');
+    const prompt = chatInstructions(context);
+    expect(prompt).toContain('"event":"Plant Hire Expo"');
+    expect(prompt).toContain('"repTitle":"Founder"');
+    expect(prompt).toContain('never say "we met"');
+    const bare = chatContext({ ...snapshot, event: null, rep: null }, []);
+    expect(bare.eventName).toBeNull();
+    expect(bare.repTitle).toBeNull();
+  });
+
   it('caps the number and length of stored services before sending them to the model', () => {
     const context = chatContext(
       {
