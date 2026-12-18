@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   available,
   restoreScan,
@@ -7,6 +7,45 @@ import {
   forgetScan,
   type Backup,
 } from '@/lib/browser/scan-backup';
+
+function LocalPhoto({ image, label }: { image: Blob; label: string }) {
+  const picture = useRef<HTMLImageElement>(null);
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const node = picture.current;
+    if (!node || !show) return;
+    const url = URL.createObjectURL(image);
+    node.src = url;
+    const hide = () => {
+      if (document.hidden) setShow(false);
+    };
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      document.removeEventListener('visibilitychange', hide);
+      node.removeAttribute('src');
+      URL.revokeObjectURL(url);
+    };
+  }, [show, image]);
+  return (
+    <div>
+      <button
+        type="button"
+        aria-expanded={show}
+        className="min-h-11 underline"
+        onClick={() => setShow((value) => !value)}
+      >
+        {show ? 'Hide' : 'View'} {label}
+      </button>
+      {show && (
+        <>
+          {/* The photo is an in-memory blob and must never go through an image server. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img ref={picture} className="max-h-96 w-full object-contain" alt={label} />
+        </>
+      )}
+    </div>
+  );
+}
 
 export function ScanRecovery({
   sessionId,
@@ -83,12 +122,14 @@ export function ScanRecovery({
   if (!file && !saved && !error) return null;
   return (
     <fieldset disabled={busy || scanning} className="my-2 text-sm">
+      {file && <LocalPhoto key="current" image={file} label="current photo" />}
       {saved ? (
         <>
           <p>
             Backup on this browser until {new Date(saved.expires).toLocaleString()}. Retrying may
             send this image to the AI reader.
           </p>
+          <LocalPhoto key={saved.expires} image={saved.image} label="saved backup" />
           <button
             type="button"
             className="mr-4 min-h-11 underline"

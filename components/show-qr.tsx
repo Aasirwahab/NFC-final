@@ -48,7 +48,9 @@ export function ShowQr({
 
   async function issue() {
     // A second tap while a code is being issued must not issue (and void) another.
-    if (issuing.current) return;
+    if (issuing.current || closing) return;
+    // Reuse the id only when retrying the same person, never for a fresh QR.
+    manualId.current = null;
     setOpen(true);
     setBusy(true);
     setQr(null);
@@ -132,7 +134,9 @@ export function ShowQr({
       setOpen(false);
       router.push(`/sessions/${id}/edit`);
     } catch {
-      setError('Could not start the lead. Tap Add them by hand again.');
+      setError(
+        'Could not confirm the lead. Retry Add them by hand for this person, or check People before starting another.',
+      );
     } finally {
       setClosing(false);
     }
@@ -204,7 +208,7 @@ export function ShowQr({
                     : expired
                       ? 'This QR code has expired.'
                       : qr
-                        ? 'Scan with your camera'
+                        ? 'Scan to save my contact'
                         : null}
             </p>
             {qr && !sessionId && !expired && !closing ? (

@@ -61,7 +61,10 @@ export function ProspectRequest({
         : channels[0]) ?? 'email',
   );
   const kind: RequestKind = channel === 'call' ? 'call' : 'details';
-  const [contact, setContact] = useState('');
+  // Keep only what this visitor entered in this dialog. Never use a rep's private record.
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const field = channelField[channel].label;
+  const contact = fields[field] ?? '';
   const [consent, setConsent] = useState(false);
   const [bestTime, setBestTime] = useState<BestTime | null>(null);
   const [busy, setBusy] = useState(false);
@@ -119,7 +122,7 @@ export function ProspectRequest({
           ? 'whatsapp'
           : channels[0]) ?? 'email',
     );
-    setContact('');
+    setFields({});
     setConsent(false);
     setError('');
     setBestTime(null);
@@ -334,8 +337,7 @@ export function ProspectRequest({
                       onClick={() => {
                         setChannel(option);
                         setError('');
-                        if (channelField[option].label !== channelField[channel].label)
-                          setContact('');
+                        if (option !== channel) setConsent(false);
                       }}
                     >
                       {channelLabels[option]}
@@ -366,7 +368,7 @@ export function ProspectRequest({
                   maxLength={254}
                   value={contact}
                   onChange={(event) => {
-                    setContact(event.target.value);
+                    setFields({ ...fields, [field]: event.target.value });
                   }}
                   aria-describedby={
                     channelField[channel].hint ? 'request-hint request-consent' : 'request-consent'
