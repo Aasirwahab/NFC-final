@@ -43,3 +43,13 @@ it('falls back to the recipient view for an unknown or repeated step', async () 
     expect(await renderSample(step)).toContain('Hi Daniel');
   }
 });
+
+it('keeps all five sample steps reachable when the labels need another row', async () => {
+  const html = await renderSample('prepare');
+  const nav = html.match(/<nav[^>]*aria-label="Sample steps".*?<\/nav>/)?.[0] ?? '';
+  expect(nav).toContain('flex-wrap');
+  expect(nav).toContain('gap-x-3');
+  expect(nav.match(/<a /g)).toHaveLength(5);
+  expect(nav.match(/aria-current="page"/g)).toHaveLength(1);
+  expect(nav).toContain('>Recipient</a>');
+});

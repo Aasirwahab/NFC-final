@@ -33,6 +33,7 @@ export type GateCheck =
   | 'unsupported_claim'
   | 'length'
   | 'no_call_to_action'
+  | 'sales_framing'
   | 'no_closing_question'
   | 'promises_booking'
   | 'wrong_name'
@@ -464,7 +465,9 @@ export function qualityGate(
   if (problemStems.size > 0 && intersect(problemStems, bodyStems).length === 0) {
     fail(
       'references_problem',
-      `does not mention the problem they raised: "${brief.primaryProblem}"`,
+      brief.intent
+        ? 'Mention a concrete topic from the discussion without quoting it'
+        : `does not mention the problem they raised: "${brief.primaryProblem}"`,
     );
   }
 
@@ -542,13 +545,21 @@ export function qualityGate(
   if (count < MIN_WORDS || count > MAX_WORDS) {
     fail('length', `${count} words; must be ${MIN_WORDS}-${MAX_WORDS}`);
   }
-  if (!CALL_TO_ACTION.test(trimmed)) {
+  if (!brief.intent && !CALL_TO_ACTION.test(trimmed)) {
     fail('no_call_to_action', 'does not invite them to a short conversation');
   }
   // The last sentence (before the sign-off line) is one short question. Fixed message: never quotes the note.
-  // Only plan-first pitches are told to end on a question; the no-plan prompt and rep edits are not held to it.
+  // Relationship notes also require a question. Otherwise only plan-first pitches are told to end on a question; the no-plan prompt and rep edits are not held to it.
   const closing = trimmed.replace(/\n\s*[—–-]\s*[^\n]{1,60}$/, '').trimEnd();
-  if (plan && !/\?["'”’)]*$/.test(closing)) {
+  if (
+    brief.intent &&
+    /\b(?:book (?:a |an )?|schedule (?:a |an )?)(?:call|demo|meeting)|\b(?:pain points?|our services|we (?:sell|specialise in)|your problem)\b/i.test(
+      trimmed,
+    )
+  ) {
+    fail('sales_framing', 'Remove the sales language and ask about the conversation instead.');
+  }
+  if ((plan || brief.intent) && !/\?["'”’)]*$/.test(closing)) {
     fail('no_closing_question', 'does not end with one short question inviting a reply');
   }
   // No booking button on the page: nothing may send them looking for one.

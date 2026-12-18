@@ -1,4 +1,5 @@
 'use client';
+import { forgetScan } from '@/lib/browser/scan-backup';
 
 /**
  * Sign out, and first clear capture drafts kept on this phone: they can hold
@@ -7,7 +8,10 @@
 export function SignOutButton({ action }: { action: () => Promise<void> }) {
   return (
     <form
-      action={action}
+      action={async () => {
+        await forgetScan().catch(() => {});
+        await action();
+      }}
       onSubmit={() => {
         // Tells an open capture form to stop saving drafts before the page goes.
         (window as { insignarClosing?: boolean }).insignarClosing = true;

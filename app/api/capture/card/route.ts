@@ -2,7 +2,7 @@ import { fail, json, withRep } from '@/lib/api';
 import { spendDailyBudget } from '@/lib/security/budget';
 import { readBytesCapped } from '@/lib/http/body';
 import { visionModel } from '@/lib/ai/models';
-import { CardReaderUnavailableError, readCard } from '@/lib/capture/card';
+import { CardReaderUnavailableError, readCard, readProfileScan } from '@/lib/capture/card';
 import { isJpeg } from '@/lib/profile/photo';
 import { checkRateLimit } from '@/lib/security/rate-limit';
 
@@ -34,7 +34,9 @@ export const POST = withRep(async (rep, request) => {
   if (over) return over;
 
   try {
-    return json(await readCard({ model: vision.model, jpeg: bytes }));
+    const reader =
+      new URL(request.url).searchParams.get('source') === 'profile' ? readProfileScan : readCard;
+    return json(await reader({ model: vision.model, jpeg: bytes }));
   } catch (error) {
     if (error instanceof CardReaderUnavailableError) return fail('scan_unavailable', 502);
     throw error;

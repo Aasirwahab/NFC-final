@@ -1,3 +1,4 @@
+import { type Intent } from '@/lib/domain/conversation';
 import { PermanentJobError, type JobHandler } from '@/lib/jobs/types';
 import { composeFollowupDraft, followupChannel } from './draft';
 
@@ -12,6 +13,7 @@ export type FollowupData = {
   prospectName: string | null;
   linkedinUrl: string | null;
   prospectEmail: string | null;
+  intent?: Intent;
   problem: string | null;
   eventName: string | null;
   repFullName: string;
@@ -45,6 +47,7 @@ export function createFollowupHandler(deps: FollowupDeps): JobHandler {
       prospectName: data.prospectName,
       repFullName: data.repFullName,
       eventName: data.eventName,
+      intent: data.intent,
       problem: data.problem,
       businessName: data.businessName,
     });

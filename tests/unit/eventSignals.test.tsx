@@ -1,0 +1,82 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { it, expect, vi } from 'vitest';
+import { ActivityPanel } from '@/app/(app)/sessions/[id]/edit/page-activity';
+import { POST } from '@/app/api/landing/[code]/feedback/[signal]/route';
+import { boardPhotos } from '@/lib/enrich/person/board-photos';
+import { feedbackSignals } from '@/lib/landing/signals';
+
+const m = vi.hoisted(() => ({ record: vi.fn(() => new Response()), read: vi.fn(), enabled: true }));
+vi.mock('server-only', () => ({}));
+vi.mock('@/lib/security/origin', () => ({
+  sameOrigin: (r: Request) => r.headers.get('origin') === 'https://example.org',
+}));
+vi.mock('@/lib/landing/record-event', () => ({ recordLandingEvent: m.record }));
+vi.mock('@/lib/api', () => ({
+  fail: (_: string, status: number) => new Response(null, { status }),
+}));
+vi.mock('@/lib/enrich/person/flag', () => ({ personEnrichOn: () => m.enabled }));
+vi.mock('@/lib/db/service', () => ({
+  serviceClient: () => ({
+    from: () => {
+      const q = { eq: () => q, is: () => q, select: () => q, in: () => q, abortSignal: m.read };
+      return q;
+    },
+  }),
+}));
+function post(signal: string, origin = 'https://example.org') {
+  return POST(new Request('https://example.org', { method: 'POST', headers: { origin } }), {
+    params: Promise.resolve({ code: 'TEST', signal }),
+  });
+}
+it('only accepts fixed same-origin feedback signals', async () => {
+  expect((await post('toString')).status).toBe(400);
+  expect((await post('unclear', 'https://other.example')).status).toBe(403);
+  expect(m.record).not.toHaveBeenCalled();
+  for (const [slug, type] of feedbackSignals) {
+    await post(slug);
+    expect(m.record).toHaveBeenLastCalledWith('TEST', type);
+  }
+});
+it('shows booking friction without suggesting a confirmed booking or exposing unknown event types', () => {
+  const html = renderToStaticMarkup(
+    <ActivityPanel
+      count={2}
+      last={null}
+      timezone="UTC"
+      events={['page_booking_help', 'booking_opened', 'unknown_event'].map((type) => ({
+        type,
+        occurred_at: '2026-12-18T12:00:00Z',
+      }))}
+    />,
+  );
+  expect(html).toContain('Trouble booking');
+  expect(html).toContain('Opened booking link');
+  expect(html).not.toContain('unknown_event');
+});
+it('uses only matching current profile pictures and fails closed on errors or disabled lookup', async () => {
+  const url = 'https://www.linkedin.com/in/sam-rivers';
+  const lead = { id: '1', linkedin_url: url, prospect_name: 'Sam Rivers' };
+  const row = {
+    sessions: lead,
+    session_id: '1',
+    url,
+    profile_name: 'Sam Rivers',
+    photo: 'https://media.licdn.com/photo',
+  };
+  for (const change of [
+    {},
+    { profile_name: 'George West' },
+    { sessions: { ...lead, linkedin_url: null } },
+    { photo: 'https://example.com/x' },
+  ]) {
+    m.read.mockResolvedValueOnce({ data: [{ ...row, ...change }] });
+    expect((await boardPhotos('rep', [lead])).get('1')).toBe(
+      Object.keys(change).length ? undefined : row.photo,
+    );
+  }
+  m.read.mockRejectedValueOnce(new Error('offline'));
+  expect((await boardPhotos('rep', [lead])).size).toBe(0);
+  m.enabled = false;
+  expect((await boardPhotos('rep', [lead])).size).toBe(0);
+  expect(m.read).toHaveBeenCalledTimes(5);
+});

@@ -17,8 +17,71 @@ import {
   type HandoffPhase,
   type PageEvent,
 } from '@/lib/domain/sent-prompt';
+import { EMAIL_SUBJECT_MAX } from '@/lib/followup/composer';
 import { CONNECTION_NOTE_MAX } from '@/lib/followup/draft';
 import type { ReachTarget } from '@/lib/rep/reach';
+import { emailEntryHref } from './composer';
+
+/** The rep's edits to the drafts, per lead: kept in this tab until marked sent. */
+type Edits = { notes: Partial<Record<RequestChannel, string>>; subject: string | null };
+const editsKey = (sessionId: string) => `reach-draft:${sessionId}`;
+
+function readEdits(sessionId: string): Edits | null {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(editsKey(sessionId)) ?? 'null');
+    return value && typeof value.notes === 'object' && value.notes !== null
+      ? {
+          notes: value.notes,
+          subject: typeof value.subject === 'string' ? value.subject : null,
+        }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeEdits(sessionId: string, value: Edits | null) {
+  try {
+    if (value) sessionStorage.setItem(editsKey(sessionId), JSON.stringify(value));
+    else sessionStorage.removeItem(editsKey(sessionId));
+  } catch {
+    // Storage can be unavailable in private browsing.
+  }
+}
+
+/** Channels whose link carries the draft, so the rep can edit it before the hand-off. */
+const editable = (channel: RequestChannel) =>
+  channel === 'linkedin' || channel === 'email' || channel === 'whatsapp' || channel === 'text';
+
+/** The subject in a server-built mailto link ('' when it has none). */
+export function mailSubject(href: string | null | undefined): string {
+  const at = href?.indexOf('?') ?? -1;
+  if (!href || at < 0) return '';
+  try {
+    return new URLSearchParams(href.slice(at + 1)).get('subject') ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * The server-built link with the rep's edited words in place of the draft. Only the query is
+ * rebuilt, every part percent-encoded as one component; the address the server validated is kept.
+ * LinkedIn and calls carry no text in the link.
+ */
+export function withEdits(
+  channel: RequestChannel,
+  href: string,
+  text: string,
+  subject: string,
+): string {
+  const base = href.split('?')[0]!;
+  if (channel === 'email')
+    return `${base}?subject=${encodeURIComponent(subject.trim())}&body=${encodeURIComponent(text)}`;
+  if (channel === 'text') return `${base}?body=${encodeURIComponent(text)}`;
+  if (channel === 'whatsapp') return `${base}?text=${encodeURIComponent(text)}`;
+  return href;
+}
 
 const MANUAL_COPY = 'Could not copy. Select the text above and copy it yourself.';
 /** A retry within this long of the last check of the ask reuses it (keeps the tap's activation). */
@@ -153,15 +216,43 @@ export function ReachBy({
   const [seenKey, setSeenKey] = useState(requestKey);
   if (seenKey !== requestKey) {
     setSeenKey(requestKey);
+    // The rep's edited words survive a new or replaced ask; only the action state resets.
     setDoneFor(null);
-    setNotes({});
     setBusyOp(null);
     setWarn(false);
     setError('');
   }
   // The "Did you send it?" sheet belongs to one lead, ask and channel, and to the hand-off token it
-  // was asked under (null = closed). Last state hook.
+  // was asked under (null = closed).
   const [promptFor, setPromptFor] = useState<{ key: string; token: number } | null>(null);
+  // The rep's email subject (null = the draft's). Last state hook.
+  const [subjectNote, setSubjectNote] = useState<string | null>(null);
+  // Edits typed before a reload come back after hydration (the server renders the drafts).
+  useEffect(() => {
+    const saved = readEdits(sessionId);
+    if (!saved) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setNotes(saved.notes);
+    setSubjectNote(saved.subject);
+  }, [sessionId]);
+  function invalidateHandoff() {
+    token.current += 1;
+    phase.current = 'idle';
+    setDoneFor(null);
+    setFreshFor(null);
+    setPromptFor(null);
+  }
+  function editNote(on: RequestChannel, value: string) {
+    invalidateHandoff();
+    const next = { ...notes, [on]: value };
+    setNotes(next);
+    writeEdits(sessionId, { notes: next, subject: subjectNote });
+  }
+  function editSubject(value: string) {
+    invalidateHandoff();
+    setSubjectNote(value);
+    writeEdits(sessionId, { notes, subject: value });
+  }
   const bar = useRef<HTMLDivElement>(null);
   const draftBox = useRef<HTMLTextAreaElement>(null);
 
@@ -184,6 +275,11 @@ export function ReachBy({
   const target = channel ? targets[channel] : null;
   const text = channel ? (notes[channel] ?? target?.text ?? '') : '';
   const over = channel === 'linkedin' && text.length > CONNECTION_NOTE_MAX;
+  const draftSubject = mailSubject(channel === 'email' ? target?.href : null);
+  const subjectText = subjectNote ?? draftSubject;
+  const edited =
+    channel !== null &&
+    (notes[channel] !== undefined || (channel === 'email' && subjectNote !== null));
 
   // The draft box grows to show all of its text (CSS field-sizing). Older browsers measure, and
   // measure again once the box is laid out: on a hidden tab it first reads 0 tall.
@@ -348,6 +444,16 @@ export function ReachBy({
       // Sent with an open ask completes that exact request (under the session lock); met in
       // person, and a send nobody asked for, use the follow-up endpoints.
       await apiSend(followupPath(sessionId, kind, requestId), 'POST');
+      // Recorded: the edits are done with. A failed save keeps them, on screen and in this tab.
+      if (live() && kind === 'sent' && channel) {
+        const remaining = { ...notes };
+        delete remaining[channel];
+        const subject = channel === 'email' ? null : subjectNote;
+        writeEdits(
+          sessionId,
+          Object.keys(remaining).length || subject !== null ? { notes: remaining, subject } : null,
+        );
+      }
       if (kind === 'sent' && live()) setSent(key);
       router.refresh();
     } catch (caught) {
@@ -370,14 +476,19 @@ export function ReachBy({
   async function share() {
     sheet.current?.close();
     try {
-      if (navigator.share) await navigator.share({ text: shareText });
-      else await navigator.clipboard.writeText(shareText);
+      const outgoing = channel && editable(channel) ? text : shareText;
+      if (navigator.share) await navigator.share({ text: outgoing });
+      else await navigator.clipboard.writeText(outgoing);
     } catch {
       /* The rep closed the share sheet: nothing to report. */
     }
   }
 
-  const link = target?.href;
+  // The hand-off carries exactly what is on screen: the rep's edits, else the server's link as is.
+  const link =
+    target?.href && channel && edited
+      ? withEdits(channel, target.href, text, subjectText)
+      : target?.href;
   const askSent =
     promptFor !== null &&
     promptFor.key === `${sessionId}|${actionKey}` &&
@@ -391,7 +502,8 @@ export function ReachBy({
     if (!askSent && dialog.open) dialog.close();
   }, [askSent]);
   // Met in person with nothing asked: nothing to send. An open ask still gets its action.
-  const idle = metInPerson && !request;
+  const [resume, setResume] = useState(false);
+  const idle = metInPerson && !request && !resume;
   const showSent = sent !== null && (sent === requestKey || requestKey === '');
   return (
     <section aria-label="Follow up" className="my-4 grid gap-3">
@@ -411,20 +523,35 @@ export function ReachBy({
               </span>
             ) : null}
           </label>
-          {channel === 'linkedin' && link ? (
+          {editable(channel) && link ? (
             <>
+              {channel === 'email' ? (
+                <input
+                  disabled={busy}
+                  aria-label="Email subject"
+                  dir="auto"
+                  value={subjectText}
+                  maxLength={EMAIL_SUBJECT_MAX}
+                  placeholder="Subject"
+                  onChange={(event) => editSubject(event.target.value)}
+                  className="border-line text-ink mt-2 min-h-11 w-full rounded-lg border bg-transparent px-3 text-base"
+                />
+              ) : null}
               <textarea
                 id="reach-draft"
+                disabled={busy}
                 ref={draftBox}
                 dir="auto"
                 value={text}
                 rows={3}
-                onChange={(event) => setNotes({ ...notes, linkedin: event.target.value })}
+                onChange={(event) => editNote(channel, event.target.value)}
                 className="text-ink mt-2 [field-sizing:content] w-full resize-none overflow-hidden bg-transparent text-base"
               />
-              <p className="text-ink-3 font-mono text-[11px] uppercase">
-                Connection notes: {CONNECTION_NOTE_MAX} characters
-              </p>
+              {channel === 'linkedin' ? (
+                <p className="text-ink-3 font-mono text-[11px] uppercase">
+                  Connection notes: {CONNECTION_NOTE_MAX} characters
+                </p>
+              ) : null}
             </>
           ) : (
             <p
@@ -464,6 +591,13 @@ export function ReachBy({
         {idle ? (
           <p role="status" className="text-ink py-2 text-center text-sm">
             {showSent ? 'Marked as sent. Met in person.' : 'Met in person. Nothing to send.'}
+            <button
+              type="button"
+              className="ml-2 min-h-11 underline"
+              onClick={() => setResume(true)}
+            >
+              Write a follow-up
+            </button>
           </p>
         ) : (
           <>
@@ -572,6 +706,18 @@ export function ReachBy({
                   ) : null}
                 </a>
               )
+            ) : channel === 'email' ? (
+              // No address yet: a visible way to add one the prospect gave, then back here. Edits
+              // typed so far stay in this tab (sessionStorage); nothing is guessed or sent.
+              <div className="grid gap-1">
+                <p className="text-ink-2 text-sm">
+                  No email address for <bdi dir="auto">{first}</bdi> yet. Add only one they gave you
+                  or agreed to share. We never guess it.
+                </p>
+                <a href={emailEntryHref(sessionId)} className={`${signal.primary} w-full`}>
+                  Add their email address
+                </a>
+              </div>
             ) : channel ? (
               <p className="text-ink-2 text-sm">
                 There is no {channelLabels[channel]} detail for <bdi dir="auto">{first}</bdi> yet.

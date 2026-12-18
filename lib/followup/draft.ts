@@ -1,3 +1,4 @@
+import { nextQuestion, type Intent } from '@/lib/domain/conversation';
 /**
  * The no-tap follow-up draft (spec §19.3).
  *
@@ -17,6 +18,7 @@ export type FollowupInput = {
   repFullName: string;
   eventName: string | null;
   /** The problem they raised, as the rep recorded it. */
+  intent?: Intent;
   problem: string | null;
   businessName: string | null;
 };
@@ -47,6 +49,20 @@ export function composeFollowupDraft(input: FollowupInput): string {
   const me = first(input.repFullName) ?? input.repFullName;
   const hello = them ? `Hi ${them},` : 'Hi,';
   const where = input.eventName ? ` at ${input.eventName.trim()}` : '';
+  if (input.intent) {
+    const question = nextQuestion[input.intent];
+    if (input.channel === 'linkedin')
+      return [hello, 'good to meet you' + where + '.', question, me].join(' ');
+    return [
+      hello,
+      '',
+      'Good to meet you' + where + '.',
+      question,
+      '',
+      me,
+      ...(input.businessName ? [input.businessName.trim()] : []),
+    ].join('\n');
+  }
   const topic = problemTopic(input.problem);
 
   if (input.channel === 'linkedin') {

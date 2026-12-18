@@ -84,12 +84,18 @@ export default function PrivacyPage() {
             looked them up (see &ldquo;Where it comes from&rdquo;).
           </li>
           <li>
-            Whether the card was tapped, and anything you typed into the chat or booking form.
+            Card opens, booking and LinkedIn link taps, and anything you typed into the chat or
+            booking form.
+          </li>
+          <li>
+            The person you met can see feedback you submit. If you choose to share time on the page,
+            they can see when it was visible for 30 seconds and two minutes. Turn sharing off to
+            stop future updates.
           </li>
         </ul>
         <p>
-          We collect this from the conversation you had, not from your device. Tapping the card does
-          not transmit anything about you or your phone to us.
+          Opening a card does not by itself tell us who opened it. We use the network address and
+          browser information to filter repeat and automated activity.
         </p>
       </Section>
 

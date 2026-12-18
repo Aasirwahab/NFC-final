@@ -1,3 +1,4 @@
+import { conversation } from '@/lib/domain/conversation';
 import 'server-only';
 import { getBusinessProfile, getEvent, getProfile } from '@/lib/db/rep';
 import type { Row } from '@/lib/db/types';
@@ -25,6 +26,7 @@ export async function followupDraftInput(
     prospectName: session.prospect_name,
     repFullName: profile?.full_name?.trim() || 'the team',
     eventName: publicEventName(event?.name),
+    intent: conversation(session.custom_problems)?.intent,
     problem: primaryProblem({
       problems: session.problems,
       customProblems: session.custom_problems,
@@ -81,6 +83,7 @@ export function modelDraft(channel: ComposerChannel, input: DraftInput): string 
     repFullName: input.repFullName,
     eventName: input.eventName,
     businessName: input.businessName,
+    intent: input.intent,
     problem: null,
   }).body;
 }

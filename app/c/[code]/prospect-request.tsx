@@ -186,7 +186,9 @@ export function ProspectRequest({
       setBusy(false);
     }
   }
-  return (
+  // Closed conversations can still have a request to withdraw. Keep the
+  // proof-scoped read above, without mounting an empty dock or a new form.
+  const receipt = (
     <>
       {request?.status === 'withdrawn' ? (
         <p className="text-ink-2 mt-2 text-sm" role="status">
@@ -199,6 +201,12 @@ export function ProspectRequest({
         </p>
       ) : null}
       {footer}
+    </>
+  );
+  if (!canAsk && !pending && !children) return receipt;
+  return (
+    <>
+      {receipt}
       <StickyAction enabled={bookRequests === 0}>
         <div className={pageStyles.prospectBar}>
           {children}

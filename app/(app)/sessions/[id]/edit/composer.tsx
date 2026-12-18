@@ -62,6 +62,47 @@ function writeOwn(
   }
 }
 
+/**
+ * The Details shortcut for a missing email address. `return=follow` asks the Details form to
+ * come back to Follow up after the rep saves (the form must honour it; it is ignored otherwise).
+ */
+export function emailEntryHref(sessionId: string): string {
+  return `/sessions/${encodeURIComponent(sessionId)}/edit?tab=details&return=follow#email`;
+}
+
+/** The channel the rep left to fill in a detail for: Follow up reopens on it for a while. */
+const RETURN_MS = 30 * 60_000;
+const returnKey = (sessionId: string) => `followup-return:${sessionId}`;
+
+export function rememberReturn(sessionId: string, channel: ComposerChannel) {
+  try {
+    sessionStorage.setItem(returnKey(sessionId), JSON.stringify({ channel, at: Date.now() }));
+  } catch {
+    // Storage can be unavailable in private browsing.
+  }
+}
+
+/** Read-only, so a repeated effect gives the same answer. Expired or malformed reads as null. */
+export function readReturn(sessionId: string, now = Date.now()): ComposerChannel | null {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(returnKey(sessionId)) ?? 'null');
+    if (!value || typeof value.at !== 'number' || now - value.at > RETURN_MS) return null;
+    return (composerChannels as readonly string[]).includes(value.channel)
+      ? (value.channel as ComposerChannel)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearReturn(sessionId: string) {
+  try {
+    sessionStorage.removeItem(returnKey(sessionId));
+  } catch {
+    // Storage can be unavailable in private browsing.
+  }
+}
+
 const historyLabel: Record<HistoryItem['kind'], string> = {
   handed_off: 'Opened',
   not_sent: 'Not sent',
@@ -149,15 +190,19 @@ export function Composer({
     ownStart ? (ownStart.subject ?? '') : (initialAi.email.subject ?? ''),
   );
   useEffect(() => {
-    const saved = readOwn(sessionId, initialChannel);
+    // Back from adding a detail in Details: reopen the channel the rep left from, with their words.
+    const back = pinned ? null : readReturn(sessionId);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (back) setChannel(back);
+    const saved = pinned ? null : readOwn(sessionId, back ?? initialChannel);
     if (saved) {
       // Restore after hydration, without replacing the server-rendered markup.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
+
       setOwn(saved.body);
       setSubject(saved.subject);
       setMode('own');
     }
-  }, [sessionId, initialChannel]);
+  }, [sessionId, initialChannel, pinned]);
   const ownSaved = useRef<{ key: string; id: string } | null>(
     pinnedOwnKey(
       ownStart
@@ -180,6 +225,52 @@ export function Composer({
   const href = handoffHref(channel, contacts, body, subj);
   const key = JSON.stringify([channel, body, subj]);
   const live = ready?.key === key ? ready : null;
+
+  /**
+   * Customise the suggested draft: its body (and email subject) become the rep's own words, kept
+   * in this tab until saved. Replacing words the rep already typed asks first.
+   */
+  function editDraft() {
+    const next = {
+      body: ai[channel].body,
+      subject: channel === 'email' ? (ai.email.subject ?? '') : subject,
+    };
+    const same = own === next.body && (channel !== 'email' || subject === next.subject);
+    if (own.trim() && !same && !window.confirm('Replace your own words with the suggested draft?'))
+      return;
+    setOwn(next.body);
+    setSubject(next.subject);
+    setMode('own');
+    setReady(null);
+    writeOwn(sessionId, channel, next);
+  }
+
+  /**
+   * Leaving for Details to add a missing detail: keep the rep's words in this tab and remember the
+   * channel, so Follow up reopens on it. Nothing is sent, saved to the server or guessed here.
+   */
+  function leaveForDetails() {
+    if (mode === 'own' && (own.trim() || subject.trim()))
+      writeOwn(sessionId, channel, { body: own, subject });
+    rememberReturn(sessionId, channel);
+  }
+  const detailsHref =
+    channel === 'email'
+      ? emailEntryHref(sessionId)
+      : `/sessions/${encodeURIComponent(sessionId)}/edit?tab=details#${detailsField[channel]}`;
+
+  /** Change channel without losing the rep's words: they stay saved in this tab for `from`. */
+  function switchChannel(to: ComposerChannel) {
+    clearReturn(sessionId);
+    if (mode === 'own' && own.trim()) writeOwn(sessionId, channel, { body: own, subject });
+    const saved = readOwn(sessionId, to);
+    if (saved) {
+      setOwn(saved.body);
+      setSubject(saved.subject);
+    }
+    setChannel(to);
+    setMessage('');
+  }
 
   async function run<T>(label: string, work: () => Promise<T>): Promise<T | null> {
     if (busy) return null;
@@ -304,7 +395,10 @@ export function Composer({
         kind: sent ? 'marked_sent' : 'not_sent',
         handoffId: asked.handoffId,
       });
-      if (sent) writeOwn(sessionId, asked.channel, null);
+      if (sent) {
+        writeOwn(sessionId, asked.channel, null);
+        clearReturn(sessionId);
+      }
       // An open ask from the prospect is completed by the send, as before.
       if (sent && request)
         await apiSend(followupPath(sessionId, 'sent', request.id), 'POST').catch(() => undefined);
@@ -441,7 +535,11 @@ export function Composer({
                 type="button"
                 role="radio"
                 aria-checked={mode === m}
-                onClick={() => setMode(m)}
+                onClick={() => {
+                  // Nothing typed yet: start from the suggested draft rather than a blank box.
+                  if (m === 'own' && mode === 'ai' && !own.trim()) editDraft();
+                  else setMode(m);
+                }}
                 className={`${chip} justify-center ${mode === m ? 'border-ink bg-surface-2 font-semibold' : ''}`}
               >
                 {m === 'ai' ? 'Suggested draft' : 'My own words'}
@@ -456,6 +554,7 @@ export function Composer({
               </span>
               {mode === 'own' ? (
                 <input
+                  disabled={busy !== null}
                   value={subject}
                   maxLength={EMAIL_SUBJECT_MAX}
                   onChange={(e) => {
@@ -507,6 +606,14 @@ export function Composer({
 
           {mode === 'ai' ? (
             <div className="mt-3 flex flex-wrap gap-2" aria-label="Refine">
+              <button
+                type="button"
+                className={chip}
+                disabled={busy !== null || !ai[channel].body.trim()}
+                onClick={editDraft}
+              >
+                Edit this draft
+              </button>
               {(
                 ['shorter', 'friendlier', ...(point ? (['mention'] as const) : [])] as Refine[]
               ).map((kind) => (
@@ -557,12 +664,30 @@ export function Composer({
           {block && (mode === 'own' || body) ? (
             <p className="text-crit mt-3 text-sm">{block}</p>
           ) : null}
-          {!reachable ? (
+          {!reachable && channel === 'email' ? (
+            <div role="note" className="border-line mt-3 rounded-lg border p-3 text-sm">
+              <p className="text-ink">
+                No email address for <bdi dir="auto">{them}</bdi> yet.
+              </p>
+              <p className="text-ink-2 mt-1">
+                Add only an address <bdi dir="auto">{them}</bdi> gave you or agreed to share. We
+                never guess it. Your draft stays here, and nothing is sent until you send it.
+              </p>
+              <a
+                className="text-ink inline-flex min-h-11 items-center font-semibold underline"
+                href={detailsHref}
+                onClick={leaveForDetails}
+              >
+                Add their email address
+              </a>
+            </div>
+          ) : !reachable ? (
             <p className="text-ink-2 mt-3 text-sm">
               No {composerChannelLabels[channel]} detail for <bdi dir="auto">{them}</bdi> yet.{' '}
               <a
                 className="text-ink inline-flex min-h-11 items-center underline"
-                href={`/sessions/${encodeURIComponent(sessionId)}/edit?tab=details#${detailsField[channel]}`}
+                href={detailsHref}
+                onClick={leaveForDetails}
               >
                 Add it in Details
               </a>
@@ -576,11 +701,10 @@ export function Composer({
             aria-disabled={!href}
             onClick={() => {
               if (!href) {
-                if (!reachable)
-                  router.push(
-                    `/sessions/${encodeURIComponent(sessionId)}/edit?tab=details#${detailsField[channel]}`,
-                  );
-                else document.getElementById('composer-body')?.focus();
+                if (!reachable) {
+                  leaveForDetails();
+                  router.push(detailsHref);
+                } else document.getElementById('composer-body')?.focus();
                 return;
               }
               if (live) open();
@@ -591,7 +715,9 @@ export function Composer({
               ? 'Checking…'
               : live
                 ? handoffLabel[channel]
-                : `Get ${composerChannelLabels[channel]} ready`}
+                : !reachable && channel === 'email'
+                  ? 'Add email address'
+                  : `Get ${composerChannelLabels[channel]} ready`}
           </button>
           {live ? (
             <p role="status" className="text-ink-2 mt-2 text-sm">
@@ -743,13 +869,7 @@ export function Composer({
                 className="accent-ink"
                 checked={c === channel}
                 onChange={() => {
-                  const saved = readOwn(sessionId, c);
-                  if (saved) {
-                    setOwn(saved.body);
-                    setSubject(saved.subject);
-                  }
-                  setChannel(c);
-                  setMessage('');
+                  switchChannel(c);
                   sheet.current?.close();
                 }}
               />

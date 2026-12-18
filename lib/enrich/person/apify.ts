@@ -84,18 +84,106 @@ const obj = (value: unknown): Record<string, unknown> =>
     : {};
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
-/** The actor's field is `photo` (a string URL); the other names are a guess in case it changes. */
-const PHOTO_KEYS = ['photo', 'profilePicture', 'profilePic', 'pictureUrl', 'avatar'];
+/**
+ * The actor documents `photo` as a URL. Also accept nested URL shapes. The other
+ * names are a guess in case the output changes; they may also come as an object
+ * (`{ url }`, `{ displayImageUrl }`, `{ sizes: [...] }`) or an array of sizes.
+ */
+const PHOTO_KEYS = [
+  'photo',
+  'profilePicture',
+  'profilePictureUrl',
+  'profilePicHighQuality',
+  'profilePic',
+  'pictureUrl',
+  'avatar',
+];
+const URL_KEYS = ['url', 'originalImageUrl', 'displayImageUrl', 'src'];
+const SIZE_KEYS = ['sizes', 'artifacts', 'images'];
 
-/** An https URL of at most 2,000 chars, else null. Shown to the rep only. */
+/** LinkedIn's member-photo CDN only. static.licdn.com serves the grey default avatar, not the person. */
+export const TRUSTED_PHOTO_HOST = /^media(-exp\d+)?\.licdn\.com$/i;
+/** Paths on the same CDN that are not the member's face: banners and company or school logos. */
+const NOT_A_FACE = /displaybackgroundimage|company-logo|school-logo|ghost/i;
+
+/** An https URL on the trusted host, at most 2,000 chars, no credentials or port, else null. */
+export function trustedPhotoUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const url = value.trim();
+  if (!url || url.length > 2000 || /\s/.test(url) || !url.startsWith('https://')) return null;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
+    if (!TRUSTED_PHOTO_HOST.test(u.hostname)) return null;
+    if (NOT_A_FACE.test(u.pathname)) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+/** One candidate from a string, `{ url }`-style object, or a list of sizes (largest width wins). */
+function photoCandidate(value: unknown, depth = 0): string | null {
+  if (typeof value === 'string') return trustedPhotoUrl(value);
+  // object -> sizes array -> size object is the deepest shape we follow.
+  if (depth > 2) return null;
+  if (Array.isArray(value)) {
+    const sized = value
+      .slice(0, 20)
+      .map((v) => ({ url: photoCandidate(v, depth + 1), width: Number(obj(v).width) || 0 }))
+      .filter((c): c is { url: string; width: number } => c.url !== null)
+      .sort((a, b) => b.width - a.width);
+    return sized[0]?.url ?? null;
+  }
+  const o = obj(value);
+  for (const key of SIZE_KEYS) {
+    const fromSizes = Array.isArray(o[key]) ? photoCandidate(o[key], depth + 1) : null;
+    if (fromSizes) return fromSizes;
+  }
+  for (const key of URL_KEYS) {
+    const direct = trustedPhotoUrl(o[key]);
+    if (direct) return direct;
+  }
+  return null;
+}
+
+/** The member's photo URL, else null. Shown to the rep only. */
 function photoFrom(item: Record<string, unknown>): string | null {
   for (const key of PHOTO_KEYS) {
     const v = item[key];
-    if (typeof v !== 'string') continue;
-    const url = v.trim();
-    if (url.length <= 2000 && /^https:\/\/[^\s]+$/.test(url)) return url;
+    const url = photoCandidate(v);
+    if (url) return url;
   }
   return null;
+}
+
+/** The `/in/<slug>` of a LinkedIn profile link, lower-cased and decoded, else null. */
+export function profileSlug(link: unknown): string | null {
+  if (typeof link !== 'string') return null;
+  try {
+    const u = new URL(link.trim());
+    if (!/(^|\.)linkedin\.com$/i.test(u.hostname)) return null;
+    const m = u.pathname.match(/^\/in\/([^/]+)/i);
+    return m?.[1] ? decodeURIComponent(m[1]).toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Identity check for the photo: when the actor reports which profile it scraped and that is
+ * not the link we asked for, the face may be someone else's. Drop the photo, keep the rest
+ * (the name match downstream still decides about the text facts).
+ */
+export function keepPhotoFor(profile: FetchedProfile, requestedUrl: string): FetchedProfile {
+  if (!profile.photoUrl) return profile;
+  const asked = profileSlug(requestedUrl);
+  const got = profileSlug(profile.profileUrl);
+  const mismatch = asked !== null && got !== null && asked !== got;
+  if (!mismatch && profile.name) return profile;
+  const rest: FetchedProfile = { ...profile };
+  delete rest.photoUrl;
+  return rest;
 }
 
 /** Turns one dataset item into the facts we keep. Null when it has nothing usable. */
@@ -169,7 +257,8 @@ export function createApifyProvider(config: ApifyConfig): PersonProvider {
         throw error;
       }
       outageStreak = 0;
-      const profile = parseApifyItem(list(items)[0]);
+      const parsed = parseApifyItem(list(items)[0]);
+      const profile = parsed ? keepPhotoFor(parsed, url) : null;
       return {
         profile,
         costUsd: profile ? COST_PER_PROFILE_USD : 0,

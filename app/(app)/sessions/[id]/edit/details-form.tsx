@@ -1,6 +1,11 @@
 'use client';
 
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ScanRecovery } from './scan-recovery';
+import { forgetScan } from '@/lib/browser/scan-backup';
+import { VoiceRecap } from './voice-recap';
+import { conversation, nextQuestion } from '@/lib/domain/conversation';
+import { LinkedInScanDesk } from '@/components/scan-desk';
 import Link from 'next/link';
 import { ArrowLeft, Camera, ChevronDown, CreditCard, Eye, Flame, Lock } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -16,8 +21,9 @@ import { LookupPicker, type LookupPickerApi } from '@/components/lookup-picker';
 import { shrinkToJpeg } from '@/lib/browser/image';
 import { CONVERSATION_REQUIRED, hasConversation } from '@/lib/domain/pitch';
 import { savedMessage } from '@/lib/capture/saved-message';
+import { unusedCard } from '@/lib/domain/unused-card';
 import { readQrFromPhoto } from '@/lib/browser/qr-photo';
-import { cleanWebsite, NO_CARD, type CardFields } from '@/lib/capture/card-fields';
+import { cleanWebsite, NO_CARD } from '@/lib/capture/card-fields';
 import type { NoteFill } from '@/lib/capture/note';
 import {
   classifyLink,
@@ -168,6 +174,11 @@ export function DetailsForm({
   }, [email, linkedin, website]);
   // The website check links here with #website: open "More details" so the field is in view.
   useEffect(() => {
+    if (window.location.hash === '#email' && moreDetails.current) {
+      moreDetails.current.open = true;
+      document.getElementById('email')?.focus();
+      return;
+    }
     if (window.location.hash !== '#website' || !moreDetails.current) return;
     moreDetails.current.open = true;
     document.getElementById('website')?.scrollIntoView({ block: 'center' });
@@ -204,7 +215,9 @@ export function DetailsForm({
   const altNameFor = (n: string) =>
     latinName && latinName.forName === n.trim() ? latinName.alt : undefined;
   // Name, job title and company read from the search result for their LinkedIn link.
-  const [fromLinkedin, setFromLinkedin] = useState<'busy' | 'filled' | null>(null);
+  const [fromLinkedin, setFromLinkedin] = useState<
+    'busy' | 'filled' | 'unavailable' | 'missing' | null
+  >(null);
   const linkedinRequest = useRef(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -468,6 +481,7 @@ export function DetailsForm({
     // Only the newest request may touch the form; an older one finishing late is ignored.
     const mine = ++linkedinRequest.current;
     setFromLinkedin('busy');
+    let failed = false;
     let profile: LinkedInProfile | null = null;
     try {
       const answer = await apiSend<{ profile: LinkedInProfile | null }>(
@@ -478,12 +492,16 @@ export function DetailsForm({
       );
       profile = answer.profile;
     } catch {
-      /* the rep types it; a failed lookup is not an error worth a message */
+      failed = true;
     }
     if (linkedinRequest.current !== mine) return; // superseded: the newer request owns the note
     const now = latest.current;
-    if (!profile || !linkedinAnswerStillWanted(link.value, now.linkedin)) {
+    if (!linkedinAnswerStillWanted(link.value, now.linkedin)) {
       setFromLinkedin(null);
+      return;
+    }
+    if (!profile) {
+      setFromLinkedin(failed ? 'unavailable' : 'missing');
       return;
     }
     const result = reconcileCard(
@@ -562,6 +580,15 @@ export function DetailsForm({
     });
   }
 
+  function jumpToField(id: 'name' | 'email' | 'linkedin' | 'phone' | 'quick-note') {
+    if (typeof document === 'undefined') return;
+    if ((id === 'email' || id === 'linkedin') && moreDetails.current)
+      moreDetails.current.open = true;
+    const field = document.getElementById(id);
+    field?.focus({ preventScroll: true });
+    field?.scrollIntoView({ block: 'center' });
+  }
+
   async function save(destination?: 'dashboard' | 'preview') {
     const invalid = leadSaveError({
       name,
@@ -576,6 +603,7 @@ export function DetailsForm({
     });
     if (invalid) {
       setError(invalid);
+      jumpToField(phone.trim() ? 'phone' : 'name');
       return;
     }
     const selectedProblems = keepVisible(problems, quickSelect).slice(0, MAX_TICKED_PROBLEMS);
@@ -618,7 +646,22 @@ export function DetailsForm({
       setBaseline(sentDraft);
       setSavedJson(sent);
       setSavedStatus(response?.session?.enrichment_status ?? null);
-      if (destination)
+      const returnUrl =
+        typeof window !== 'undefined' && window.location?.href
+          ? new URL(window.location.href)
+          : null;
+      if (
+        destination !== 'preview' &&
+        returnUrl?.searchParams.get('return') === 'follow' &&
+        email.trim() &&
+        hasFollowUp
+      ) {
+        returnUrl.searchParams.delete('return');
+        returnUrl.searchParams.set('tab', 'follow');
+        window.history.replaceState(null, '', returnUrl.pathname + returnUrl.search);
+        selectTab('follow');
+        router.refresh();
+      } else if (destination)
         router.push(destination === 'dashboard' ? '/dashboard' : `/sessions/${session.id}/preview`);
       else {
         router.refresh();
@@ -693,6 +736,7 @@ export function DetailsForm({
     (window as { insignarClosing?: boolean }).insignarClosing = true;
     try {
       await work();
+      await forgetScan(session.id).catch(() => {});
       clearDraft();
       router.push('/dashboard');
     } catch (caught) {
@@ -733,7 +777,26 @@ export function DetailsForm({
     );
   }
 
+  const seen = Boolean(
+    session.first_viewed_at ||
+    session.last_viewed_at ||
+    session.view_count ||
+    session.prospect_visit_token_hash,
+  );
+  const emptyCard =
+    unusedCard(session) && ![name, company, email, phone, linkedin, website].some((v) => v?.trim());
+  const canReturn =
+    emptyCard && !dirty && !saving && !savedJson && !offline && fromLinkedin !== 'busy';
   async function undoRegistration() {
+    if (
+      !canReturn ||
+      !confirm(
+        'Return card ' +
+          printedCode(cardCode) +
+          ' to stock? This cancels the empty registration and clears any local scan backup.\n\nOnly continue if the card stayed with you and nobody else received, photographed or copied its QR code or link. Anyone with a copy could see the next person’s page.',
+      )
+    )
+      return;
     await leaveAfter(
       () => apiSend(`/api/sessions/${session.id}/release`, 'POST', {}),
       'Could not put the card back.',
@@ -861,7 +924,7 @@ export function DetailsForm({
 
         {justRegistered && cardCode ? (
           <p className="bg-ok-bg text-ok mt-4 rounded-lg px-3 py-2.5 text-sm font-medium">
-            Registered. Hand the card over — you can fill this in once you have stepped away.
+            Registered. Save a name and a way to reach them before you part.
           </p>
         ) : null}
 
@@ -871,18 +934,51 @@ export function DetailsForm({
           </p>
         ) : null}
 
-        {justRegistered && cardCode && !session.details_completed_at && !session.first_viewed_at ? (
+        {cardCode && canReturn ? (
           <button
             type="button"
             onClick={() => void undoRegistration()}
             disabled={leaving}
-            className="text-ink-3 [@media(hover:hover)_and_(pointer:fine)]:hover:text-ink-2 mt-2 text-[13px] underline underline-offset-2"
+            className="text-ink-3 [@media(hover:hover)_and_(pointer:fine)]:hover:text-ink-2 mt-2 min-h-11 text-sm underline underline-offset-2"
           >
-            Tapped by mistake? Put this card back
+            Put this card back in stock
           </button>
+        ) : cardCode ? (
+          <p className="text-ink-2 my-2 text-sm">
+            {seen
+              ? 'Page opened. Use a fresh card for the next person.'
+              : dirty || saving || offline
+                ? 'Finish this contact before switching cards.'
+                : 'This card is linked to a contact. Use a fresh card for the next person.'}
+          </p>
         ) : null}
 
+        <div role="group" aria-label="Enter details manually" className={signal.manualJumps}>
+          {(
+            [
+              ['name', 'Name'],
+              ['email', 'Email'],
+              ['linkedin', 'LinkedIn'],
+              ['quick-note', 'Topic'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className="border-field-line min-h-11 rounded-lg border"
+              onClick={() => jumpToField(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <CardScan
+          key={session.id}
+          linkedin={linkedin}
+          confirm={(url) => {
+            setLinkedin(url);
+            void fillFromLinkedin(url);
+          }}
           sessionId={session.id}
           scanEnabled={scanEnabled}
           onScan={(card: ScanFields) => {
@@ -1132,6 +1228,34 @@ export function DetailsForm({
           </p>
         </section>
 
+        <label className="block text-sm">
+          Conversation type
+          <select
+            className="block min-h-11 w-full rounded-lg border px-3"
+            value={conversation(customProblems)?.intent ?? ''}
+            onChange={(e) => {
+              const mode = conversation(customProblems);
+              const topic = mode ? (mode.topic ?? '') : customProblems;
+              const key = e.target.value;
+              setCustomProblems(key ? key[0]!.toUpperCase() + key.slice(1) + ': ' + topic : topic);
+            }}
+          >
+            <option value="">Sales / general</option>
+            {Object.keys(nextQuestion).map((key) => (
+              <option
+                key={key}
+                value={key}
+                disabled={
+                  (conversation(customProblems)?.topic ?? customProblems).length + key.length + 2 >
+                  1000
+                }
+              >
+                {key[0]!.toUpperCase() + key.slice(1)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <VoiceRecap key={session.id} note={customProblems} append={setCustomProblems} />
         <NoteBox
           enabled={aiEnabled}
           inputRef={publicNote}
@@ -1160,7 +1284,7 @@ export function DetailsForm({
         />
         <details className={signal.moreDetails} ref={moreDetails} open={initiallyHasMoreDetails}>
           <summary>
-            <span>More details</span>
+            <span>Email, LinkedIn &amp; website</span>
             <ChevronDown size={16} aria-hidden="true" />
           </summary>
           <div className={signal.captureFields}>
@@ -1196,7 +1320,10 @@ export function DetailsForm({
                 type="url"
                 inputMode="url"
                 value={linkedin}
-                onChange={(e) => setLinkedin(e.target.value)}
+                onChange={(e) => {
+                  setFromLinkedin(null);
+                  setLinkedin(e.target.value);
+                }}
                 onPaste={(e) => {
                   // A pasted profile link on a lead with no name yet: read the name from it.
                   const pasted = classifyLink(e.clipboardData.getData('text'));
@@ -1268,7 +1395,11 @@ export function DetailsForm({
             <p className="text-ink-3 -mt-2 text-[13px]" role="status">
               {fromLinkedin === 'busy'
                 ? 'Reading their LinkedIn…'
-                : 'From their LinkedIn (search result). Check it.'}
+                : fromLinkedin === 'filled'
+                  ? 'From their LinkedIn (search result). Check it.'
+                  : fromLinkedin === 'missing'
+                    ? 'No profile details found. Check the link, enter their name and save.'
+                    : 'Lookup unavailable. The link is still in the form. Enter their name and save.'}
             </p>
           ) : null}
 
@@ -1368,7 +1499,7 @@ export function DetailsForm({
                       disabled={leaving}
                       className="text-crit mt-2 self-center text-[13px] underline underline-offset-2"
                     >
-                      Wrong card — remove this contact
+                      Remove contact and retire card
                     </button>
                   ) : null}
                   <button
@@ -1388,6 +1519,28 @@ export function DetailsForm({
         {/* Always in reach: pinned to the bottom (the tab bar is hidden while capturing), with the result of Saving beside it,
           so a long form never hides the button or its feedback. */}
         <div className={signal.saveBar} ref={saveBar}>
+          {dirty &&
+          !error &&
+          !saving &&
+          !offline &&
+          !saved &&
+          !phone.trim() &&
+          !email.trim() &&
+          !linkedin.trim() &&
+          !session.prospect_submitted_email &&
+          !session.prospect_submitted_phone ? (
+            <p className="text-sm">
+              No contact method yet.{' '}
+              <button
+                type="button"
+                className="min-h-11 underline"
+                onClick={() => jumpToField('email')}
+              >
+                Add email
+              </button>{' '}
+              or save as is.
+            </p>
+          ) : null}
           {offline && !saving ? (
             <p
               className="bg-warn-bg text-warn rounded-lg px-3 py-2.5 text-sm font-medium"
@@ -1546,14 +1699,22 @@ function dismissKeyboard() {
 
 /** A photo of their business card fills what is still empty. The photo is read, not stored. */
 function CardScan({
+  linkedin,
+  confirm,
   sessionId,
   scanEnabled,
   onScan,
 }: {
   sessionId: string;
   scanEnabled: boolean;
+  linkedin: string;
+  confirm: (url: string) => void;
   onScan: (card: ScanFields) => void;
 }) {
+  const [retry, setRetry] = useState<File | null>(null);
+  const [isProfile, setIsProfile] = useState(false);
+  const profilePicker = useRef<HTMLInputElement>(null);
+  const gallery = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const [scanning, setScanning] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -1570,8 +1731,12 @@ function CardScan({
   async function scan(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file) return;
-    const mine = epoch.current;
+    if (file) await read(file, event.target === profilePicker.current);
+  }
+  async function read(file: File, profile: boolean) {
+    setIsProfile(profile);
+    const mine = ++epoch.current;
+    setRetry(file);
     const stale = () => epoch.current !== mine;
     setScanning(true);
     setMessage(null);
@@ -1580,11 +1745,13 @@ function CardScan({
       const qr = await readQrFromPhoto(file);
       if (stale()) return;
       if (qr.kind === 'linkedin') {
+        setRetry(null);
         onScan({ ...NO_CARD, linkedin: qr.url });
         setMessage('From their LinkedIn QR. Check it below.');
         return;
       }
       if (qr.kind === 'vcard') {
+        setRetry(null);
         onScan({ ...qr.card, linkedin: qr.linkedin });
         setMessage('From their contact QR. Tap any field below to correct it.');
         return;
@@ -1595,22 +1762,36 @@ function CardScan({
       }
       const blob = await shrinkToJpeg(file, 1400);
       if (stale()) return;
-      const read = await apiUpload<CardFields>('/api/capture/card', blob, {
-        timeoutMs: CARD_UPLOAD_TIMEOUT_MS,
-      });
+      const read = await apiUpload<ScanFields>(
+        profile ? '/api/capture/card?source=profile' : '/api/capture/card',
+        blob,
+        {
+          timeoutMs: CARD_UPLOAD_TIMEOUT_MS,
+        },
+      );
       if (stale()) return;
       // A plain link in a QR is only a website to offer; the photo may still be a whole card.
       const card =
         qr.kind === 'link'
           ? { ...read, website: read.website ?? cleanWebsite(new URL(qr.url).hostname) }
           : read;
-      const found = [card.name, card.company, card.email, card.phone, card.website].filter(
-        Boolean,
-      ).length;
-      onScan(card);
+      const found = [
+        card.linkedin,
+        card.name,
+        card.company,
+        card.email,
+        card.phone,
+        card.website,
+      ].filter(Boolean).length;
+      if (found > 0) {
+        setRetry(null);
+        onScan(card);
+      }
       setMessage(
         found > 0
-          ? 'Read their card. Tap any field below to correct it, and tap the right website and LinkedIn when they appear.'
+          ? profile
+            ? 'Check the profile details before saving. Only visible information was requested.'
+            : 'Read their card. Tap any field below to correct it, and tap the right website and LinkedIn when they appear.'
           : 'Could not read that card. Try again in better light, or type it.',
       );
     } catch (error) {
@@ -1654,6 +1835,32 @@ function CardScan({
           'Scan LinkedIn or contact QR'
         )}
       </button>
+      {scanEnabled && (
+        <>
+          <input ref={profilePicker} type="file" hidden accept="image/*" onChange={scan} />
+          <button
+            type="button"
+            disabled={scanning}
+            className="mr-4 min-h-11 text-sm underline"
+            onClick={() => profilePicker.current?.click()}
+          >
+            Read LinkedIn screenshot
+          </button>
+          <p className="text-xs">
+            With permission, choose a cropped profile or contact panel. Images without a contact QR
+            go to the AI reader. Check suggestions before saving.
+          </p>
+        </>
+      )}
+      <input ref={gallery} hidden type="file" accept="image/*" onChange={scan} />
+      <button
+        type="button"
+        className="min-h-11 text-sm underline"
+        disabled={scanning}
+        onClick={() => gallery.current?.click()}
+      >
+        Choose an image
+      </button>
       <input
         ref={camera}
         type="file"
@@ -1663,6 +1870,57 @@ function CardScan({
         tabIndex={-1}
         onChange={scan}
       />
+      <ScanRecovery
+        sessionId={sessionId}
+        file={scanning ? null : retry}
+        profile={isProfile}
+        onRetry={(f, profile) => void read(f, profile)}
+        scanning={scanning}
+      />
+      {!scanning && retry && (
+        <div className="text-sm">
+          <p>Unsaved photos disappear when you leave or choose another image.</p>
+          <button
+            type="button"
+            className="mr-4 min-h-11 underline"
+            onClick={() => void read(retry, isProfile)}
+          >
+            Retry photo
+          </button>
+          <a
+            className="mr-4 underline"
+            href="#"
+            onClick={(e) => {
+              e.preventDefault();
+              const url = URL.createObjectURL(retry);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = retry.name;
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(url), 30000);
+            }}
+          >
+            Download separate copy
+          </a>
+          <button
+            type="button"
+            className="min-h-11 underline"
+            onClick={() => {
+              setRetry(null);
+              setMessage(null);
+            }}
+          >
+            Clear current photo
+          </button>
+        </div>
+      )}
+      {(retry || linkedin.trim()) && (
+        <LinkedInScanDesk
+          status={retry && !scanning ? 'scan_failed' : 'idle'}
+          value={linkedin}
+          onConfirm={confirm}
+        />
+      )}
       {message ? (
         <p className="text-ink-2 mt-2 text-[13px]" role="status">
           {message}
@@ -1675,8 +1933,7 @@ function CardScan({
 /**
  * The rep's own words about what came up, under the chips. They are saved with the lead as
  * it stands. "Sort it for me" is optional: it ticks chips that already exist and fills a
- * blank name or company, and never changes the words. The keyboard's own microphone does
- * any dictating, so no audio reaches us.
+ * blank name or company, and never changes the words. Dictation is a separate rep-reviewed step.
  */
 function NoteBox({
   enabled,

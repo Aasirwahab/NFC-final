@@ -78,7 +78,7 @@ export function Booking({
     };
   }, [open, preview, booked, link?.kind, router]);
 
-  if (preview && link) {
+  if (preview && link && !booked) {
     return (
       <p className="text-ink-3 mt-3 text-[13px]">
         Their booking calendar opens here. It is off in your preview, so you cannot book yourself by

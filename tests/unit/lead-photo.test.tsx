@@ -34,12 +34,12 @@ describe('parseApifyItem photo', () => {
     },
   );
 
-  it('drops http, other schemes, non-strings, blanks and anything over 2,000 characters', () => {
+  it('drops http, other schemes, unknown shapes, blanks and anything over 2,000 characters', () => {
     for (const bad of [
       'http://media.licdn.com/a.jpg',
       'javascript:alert(1)',
       'data:image/png;base64,AAAA',
-      { url: PHOTO },
+      { unsupported: PHOTO },
       '',
       'https://x.test/' + 'a'.repeat(2000),
       'https://x.test/a b.jpg',
@@ -77,7 +77,7 @@ describe('LeadPhoto', () => {
     expect(html).toContain('rounded-full');
   });
 
-  it('hides itself when the image fails to load', () => {
+  it('replaces a failed photo with initials', () => {
     const setFailed = vi.fn();
     vi.mocked(React.useState).mockReturnValueOnce([false, setFailed] as never);
     const img = LeadPhoto({ url: PHOTO, name: 'Sam' }) as React.ReactElement<{
@@ -87,7 +87,9 @@ describe('LeadPhoto', () => {
     expect(setFailed).toHaveBeenCalledWith(true);
 
     vi.mocked(React.useState).mockReturnValueOnce([true, setFailed] as never);
-    expect(LeadPhoto({ url: PHOTO, name: 'Sam' })).toBeNull();
+    expect(renderToStaticMarkup(LeadPhoto({ url: PHOTO, name: 'Sam' }))).toContain(
+      'No photo available for Sam',
+    );
   });
 });
 
@@ -141,7 +143,7 @@ describe('About them shows the photo', () => {
   });
 });
 
-/** The photo URL has one reader (the rep card). Anything else touching it is a leak. */
+/** Photos are restricted to rep-only lead details and People. Anything else touching it is a leak. */
 describe('the photo never reaches a public surface', () => {
   const walk = (dir: string): string[] =>
     readdirSync(dir).flatMap((f) => {
@@ -152,13 +154,14 @@ describe('the photo never reaches a public surface', () => {
   const files = ['app', 'lib'].flatMap((d) => walk(join(root, d)));
   const rel = (p: string) => p.slice(root.length + 1).replaceAll('\\', '/');
 
-  it('only the rep card, the profile routes and the job import the person module', () => {
+  it('only rep People and details, the profile routes and the job import the person module', () => {
     const importers = files
       .filter((f) => !rel(f).startsWith('lib/enrich/person/'))
       .filter((f) => readFileSync(f, 'utf8').includes('enrich/person'))
       .map(rel)
       .sort();
     expect(importers).toEqual([
+      'app/(app)/people/page.tsx',
       'app/(app)/sessions/[id]/edit/about-them.tsx',
       'app/api/sessions/[id]/profile/route.ts',
       'app/api/sessions/[id]/route.ts',

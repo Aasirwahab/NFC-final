@@ -834,6 +834,30 @@ describe('the plan step (pitch-v9)', () => {
     });
   }
 
+  it('uses the discussion without running a service planner for a partnership', async () => {
+    const plan = planModel('plan');
+    const pitch = scriptedPitchModel([
+      'It was good to meet you and talk about regional events. I would like to keep our conversation going and hear more about the people you hope to bring together. One way to start might be to compare the kinds of events each of us has in mind. Where do you think there is the most useful overlap between our teams?',
+    ]);
+    const web = deps(
+      {},
+      {
+        pitchV13: true,
+        planModel: { id: 'plan', model: plan },
+        pitchModel: { id: 'mock', model: pitch },
+      },
+    );
+    const { sessionId } = await prospect({
+      problems: [],
+      custom_problems: 'Partnership: regional events',
+    });
+    await drain(runner(web), 5);
+    expect(plan.doGenerateCalls).toHaveLength(0);
+    expect(JSON.stringify(pitch.doGenerateCalls)).not.toContain('Arsenal fan');
+    expect((await session(sessionId)).generated_pitch_prompt).toBe(
+      'conversation-v1-partnership-standard',
+    );
+  });
   it('T-101: never sends the private note to the planner or the writer, and stores the plan', async () => {
     const plan = planModel('plan');
     const pitch = scriptedPitchModel(['mock']);

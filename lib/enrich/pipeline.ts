@@ -668,7 +668,7 @@ export function createEnrichHandler(deps: EnrichDeps): JobHandler {
       throw new CapReached();
     };
     const planV13 =
-      deps.pitchV13 && !deps.pitchSweetSpot && deps.planModel
+      !brief.intent && deps.pitchV13 && !deps.pitchSweetSpot && deps.planModel
         ? ((await step(
             `plan@${PLAN_PROMPT_VERSION_V13}`,
             STEP_MS.plan,
@@ -680,7 +680,7 @@ export function createEnrichHandler(deps: EnrichDeps): JobHandler {
         : null;
     // v12 plan: when v13 is off, or when its cap was hit (here or mid-run, see below).
     const planV12 = async () =>
-      deps.planModel && (!deps.pitchV13 || deps.pitchSweetSpot || capFallback)
+      !brief.intent && deps.planModel && (!deps.pitchV13 || deps.pitchSweetSpot || capFallback)
         ? ((await step(
             `plan@${deps.pitchSweetSpot ? 'sweet-spot-v2' : PLAN_PROMPT_VERSION}`,
             STEP_MS.plan,
@@ -786,11 +786,13 @@ export function createEnrichHandler(deps: EnrichDeps): JobHandler {
       const plan12 = planV13 ? await planV12() : plan;
       if (plan12) stored = { ...found, plan: plan12 };
       drafted = await draft(
-        plan12
-          ? deps.pitchSweetSpot
-            ? 'pitch-sweet-spot-v2'
-            : PITCH_PROMPT_VERSION
-          : PITCH_PROMPT_VERSION_NO_PLAN,
+        brief.intent
+          ? `conversation-v1-${brief.intent}-${deps.pitchSweetSpot ? 'evidence' : 'standard'}`
+          : plan12
+            ? deps.pitchSweetSpot
+              ? 'pitch-sweet-spot-v2'
+              : PITCH_PROMPT_VERSION
+            : PITCH_PROMPT_VERSION_NO_PLAN,
         (failures) => writePitch(brief, failures, plan12, deps, ctx),
         async (text) => {
           if (!deps.pitchSweetSpot) return qualityGate(text, brief, plan12);

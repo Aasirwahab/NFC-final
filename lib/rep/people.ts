@@ -2,6 +2,10 @@ import { shortDate, type LeadGroup } from '@/lib/rep/board';
 
 /** One person on the People tab: plain data, so it can cross to the client list. */
 export type PeopleLead = {
+  stage?: string;
+  nextAction?: string;
+  channels?: string[];
+  lastActivity?: number;
   id: string;
   eventId: string;
   group: LeadGroup | null;
@@ -18,6 +22,8 @@ export type PeopleLead = {
   /** Meeting time when the lead is booked but the row says Reply now. */
   meeting: string | null;
   initials: string;
+  opens?: number;
+  photoUrl?: string | null;
   /** Status word for the row: Reply now, Needs you, Waiting, Hot, Card-free, or the page state. */
   status: string;
   /** Short age for search results: "6d", "3h", "just now". */

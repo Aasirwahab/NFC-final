@@ -11,30 +11,20 @@ import {
   type PeopleChip,
   type PeopleLead,
 } from '@/lib/rep/people';
+import type { PeopleFilter } from './next-contact';
 import styles from '../signal.module.css';
 
-export function People({
-  sessions,
-  events,
-  eventId,
-  filter,
-  timezone,
-  reviewBeforeLive,
-  phoneOff = false,
-  now,
-  action,
-}: {
-  sessions: BoardSession[];
-  events: EventSummary[];
-  eventId?: string;
-  filter?: 'needs-you';
-  timezone: string;
-  reviewBeforeLive: boolean;
-  phoneOff?: boolean;
-  now: Date;
-  /** The round + in the header. */
-  action?: ReactNode;
-}) {
+/** The board's sessions as People rows, newest first. Shared with the lead page's next-contact. */
+export function peopleLeads(
+  sessions: BoardSession[],
+  events: EventSummary[],
+  {
+    timezone,
+    reviewBeforeLive,
+    phoneOff = false,
+    now,
+  }: { timezone: string; reviewBeforeLive: boolean; phoneOff?: boolean; now: Date },
+): PeopleLead[] {
   const dateContext = boardDateContext(now, timezone);
   const context = {
     eventNames: new Map(events.map(({ id, name }) => [id, name])),
@@ -44,10 +34,68 @@ export function People({
     phoneOff,
     now,
   };
-  const leads: PeopleLead[] = newestLeadsFirst(
+  return newestLeadsFirst(
     sessions.map((session) => {
       const lead = buildLead(session, context);
+      const channels: string[] = [];
+      if (session.linkedin_url?.trim()) channels.push('LinkedIn');
+      if (session.prospect_email?.trim() || session.prospect_submitted_email?.trim())
+        channels.push('Email');
+      if (!phoneOff && (session.prospect_phone?.trim() || session.prospect_submitted_phone?.trim()))
+        channels.push('Phone');
+      const request = session.openRequest;
+      const outcome = session.followup_outcome;
+      const [stage, nextAction] =
+        outcome === 'dropped'
+          ? ['Closed', 'No further outreach']
+          : lead.state.booked
+            ? ['Booked', request ? 'Review request before call' : 'Prepare for call']
+            : request
+              ? [
+                  'Requested',
+                  'Reply via ' +
+                    {
+                      email: 'email',
+                      linkedin: 'LinkedIn',
+                      whatsapp: 'WhatsApp',
+                      text: 'text',
+                      call: 'phone',
+                    }[request.channel],
+                ]
+              : outcome === 'replied'
+                ? ['Replied', 'Review reply']
+                : lead.state.metInPerson
+                  ? ['Met', 'No follow-up planned']
+                  : lead.state.sent
+                    ? ['Sent', 'Await reply']
+                    : !session.prospect_name?.trim()
+                      ? ['Unidentified', 'Confirm name']
+                      : !channels.length
+                        ? ['Contact needed', 'Add contact details']
+                        : !lead.state.complete
+                          ? ['Captured', 'Add meeting notes']
+                          : lead.state.held
+                            ? ['Review', 'Check prospect page']
+                            : ['Ready', 'Write follow-up'];
+      const lastActivity = Math.max(
+        lead.registeredAt,
+        ...[
+          session.first_viewed_at,
+          session.last_viewed_at,
+          session.details_completed_at,
+          session.followup_sent_at,
+          request?.created_at,
+        ]
+          .map((value) => (value ? Date.parse(value) : 0))
+          .filter(Number.isFinite),
+      );
       return {
+        photoUrl: session.photoUrl,
+        opens: session.view_count,
+        stage,
+        nextAction,
+        channels,
+        lastActivity,
         id: lead.id,
         eventId: lead.eventId,
         group: lead.group,
@@ -75,8 +123,33 @@ export function People({
       };
     }),
   );
+}
+
+export function People({
+  sessions,
+  events,
+  eventId,
+  filter,
+  timezone,
+  reviewBeforeLive,
+  phoneOff = false,
+  now,
+  action,
+}: {
+  sessions: BoardSession[];
+  events: EventSummary[];
+  eventId?: string;
+  filter?: PeopleFilter;
+  timezone: string;
+  reviewBeforeLive: boolean;
+  phoneOff?: boolean;
+  now: Date;
+  /** The round + in the header. */
+  action?: ReactNode;
+}) {
+  const leads = peopleLeads(sessions, events, { timezone, reviewBeforeLive, phoneOff, now });
   const known = events.some(({ id }) => id === eventId);
-  // ?filter=needs-you with an event keeps that event as the scope; otherwise ?event= picks a chip.
+  // ?filter= with an event keeps that event as the scope; otherwise ?event= picks a chip.
   const chip: PeopleChip = filter ? filter : known ? `event:${eventId}` : 'all';
   const scope = filter && known ? eventId : undefined;
 

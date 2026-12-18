@@ -31,6 +31,14 @@ const render = async () => renderToStaticMarkup(await AboutThem({ sessionId: 's'
 describe('About them: View on LinkedIn', () => {
   beforeEach(() => loadLeadFacts.mockReset());
 
+  it('keeps a matched photo when text facts are empty', async () => {
+    const row = found(URL_OK);
+    loadLeadFacts.mockResolvedValue({
+      ...row,
+      facts: { ...row.facts, headline: null, photoUrl: 'https://media.licdn.com/example.jpg' },
+    });
+    expect(await render()).toContain('LinkedIn photo of Sam Example');
+  });
   it('links to the stored profile in a new tab, between the facts and the buttons', async () => {
     loadLeadFacts.mockResolvedValue(found(URL_OK));
     const html = await render();

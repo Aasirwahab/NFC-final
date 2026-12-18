@@ -57,13 +57,17 @@ export async function AboutThem({
     ['Before', earlier.join('; ') || null],
     ['Based in', f.country],
   ].filter((r): r is [string, string] => Boolean(r[1]));
-  if (rows.length === 0) return null;
+  if (rows.length === 0 && !f.photoUrl) return null;
 
   return (
     <section aria-label="About them" className="border-line bg-surface my-4 rounded-xl border p-4">
       <div className="flex items-center gap-3">
         {f.photoUrl && (
-          <LeadPhoto url={f.photoUrl} name={found.profileName?.trim() || 'this person'} />
+          <LeadPhoto
+            key={f.photoUrl}
+            url={f.photoUrl}
+            name={found.profileName?.trim() || 'this person'}
+          />
         )}
         <h2 className="text-ink font-semibold">About them</h2>
       </div>
