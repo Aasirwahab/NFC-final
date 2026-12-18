@@ -4,8 +4,17 @@ import { CircleDot } from 'lucide-react';
 import { MAX_TICKED_PROBLEMS } from '@/lib/capture/chips';
 import styles from './quick-wheel.module.css';
 
-// Clockwise from twelve o'clock. The hub and diagonals cancel ambiguous flicks.
-export function direction(dx: number, dy: number) {
+const PAGE_SIZE = 8;
+// Keep the first four positions stable. Extra topics occupy clockwise diagonals.
+export function direction(dx: number, dy: number, count = 4) {
+  if (count > 4) {
+    if (Math.hypot(dx, dy) < 26) return -1;
+    const angle = (Math.atan2(dx, -dy) * 4) / Math.PI;
+    const nearest = Math.round(angle);
+    if (Math.abs(angle - nearest) > 0.45) return -1;
+    const slot = [0, 4, 1, 5, 2, 6, 3, 7][(nearest + 8) % 8]!;
+    return slot < count ? slot : -1;
+  }
   const x = Math.abs(dx),
     y = Math.abs(dy);
   if (Math.max(x, y) < 26 || Math.abs(x - y) < 8) return -1;
@@ -35,8 +44,15 @@ export function QuickWheel({
   const [hover, setHover] = useState(-1);
   const origin = useRef<{ id: number; x: number; y: number } | null>(null);
   const draft = history.at(-1) ?? selected;
-  const page = options.slice(offset, offset + 4);
-  const [shortcuts, setShortcuts] = useState(false);
+  const page = options.slice(offset, offset + PAGE_SIZE);
+  const shortcuts = offset >= options.length && Boolean(onJump);
+  const pages = Math.max(1, Math.ceil(options.length / PAGE_SIZE)) + Number(Boolean(onJump));
+  const dragged = useRef(false);
+  function advance(step: number) {
+    setOffset((current) => ((current / PAGE_SIZE + step + pages) % pages) * PAGE_SIZE);
+    setHover(-1);
+    vibrate(12);
+  }
   const holding = useRef<{
     id: number;
     x: number;
@@ -75,12 +91,19 @@ export function QuickWheel({
     setHistory([...history, next]);
     vibrate(12);
   }
-  function apply() {
+  function apply(e: React.MouseEvent<HTMLButtonElement>) {
     // Remove before adding so a swap works at the limit.
     for (const topic of selected) if (!draft.includes(topic)) onToggle(topic);
     for (const topic of draft)
       if (!selected.includes(topic) && options.includes(topic)) onToggle(topic);
-    dialog.current?.close();
+    e.currentTarget.closest('dialog')?.close();
+  }
+  function openField(
+    e: React.MouseEvent<HTMLButtonElement>,
+    id: Parameters<NonNullable<typeof onJump>>[0],
+  ) {
+    apply(e);
+    onJump?.(id);
   }
   function reset() {
     stopHold();
@@ -97,7 +120,7 @@ export function QuickWheel({
         disabled={disabled}
         aria-label="Quick actions and topic wheel"
         aria-haspopup="dialog"
-        title="Tap for shortcuts or hold for topics"
+        title="Tap for topics or hold and slide"
         onContextMenu={(e) => e.preventDefault()}
         onPointerDown={(e) => {
           if (!e.isPrimary || e.button !== 0 || holding.current) return;
@@ -114,7 +137,7 @@ export function QuickWheel({
               if (!holding.current || el.disabled || !el.isConnected) return;
               holding.current.opened = true;
               suppressClick.current = true;
-              setShortcuts(false);
+
               dialog.current?.showModal();
               vibrate(24);
             }, 350),
@@ -145,7 +168,7 @@ export function QuickWheel({
           }
           if (dialog.current?.open) return;
           reset();
-          setShortcuts(Boolean(onJump));
+
           dialog.current?.showModal();
         }}
       >
@@ -153,129 +176,128 @@ export function QuickWheel({
       </button>
       <dialog ref={dialog} className={styles.sheet} aria-label="Topic wheel" onClose={reset}>
         <div className={styles.header}>
-          <strong>{shortcuts ? 'Quick actions' : 'Pick topics'}</strong>
+          <strong>{shortcuts ? 'Contact & notes' : 'Pick problems'}</strong>
           <button type="button" onClick={() => dialog.current?.close()}>
             Cancel
           </button>
         </div>
-        {shortcuts ? (
-          <>
+        <div className={styles.ring} data-expanded={options.length > 4}>
+          {shortcuts &&
+            (
+              [
+                ['name', 'Name'],
+                ['linkedin', 'LinkedIn'],
+                ['email', 'Email'],
+                ['quick-note', 'Meeting note'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={styles.choice}
+                onClick={(e) => openField(e, id)}
+              >
+                {label}
+              </button>
+            ))}
+          {page.map((topic, i) => (
             <button
               type="button"
-              className={styles.apply}
-              onClick={() => {
-                setShortcuts(false);
-                vibrate(12);
-              }}
+              key={topic}
+              data-wheel-index={i}
+              className={styles.choice}
+              data-hover={hover === i}
+              aria-pressed={draft.includes(topic)}
+              disabled={!draft.includes(topic) && draft.length >= MAX_TICKED_PROBLEMS}
+              onClick={() => choose(topic)}
             >
-              Choose topics
+              <bdi>{topic}</bdi>
             </button>
-            <p>Next time, hold Quick to open the wheel directly.</p>
-            <div className={styles.jumps}>
-              {(
-                [
-                  ['name', 'Name'],
-                  ['linkedin', 'LinkedIn'],
-                  ['email', 'Email'],
-                  ['quick-note', 'Meeting note'],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  type="button"
-                  key={id}
-                  onClick={() => {
-                    dialog.current?.close();
-                    onJump?.(id);
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </>
-        ) : (
-          <>
-            <p>Tap a topic or drag from the centre.</p>
-            <div className={styles.ring}>
-              {page.map((topic, i) => (
-                <button
-                  type="button"
-                  key={topic}
-                  data-wheel-index={i}
-                  className={styles.choice}
-                  data-hover={hover === i}
-                  aria-pressed={draft.includes(topic)}
-                  disabled={!draft.includes(topic) && draft.length >= MAX_TICKED_PROBLEMS}
-                  onClick={() => choose(topic)}
-                >
-                  <bdi>{topic}</bdi>
-                </button>
-              ))}
-              <div
-                className={styles.hub}
-                aria-hidden="true"
-                onPointerDown={(e) => {
-                  if (!e.isPrimary || e.button !== 0) return;
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  origin.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
-                }}
-                onPointerMove={(e) => {
-                  const o = origin.current;
-                  if (o?.id === e.pointerId) setHover(direction(e.clientX - o.x, e.clientY - o.y));
-                }}
-                onPointerUp={(e) => {
-                  const o = origin.current;
-                  if (o?.id === e.pointerId) {
-                    choose(page[direction(e.clientX - o.x, e.clientY - o.y)]);
-                    origin.current = null;
-                    setHover(-1);
-                  }
-                }}
-                onLostPointerCapture={() => {
-                  origin.current = null;
-                  setHover(-1);
-                }}
-              >
-                Drag
-              </div>
-            </div>
-            {options.length > 4 && (
-              <div className={styles.header}>
-                <button type="button" disabled={!offset} onClick={() => setOffset(offset - 4)}>
-                  Previous
-                </button>
-                <span aria-live="polite">
-                  {offset / 4 + 1} / {Math.ceil(options.length / 4)}
-                </span>
-                <button
-                  type="button"
-                  disabled={offset + 4 >= options.length}
-                  onClick={() => setOffset(offset + 4)}
-                >
-                  Next
-                </button>
-              </div>
-            )}
-            <p role="status">
-              {draft.length >= MAX_TICKED_PROBLEMS
-                ? 'Limit reached. Tap a selection to remove it. '
-                : ''}
-              {draft.join(' · ') || 'No topics selected'}
-            </p>
-            <div className={styles.header}>
-              <button
-                type="button"
-                disabled={!history.length}
-                onClick={() => setHistory(history.slice(0, -1))}
-              >
-                Undo
-              </button>
-              <button className={styles.apply} type="button" onClick={apply}>
-                Apply topics
-              </button>
-            </div>
-          </>
-        )}{' '}
+          ))}
+          <button
+            type="button"
+            className={styles.hub}
+            aria-label="Cycle wheel"
+            disabled={pages === 1 && shortcuts}
+            onClick={(e) => {
+              if (pages > 1 && (!e.detail || !dragged.current)) advance(1);
+            }}
+            onPointerDown={(e) => {
+              if (!e.isPrimary || e.button !== 0) return;
+              dragged.current = false;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              origin.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+            }}
+            onPointerMove={(e) => {
+              const o = origin.current;
+              if (o?.id === e.pointerId && Math.hypot(e.clientX - o.x, e.clientY - o.y) > 12)
+                dragged.current = true;
+              if (o?.id === e.pointerId)
+                setHover(direction(e.clientX - o.x, e.clientY - o.y, page.length));
+            }}
+            onPointerUp={(e) => {
+              const o = origin.current;
+              if (o?.id === e.pointerId) {
+                if (Math.hypot(e.clientX - o.x, e.clientY - o.y) > 12) dragged.current = true;
+                choose(page[direction(e.clientX - o.x, e.clientY - o.y, page.length)]);
+                origin.current = null;
+                setHover(-1);
+              }
+            }}
+            onLostPointerCapture={() => {
+              origin.current = null;
+              setHover(-1);
+            }}
+          >
+            {pages === 1
+              ? 'Drag'
+              : offset + PAGE_SIZE < options.length
+                ? 'More'
+                : !shortcuts && onJump
+                  ? 'Fields'
+                  : 'Topics'}
+          </button>
+        </div>
+        {pages > 1 && (
+          <div className={styles.header}>
+            <button
+              type="button"
+
+              onClick={() => advance(-1)}
+            >
+              Previous
+            </button>
+            <span aria-live="polite">
+              {offset / PAGE_SIZE + 1} / {pages}
+            </span>
+            <button
+              type="button"
+
+              onClick={() => advance(1)}
+            >
+              Next
+            </button>
+          </div>
+        )}
+        <p className={styles.summary} role="status">
+          {shortcuts && history.length > 0 && 'Opening a field applies your picks. '}
+          {draft.length >= MAX_TICKED_PROBLEMS
+            ? 'Limit reached. Tap a selection to remove it. '
+            : ''}
+          {draft.join(' · ') || 'Choose up to ' + MAX_TICKED_PROBLEMS}
+        </p>
+        <div className={styles.header}>
+          <button
+            type="button"
+            disabled={!history.length}
+            onClick={() => setHistory(history.slice(0, -1))}
+          >
+            Undo
+          </button>
+          <button className={styles.apply} type="button" onClick={apply}>
+            Apply topics
+          </button>
+        </div>{' '}
       </dialog>
     </>
   );

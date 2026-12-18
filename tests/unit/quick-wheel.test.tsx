@@ -17,10 +17,10 @@ it('keeps previous drafts available to undo and respects the chip limit', () => 
   expect(full).toContain('0');
   expect(wheelChange(removed, 'new')).toContain('new');
 });
-it('offers four real topics, paging and no automatic submit', () => {
+it('offers eight real topics, paging and no automatic submit', () => {
   const html = renderToStaticMarkup(
     <QuickWheel
-      options={['A', 'B', 'C', 'D', 'E']}
+      options={['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I']}
       selected={['A']}
       onToggle={() => {
         throw Error();
@@ -28,7 +28,25 @@ it('offers four real topics, paging and no automatic submit', () => {
     />,
   );
   expect(html).toContain('aria-pressed="true"');
-  expect(html.match(/aria-pressed=/g)).toHaveLength(4);
+  expect(html.match(/aria-pressed=/g)).toHaveLength(8);
   for (const s of ['Next', 'Cancel', 'Undo', 'Apply topics']) expect(html).toContain(s);
   expect(html).not.toContain('type="submit"');
+});
+
+it('maps all eight directions and ignores empty slots and boundaries', () => {
+  expect(
+    [
+      [0, -60],
+      [60, 0],
+      [0, 60],
+      [-60, 0],
+      [60, -60],
+      [60, 60],
+      [-60, 60],
+      [-60, -60],
+    ].map(([x, y]) => direction(x!, y!, 8)),
+  ).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+  expect(direction(-60, -60, 7)).toBe(-1);
+  expect(direction(10, 10, 8)).toBe(-1);
+  expect(direction(25, -60, 8)).toBe(-1);
 });
