@@ -163,6 +163,7 @@ describe('the photo never reaches a public surface', () => {
     expect(importers).toEqual([
       'app/(app)/people/page.tsx',
       'app/(app)/sessions/[id]/edit/about-them.tsx',
+      'app/api/sessions/[id]/profile/retry/route.ts',
       'app/api/sessions/[id]/profile/route.ts',
       'app/api/sessions/[id]/route.ts',
       'lib/env.schema.ts',

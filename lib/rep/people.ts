@@ -23,6 +23,7 @@ export type PeopleLead = {
   meeting: string | null;
   initials: string;
   opens?: number;
+  profileIssue?: string;
   photoUrl?: string | null;
   /** Status word for the row: Reply now, Needs you, Waiting, Hot, Card-free, or the page state. */
   status: string;

@@ -25,6 +25,8 @@ export default async function OpsHome({ searchParams }: PageProps<'/ops'>) {
     ['Chat model', Boolean(env.MODEL_API_KEY && env.MODEL_CHAT !== 'mock')],
     ['Vision model', Boolean(env.MODEL_API_KEY && env.MODEL_VISION && env.MODEL_VISION !== 'mock')],
     ['Search key', Boolean(env.SEARCH_API_KEY)],
+    ['LinkedIn profile switch', env.PERSON_ENRICH_ENABLED],
+    ['Profile provider key', Boolean(env.APIFY_TOKEN)],
     ['Cron secret', Boolean(env.CRON_SECRET)],
     ['Worker secret', Boolean(env.WORKER_SECRET)],
     ['Chat enabled', env.CHAT_ENABLED],
@@ -58,14 +60,15 @@ export default async function OpsHome({ searchParams }: PageProps<'/ops'>) {
       <section className="border-line bg-surface shadow-card mt-5 rounded-xl border px-4 py-3.5">
         <h2 className="text-ink text-[15px] font-semibold">System checks</h2>
         <p className="text-ink-3 mt-1 text-[12px]">
-          Configuration only; does not test provider connectivity.
+          Configuration only. Profile lookup needs both the LinkedIn switch and provider key. These
+          checks do not contact the provider.
         </p>
         <dl className="mt-3 grid gap-2 text-[13px] sm:grid-cols-2">
           {systemChecks.map(([label, ready]) => (
             <div key={label} className="flex items-center justify-between gap-3">
               <dt className="text-ink-2">{label}</dt>
               <dd className={ready ? 'text-ok font-medium' : 'text-crit font-medium'}>
-                {ready ? 'Ready' : 'Missing'}
+                {ready ? 'Ready' : label === 'LinkedIn profile switch' ? 'Off' : 'Missing'}
               </dd>
             </div>
           ))}

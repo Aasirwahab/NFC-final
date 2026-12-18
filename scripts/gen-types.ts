@@ -449,6 +449,10 @@ const FUNCTIONS = `    {
         Args: { p_session_id: string; p_user_id: string; p_url: string };
         Returns: boolean;
       };
+      retry_profile_fetch: {
+        Args: { p_session_id: string; p_user_id: string; p_url: string };
+        Returns: boolean;
+      };
       remove_lead_profile: {
         Args: { p_session_id: string; p_user_id: string };
         Returns: boolean;

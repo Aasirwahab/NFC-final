@@ -22,12 +22,17 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
     getProfile(rep.userId),
     listSessions(rep.userId, { board: true }),
   ]);
-  const photos = await boardPhotos(rep.userId, sessions);
+  const issues = new Map<string, string>();
+  const photos = await boardPhotos(rep.userId, sessions, issues);
   const now = new Date();
 
   return (
     <People
-      sessions={sessions.map((s) => ({ ...s, photoUrl: photos.get(s.id) }))}
+      sessions={sessions.map((s) => ({
+        ...s,
+        photoUrl: photos.get(s.id),
+        profileIssue: issues.get(s.id),
+      }))}
       events={events}
       eventId={eventId}
       filter={parsePeopleFilter(filter)}

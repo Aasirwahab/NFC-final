@@ -91,6 +91,7 @@ export function peopleLeads(
       );
       return {
         photoUrl: session.photoUrl,
+        profileIssue: session.profileIssue,
         opens: session.view_count,
         stage,
         nextAction,

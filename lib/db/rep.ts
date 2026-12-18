@@ -129,6 +129,7 @@ export type BoardSession = SessionListItem &
     | 'details_revision'
     | 'pitch_approved_revision'
   > & {
+    profileIssue?: string;
     photoUrl?: string;
     view_count?: number;
     last_viewed_at?: string | null;

@@ -80,3 +80,37 @@ it('uses only matching current profile pictures and fails closed on errors or di
   expect((await boardPhotos('rep', [lead])).size).toBe(0);
   expect(m.read).toHaveBeenCalledTimes(5);
 });
+
+it('keeps failed lookups visible and suppresses removed, queued and disabled photos', async () => {
+  m.enabled = true;
+  const url = 'https://www.linkedin.com/in/sam-rivers';
+  const lead = { id: '1', linkedin_url: url, prospect_name: 'Sam Rivers' };
+  for (const [status, expected] of [
+    ['error', 'Retry lookup'],
+    ['skipped', 'Retry lookup'],
+    ['not_matched', 'Check match'],
+    ['removed', undefined],
+    ['queued', undefined],
+    ['none', 'Not looked up'],
+  ]) {
+    const issues = new Map<string, string>();
+    m.read.mockResolvedValueOnce({
+      data:
+        status === 'none'
+          ? []
+          : [
+              {
+                status,
+                sessions: lead,
+                session_id: '1',
+                url,
+                profile_name: 'Sam Rivers',
+                photo: 'https://media.licdn.com/photo',
+                removed_urls: status === 'removed' ? [url] : [],
+              },
+            ],
+    });
+    expect((await boardPhotos('rep', [lead], issues)).size).toBe(0);
+    expect(issues.get('1')).toBe(expected);
+  }
+});

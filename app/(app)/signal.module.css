@@ -2389,3 +2389,42 @@ details[open] > .portfolioSummary svg {
   border: 1px solid var(--signal-hair);
   border-radius: 10px;
 }
+
+.profileReview {
+  border: 1px solid var(--signal-hair);
+  border-radius: 12px;
+  padding-inline: 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.profileReview summary {
+  padding-block: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.profileReview ul {
+  max-height: 35dvh;
+  overflow: auto;
+}
+.profileReview a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  gap: 12px;
+  border-top: 1px solid var(--signal-hair);
+}
+.profileReview span {
+  color: var(--signal-muted);
+  flex-shrink: 0;
+}
+
+.captureActions {
+  display: flex;
+  gap: 6px;
+}
+.captureActions button:is(.primary, .saveSecondary) {
+  min-width: 0;
+  padding-inline: 4px;
+  font-size: clamp(0.8125rem, 3.65vw, 1rem);
+}

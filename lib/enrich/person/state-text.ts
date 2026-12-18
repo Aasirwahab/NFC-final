@@ -9,11 +9,11 @@ export function profileStateText(status: string): string | null {
     case 'not_matched':
       return 'We could not match a public profile to this lead.';
     case 'error':
-      return 'The profile lookup failed. Save again to retry.';
+      return 'The profile lookup failed. Wait a minute before retrying.';
     case 'skipped':
       return 'The profile lookup was skipped.';
     case 'none':
-      return 'No profile lookup has run for this link yet. Save again to start one.';
+      return 'No profile lookup has run for this link yet.';
     default:
       return null;
   }

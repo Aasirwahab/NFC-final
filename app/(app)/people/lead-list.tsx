@@ -256,6 +256,7 @@ export function PeopleView({
     [events, leads],
   );
 
+  const pending = (searching ? matches : scoped).filter((l) => l.profileIssue);
   const activeEvent = chip.startsWith('event:') ? chip.slice(6) : (scope ?? '');
   const activeGroup = chip.startsWith('event:') ? 'all' : chip;
   function setFilters(group: PeopleChip, eventId: string) {
@@ -366,6 +367,27 @@ export function PeopleView({
             CRM table
           </button>
         </div>
+      )}
+      {pending.length > 0 && (
+        <details className={styles.profileReview}>
+          <summary>LinkedIn · {pending.length} to review</summary>
+          {pending.some((l) => l.profileIssue === 'Lookups off') && (
+            <p>
+              Automatic lookups are off. Your links are saved. Open a lead to check the link
+              manually.
+            </p>
+          )}
+          <ul>
+            {pending.map((l) => (
+              <li key={l.id}>
+                <Link href={leadHref(l.id, nav) + '&tab=details'}>
+                  <bdi>{l.name}</bdi>
+                  <span>{l.profileIssue}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
       {crm && leads.length > 0 ? (
         <div data-crm-view="">
