@@ -974,6 +974,7 @@ export function DetailsForm({
           ))}
         </div>
         <CardScan
+          onManual={jumpToField}
           key={session.id}
           linkedin={linkedin}
           confirm={(url) => {
@@ -1709,6 +1710,7 @@ function dismissKeyboard() {
 
 /** A photo of their business card fills what is still empty. The photo is read, not stored. */
 function CardScan({
+  onManual,
   linkedin,
   confirm,
   sessionId,
@@ -1718,6 +1720,7 @@ function CardScan({
   sessionId: string;
   scanEnabled: boolean;
   linkedin: string;
+  onManual: (id: 'email' | 'linkedin' | 'phone') => void;
   confirm: (url: string) => void;
   onScan: (card: ScanFields) => void;
 }) {
@@ -1889,6 +1892,28 @@ function CardScan({
       />
       {!scanning && retry && (
         <div className="text-sm">
+          <div
+            role="group"
+            aria-label="Enter contact details manually"
+            className="flex flex-wrap gap-2"
+          >
+            {(
+              [
+                ['linkedin', 'Paste LinkedIn'],
+                ['email', 'Enter email'],
+                ['phone', 'Enter phone'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                className="border-field-line min-h-11 rounded-lg border px-2"
+                onClick={() => onManual(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <p>Unsaved photos disappear when you leave or choose another image.</p>
           <button
             type="button"
