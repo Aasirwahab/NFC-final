@@ -48,3 +48,9 @@ Chosen over changing the read path because the code that needs the fix is the ol
 Reminder email (waits for Resend DNS), legal pack (Art. 14 notice, PECR opt-out line), a refine spend ledger in money (rewrites are capped by count: `FOLLOWUP_REFINE_DAILY_PER_REP`, default 30, and `FOLLOWUP_REFINE_DAILY_ACCOUNT`, default 300 across all reps; 0 turns rewrites off), and the Mention button (hidden until it can use approved evidence with a stored source).
 
 LinkedIn hand-off needs the lead's confirmed person profile, which needs `PERSON_ENRICH_ENABLED` and `APIFY_TOKEN`. With either missing there is no LinkedIn button.
+
+## Pending follow-up after v0.4.0 · Physical card returns
+
+Apply `20261218151000_guard_card_return.sql` after the three migrations above and before enabling the revised return flow. It replaces the service-only `release_card` function without changing its signature. Keep this guard in place if the UI rolls back.
+
+In staging, register and return an untouched physical test card. Confirm it can be registered again. Repeat with a partially saved name, a page open and a retired card on separate fixtures. Each refusal must leave the session and card unchanged. Do not reuse any code that has been shared.
