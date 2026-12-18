@@ -1,6 +1,7 @@
 'use client';
 
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { QuickWheel } from './quick-wheel';
 import { ScanRecovery } from './scan-recovery';
 import { forgetScan } from '@/lib/browser/scan-backup';
 import { VoiceRecap } from './voice-recap';
@@ -1255,7 +1256,7 @@ export function DetailsForm({
             ))}
           </select>
         </label>
-        <VoiceRecap key={session.id} note={customProblems} append={setCustomProblems} />
+        <VoiceRecap key={`recap-${session.id}`} note={customProblems} append={setCustomProblems} />
         <NoteBox
           enabled={aiEnabled}
           inputRef={publicNote}
@@ -1569,7 +1570,16 @@ export function DetailsForm({
               })}
             </p>
           ) : null}
-          <div className="flex flex-wrap gap-2">
+          <div className={signal.captureActions}>
+            {quickSelect.length > 0 && (
+              <QuickWheel
+                options={quickSelect}
+                disabled={saving || leaving}
+                onJump={jumpToField}
+                selected={keepVisible(problems, quickSelect)}
+                onToggle={toggleProblem}
+              />
+            )}
             <Button
               variant="secondary"
               className={signal.saveSecondary}
