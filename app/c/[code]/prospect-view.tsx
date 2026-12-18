@@ -222,6 +222,18 @@ export function ProspectView({
                 }
               />
             )}
+            {hasPortfolio && (
+              <a href="#portfolio">
+                <Layers aria-hidden="true" />
+                Portfolio
+              </a>
+            )}
+            {about && (
+              <a href="#about">
+                <Layers aria-hidden="true" />
+                About
+              </a>
+            )}
             {linkedin && (
               <LinkedInConnect
                 code={code}
@@ -243,18 +255,6 @@ export function ProspectView({
                   Website
                 </a>
               ))}
-            {hasPortfolio && (
-              <a href="#portfolio">
-                <Layers aria-hidden="true" />
-                Portfolio
-              </a>
-            )}
-            {about && (
-              <a href="#about">
-                <Layers aria-hidden="true" />
-                About
-              </a>
-            )}
           </nav>
         )}
         <ProspectIntro
@@ -300,10 +300,6 @@ export function ProspectView({
           )}
         </section>
 
-        {view.state === 'completed' && pulseTopic ? (
-          <Pulse key={code} topic={pulseTopic} first={first} />
-        ) : null}
-
         <ProspectShowcase
           showcase={resolved.showcase}
           business={showcaseBusiness}
@@ -345,6 +341,10 @@ export function ProspectView({
 
         {business && services.length > 0 && !about && view.state !== 'crafting' ? (
           <SolutionPoints services={services} companyName={business.companyName} />
+        ) : null}
+
+        {view.state === 'completed' && !resolved.booked && pulseTopic ? (
+          <Pulse key={code} topic={pulseTopic} first={first} />
         ) : null}
 
         {!preview && view.state === 'completed' ? (

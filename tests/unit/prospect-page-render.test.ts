@@ -187,6 +187,7 @@ describe('published work and preview safety', () => {
     const page = html(createElement(ProspectView, { resolved: prospect({ showcase }) }));
     const visible = outsideDisclosures(page);
     expect(at(visible, 'href="#portfolio"')).toBeLessThan(at(visible, 'good to meet you'));
+    expect(at(page, 'Share your details with Sam')).toBeLessThan(at(page, 'Insignar Pulse'));
     expect(at(page, 'id="portfolio"')).toBeLessThan(at(page, 'Project example'));
     expect(at(page, 'Project example')).toBeLessThan(at(page, 'Share your details with Sam'));
     expect(page.match(/href="https:\/\/example.org\/project"/g)).toHaveLength(1);
@@ -257,6 +258,7 @@ describe('after a booking', () => {
   );
   it('says the prospect is booked in and offers no call request', () => {
     expect(at(booked, 'booked in with')).toBeLessThan(at(booked, '</main>'));
+    expect(booked).not.toContain('Insignar Pulse');
     expect(booked).not.toContain('Book a meeting');
     expect(booked).not.toContain('Ask Sam to message you');
     expect(booked).not.toContain('How should Sam reach you?');

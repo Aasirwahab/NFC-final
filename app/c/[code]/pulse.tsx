@@ -27,9 +27,9 @@ export function pulseBriefs(topic: string, first: string) {
       ],
     },
     {
-      label: 'Plan a call',
+      label: 'Call agenda',
       Icon: MessagesSquare,
-      title: 'Your 15-minute agenda',
+      title: 'A suggested 15-minute agenda',
       steps: [
         '5 min · Walk ' + first + ' through one example of “' + topic + '”.',
         '5 min · Discuss what you’ve tried and what would count as progress.',
