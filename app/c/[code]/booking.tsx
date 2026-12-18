@@ -39,12 +39,12 @@ export function Booking({
   booked: boolean;
 }) {
   // Opened by this button, or by the next step offered after saving the contact.
-  const { bookRequests } = useCtaChain();
+  const { bookRequests, closeBook } = useCtaChain();
   const open = bookRequests > 0;
   const calendar = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (open) calendar.current?.scrollIntoView({ block: 'start' });
-  }, [open]);
+  }, [open, bookRequests]);
 
   // Once Cal.com confirms a booking, re-read the page: the server now knows it is booked,
   // so "You're booked in" replaces the form instead of the stale calendar.
@@ -100,21 +100,30 @@ export function Booking({
 
   // parseBookingUrl limits the embed to Cal.com's cloud origins.
   return (
-    <div
-      ref={calendar}
-      id="page-action-book"
-      tabIndex={-1}
-      className="border-line-soft -mx-2 mt-4 h-[36rem] scroll-mt-4 overflow-hidden rounded-lg border"
-    >
-      <Cal
-        calLink={link.calLink}
-        config={{
-          [`metadata[${SESSION_METADATA_KEY}]`]: sessionId,
-          ...(prospectName ? { name: prospectName } : {}),
-          layout: 'month_view',
+    <div ref={calendar} id="page-action-book" tabIndex={-1} className="mt-4 scroll-mt-4">
+      <button
+        type="button"
+        className="min-h-11 text-sm underline"
+        onClick={() => {
+          closeBook();
+          requestAnimationFrame(() =>
+            document.getElementById('page-action-book')?.focus({ preventScroll: true }),
+          );
         }}
-        style={{ width: '100%', height: '100%', overflow: 'scroll' }}
-      />
+      >
+        Close calendar
+      </button>
+      <div className="border-line-soft -mx-2 h-[36rem] overflow-hidden rounded-lg border">
+        <Cal
+          calLink={link.calLink}
+          config={{
+            [`metadata[${SESSION_METADATA_KEY}]`]: sessionId,
+            ...(prospectName ? { name: prospectName } : {}),
+            layout: 'month_view',
+          }}
+          style={{ width: '100%', height: '100%', overflow: 'scroll' }}
+        />
+      </div>
     </div>
   );
 }
