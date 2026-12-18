@@ -670,18 +670,25 @@ export function DetailsForm({
           setTimeout(() => router.refresh(), 2000);
       }
     } catch (caught) {
-      // A lost connection keeps the draft: nothing was cleared, and autosave carries on.
-      if (caught instanceof NetworkError) {
-        // No signal: write the draft now (not after the autosave pause). Only when the form is
-        // still exactly what was sent: a newer edit is the autosave's to write, and an older
-        // snapshot must never replace it.
-        if (mayWriteFailedDraft(formRef.current, sent, readStoredDraft(draftKey), storedAtStart)) {
-          try {
-            window.localStorage.setItem(draftKey, serializeCaptureDraft(sentDraft, baseline));
-          } catch {
-            /* storage unavailable: the rep stays here until it saves */
-          }
+      // A fast server rejection can beat the 400 ms draft timer. Preserve edits
+      // immediately, but never revive a closing lead or replace newer work.
+      if (
+        dirty &&
+        mayWriteFailedDraft(
+          formRef.current,
+          sent,
+          readStoredDraft(draftKey),
+          storedAtStart,
+          Boolean((window as { insignarClosing?: boolean }).insignarClosing),
+        )
+      ) {
+        try {
+          window.localStorage.setItem(draftKey, serializeCaptureDraft(sentDraft, baseline));
+        } catch {
+          /* Storage unavailable. Keep the form open. */
         }
+      }
+      if (caught instanceof NetworkError) {
         setOffline(true);
         setError(null);
       } else {

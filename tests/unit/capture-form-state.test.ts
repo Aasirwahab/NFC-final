@@ -122,6 +122,9 @@ describe('saveStatus', () => {
 });
 
 describe('mayWriteFailedDraft', () => {
+  it('never recreates a cleared draft while leaving the account or deleting a lead', () => {
+    expect(mayWriteFailedDraft('same', 'same', null, null, true)).toBe(false);
+  });
   it('writes the sent snapshot when nothing changed during the save', () => {
     expect(mayWriteFailedDraft('{"a":1}', '{"a":1}', 'd0', 'd0')).toBe(true);
     expect(mayWriteFailedDraft('{"a":1}', '{"a":1}', null, null)).toBe(true);
