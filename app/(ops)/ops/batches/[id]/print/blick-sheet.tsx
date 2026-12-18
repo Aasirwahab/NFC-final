@@ -4,8 +4,7 @@ export type BlickLabel = { code: string; shown: string; backup: string; svg: str
 
 /**
  * Blick RS236511 sheets (A4, 65 labels). Each label: QR on the left (square, fills the
- * label height), the card number large on the right. Cut the number off or leave it; it
- * names the card that was scanned. `calibrate` prints only the outlines for a plain-paper
+ * label height), the number inside the QR and the backup code on the offcut. `calibrate` prints only the outlines for a plain-paper
  * test against a real sheet.
  */
 export function BlickSheets({
@@ -13,20 +12,16 @@ export function BlickSheets({
   calibrate,
   dx,
   dy,
-  showNumber,
-  qrMm,
 }: {
   labels: BlickLabel[];
   calibrate: boolean;
   dx: number;
   dy: number;
-  showNumber: boolean;
-  qrMm: number;
 }) {
   const total = calibrate ? 65 : labels.length;
   const sheets = sheetCount(total);
   // Leave the full four-module quiet zone inside each SVG.
-  const qr = Math.min(qrMm, showNumber ? 17.6 : BLICK.labelHeight - 2);
+  const qr = BLICK.labelHeight;
   return (
     <div className="blick-root">
       <style>{`
@@ -81,22 +76,6 @@ export function BlickSheets({
                         }}
                         dangerouslySetInnerHTML={{ __html: label.svg }}
                       />
-                      {showNumber ? (
-                        <div
-                          style={{
-                            fontFamily: 'ui-monospace, Menlo, monospace',
-                            fontWeight: 700,
-                            fontSize: '8pt',
-                            lineHeight: 1,
-                            letterSpacing: '0.04em',
-                            color: '#000',
-                            printColorAdjust: 'exact',
-                            WebkitPrintColorAdjust: 'exact',
-                          }}
-                        >
-                          {label.shown}
-                        </div>
-                      ) : null}
                     </div>
                     <div
                       style={{

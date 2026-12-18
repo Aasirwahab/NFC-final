@@ -20,3 +20,13 @@ it('numbers verified physical cards in scan order without reassigning used slots
   expect(numberedStock(set, 'Zaid').map((c) => c.number)).toEqual(['Z03']);
   expect(numberedStock([card], 'Adam')[0]?.number).toBe('A01');
 });
+
+import { numberedQr } from '@/lib/cards/numbered-qr';
+it('centres the number in a full-height high-correction symbol without injecting markup', async () => {
+  const url = 'https://insignar.com/c/ABCDEFGH?src=qr';
+  const svg = await numberedQr(url, 'A01');
+  expect(svg).toContain('viewBox="0 0 45 45"');
+  expect(svg).toContain('translate(22.5 22.5)');
+  expect(svg).toContain('>A01</text>');
+  await expect(numberedQr(url, '<script>')).rejects.toThrow();
+});

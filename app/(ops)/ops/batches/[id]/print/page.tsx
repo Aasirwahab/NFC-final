@@ -1,5 +1,5 @@
 import { requireStaff } from '@/lib/auth/staff';
-import QRCode from 'qrcode';
+import { numberedQr } from '@/lib/cards/numbered-qr';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { printedCode } from '@/lib/cards/issue-batch';
@@ -57,11 +57,7 @@ export default async function PrintPage({
     numberedStock(cards, profile.full_name).map(async (c) => ({
       code: c.code,
       number: c.number,
-      svg: await QRCode.toString(qrUrl(env.NEXT_PUBLIC_APP_URL, c.code), {
-        type: 'svg',
-        margin: 4,
-        errorCorrectionLevel: 'M',
-      }),
+      svg: await numberedQr(qrUrl(env.NEXT_PUBLIC_APP_URL, c.code), c.number),
     })),
   );
 
@@ -104,8 +100,6 @@ export default async function PrintPage({
           calibrate={calibrate}
           dx={num(sp.dx)}
           dy={num(sp.dy)}
-          showNumber={true}
-          qrMm={17.6}
         />
       </div>
     );
