@@ -1,4 +1,5 @@
 import { callFixedApi } from '@/lib/http/fixed-api';
+import { canonicalProfileUrl } from './match';
 import { alert } from '@/lib/alert';
 import type { FetchedProfile, FetchResult, PersonProvider, Role } from './types';
 
@@ -234,10 +235,56 @@ export function parseApifyItem(raw: unknown): FetchedProfile | null {
   return facts.name || facts.title || facts.company || facts.headline ? facts : null;
 }
 
+export const BACKUP_ACTORS = [
+  'datadoping/linkedin-profile-scraper',
+  'apimaestro/linkedin-profile-detail',
+] as const;
+
+export function backupProviders(token: string, primary = DEFAULT_ACTOR) {
+  return BACKUP_ACTORS.filter((actor) => actor !== primary.replace('~', '/')).map((actor) =>
+    createApifyProvider({ token, actor }),
+  );
+}
+
+// Normalize only public fields. No email search, cookies, phone numbers or raw payloads.
+function parseBackup(raw: unknown, url: string) {
+  const row = obj(raw);
+  if (row.error || row.success === false) return null;
+  const data = { ...row, ...obj(row.data) };
+  const info = { ...data, ...obj(data.basic_info) };
+  const identifier = clean(info.public_identifier ?? info.publicIdentifier, 200);
+  const returned =
+    clean(
+      info.profile_url ?? info.linkedin_url ?? info.linkedinUrl ?? info.profileUrl ?? info.url,
+      2000,
+    ) ?? (identifier ? 'https://www.linkedin.com/in/' + identifier : null);
+  if (!returned || canonicalProfileUrl(returned) !== canonicalProfileUrl(url)) return null;
+  if (identifier && profileSlug(url) !== identifier.toLowerCase()) return null;
+  const company = clean(info.current_company_name ?? info.current_company ?? info.companyName, 120);
+  return parseApifyItem({
+    firstName: info.first_name ?? info.firstName,
+    lastName: info.last_name ?? info.lastName,
+    fullName: info.fullname ?? info.full_name ?? info.fullName ?? info.name,
+    headline: info.headline,
+    profileUrl: returned,
+    currentPosition: company ? [{ companyName: company }] : [],
+    photo:
+      info.profile_picture_url ??
+      info.profile_picture ??
+      info.profile_photo ??
+      info.profilePicture ??
+      info.photo,
+    profilePictureUrl: info.profilePictureUrl,
+    profilePic: info.profilePic,
+  });
+}
+
 export type ApifyConfig = { token: string; actor?: string };
 
 export function createApifyProvider(config: ApifyConfig): PersonProvider {
   const actor = (config.actor ?? DEFAULT_ACTOR).replace('/', '~');
+  const datadoping = actor === BACKUP_ACTORS[0].replace('/', '~');
+  const maestro = actor === BACKUP_ACTORS[1].replace('/', '~');
   return {
     name: 'apify',
     async fetchProfile(url): Promise<FetchResult> {
@@ -249,7 +296,11 @@ export function createApifyProvider(config: ApifyConfig): PersonProvider {
           url: `https://api.apify.com/v2/acts/${encodeURIComponent(actor)}/run-sync-get-dataset-items?timeout=${RUN_TIMEOUT_S}`,
           method: 'POST',
           headers: { authorization: `Bearer ${config.token}` },
-          body: { urls: [url], profileScraperMode: PROFILE_MODE },
+          body: datadoping
+            ? { profiles: [url], isEmailRequired: false }
+            : maestro
+              ? { username: url, includeEmail: false }
+              : { urls: [url], profileScraperMode: PROFILE_MODE },
           timeoutMs: APIFY_TIMEOUT_MS,
         });
       } catch (error) {
@@ -257,11 +308,12 @@ export function createApifyProvider(config: ApifyConfig): PersonProvider {
         throw error;
       }
       outageStreak = 0;
-      const parsed = parseApifyItem(list(items)[0]);
+      const row = list(items)[0];
+      const parsed = datadoping || maestro ? parseBackup(row, url) : parseApifyItem(row);
       const profile = parsed ? keepPhotoFor(parsed, url) : null;
       return {
         profile,
-        costUsd: profile ? COST_PER_PROFILE_USD : 0,
+        costUsd: row ? (maestro ? 0.005 : COST_PER_PROFILE_USD) : 0,
         latencyMs: Date.now() - started,
       };
     },

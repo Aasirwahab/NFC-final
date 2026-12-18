@@ -3,7 +3,7 @@ import { serviceClient } from '@/lib/db/service';
 import { env } from '@/lib/env';
 import { personEnrichOn } from './flag';
 import { spendDailyBudget } from '@/lib/security/budget';
-import { createApifyProvider } from './apify';
+import { backupProviders, createApifyProvider } from './apify';
 import { CACHE_DAYS, type ProfileFetchDeps } from './profile';
 import { canonicalProfileUrl } from './store';
 import { profileNameMatch } from './match';
@@ -22,6 +22,10 @@ export function productionProfileFetchDeps(): ProfileFetchDeps {
       personEnrichOn() && env.APIFY_TOKEN
         ? createApifyProvider({ token: env.APIFY_TOKEN, actor: env.APIFY_PROFILE_ACTOR })
         : null,
+    backups:
+      personEnrichOn() && env.APIFY_TOKEN && env.APIFY_PROFILE_FALLBACKS
+        ? backupProviders(env.APIFY_TOKEN, env.APIFY_PROFILE_ACTOR)
+        : [],
     async load(sessionId) {
       const [{ data: row, error }, { data: session, error: sError }] = await Promise.all([
         db

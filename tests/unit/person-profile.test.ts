@@ -11,7 +11,12 @@ vi.mock('@/app/(app)/sessions/[id]/edit/confirm-about-them', () => ({
   ConfirmAboutThem: () => 'CONFIRM_BUTTON',
 }));
 
-import { createApifyProvider, parseApifyItem, PROFILE_MODE } from '@/lib/enrich/person/apify';
+import {
+  backupProviders,
+  createApifyProvider,
+  parseApifyItem,
+  PROFILE_MODE,
+} from '@/lib/enrich/person/apify';
 import { createMockProvider } from '@/lib/enrich/person/mock';
 import { isSafeProfileUrl, profileNameMatch } from '@/lib/enrich/person/match';
 import {
@@ -689,6 +694,120 @@ describe('identity confidence for About them and the pitch', () => {
     } finally {
       vi.doUnmock('@/lib/env');
       vi.doUnmock('@/lib/db/service');
+    }
+  });
+});
+
+describe('opt-in public photo fallbacks', () => {
+  const photo = 'https://media.licdn.com/dms/image/demo/profile-displayphoto-shrink_400_400/test';
+  it('uses both actor contracts, disables email, and only fills the missing photo', async () => {
+    const responses = [
+      [],
+      [
+        {
+          basic_info: {
+            fullname: 'Sam Example',
+            public_identifier: 'sam-example',
+            profile_picture_url: photo,
+            profile_picture: photo,
+            headline: 'Do not replace',
+            email: 'private@example.test',
+          },
+        },
+      ],
+    ];
+    const request = vi.fn<(url: URL, init: RequestInit) => Promise<Response>>(
+      async () => new Response(JSON.stringify(responses.shift())),
+    );
+    vi.stubGlobal('fetch', request);
+    const s = setup();
+    s.deps.backups = backupProviders('fixture');
+    await s.run();
+    expect(s.spent).toHaveLength(3);
+    expect(request.mock.calls.map(([u]) => u.pathname.split('/')[3])).toEqual([
+      'datadoping~linkedin-profile-scraper',
+      'apimaestro~linkedin-profile-detail',
+    ]);
+    expect(request.mock.calls.map(([, i]) => JSON.parse(i.body as string))).toEqual([
+      { profiles: [URL_A], isEmailRequired: false },
+      { username: URL_A, includeEmail: false },
+    ]);
+    expect(s.finished[0]?.facts).toMatchObject({ photoUrl: photo, headline: SAM.headline });
+    expect(JSON.stringify(s.finished)).not.toContain('private@example.test');
+  });
+  it('accepts a verified first backup after an empty dataset and stops on a photo', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify([
+              {
+                profile_url: URL_A,
+                fullname: 'Sam Example',
+                profile_picture_url: photo,
+                current_company_name: 'Demo',
+              },
+            ]),
+          ),
+      ),
+    );
+    const s = setup({ provider: createMockProvider(null) });
+    s.deps.backups = backupProviders('fixture');
+    await s.run();
+    expect(s.spent).toHaveLength(2);
+    expect(s.finished[0]).toMatchObject({
+      status: 'done',
+      facts: { photoUrl: photo, company: 'Demo' },
+    });
+  });
+  it('rejects wrong URLs and names even if both return a photo', async () => {
+    const s = setup();
+    s.deps.backups = [
+      createMockProvider({ ...SAM, profileUrl: URL_A + 'x', photoUrl: photo }),
+      createMockProvider({ ...SAM, name: 'Wrong Person', profileUrl: URL_A, photoUrl: photo }),
+    ];
+    await s.run();
+    expect(s.finished[0]?.status).toBe('done');
+    expect(s.finished[0]?.facts?.photoUrl).toBeUndefined();
+  });
+  it('preserves the first match at the budget limit', async () => {
+    let n = 0;
+    const s = setup({ budget: () => ++n === 1 });
+    const backup = createMockProvider(null);
+    s.deps.backups = [backup];
+    await s.run();
+    expect(backup.calls).toHaveLength(0);
+    expect(s.finished[0]?.status).toBe('done');
+  });
+  it.each([401, 402, 403, 429])('stops on shared account refusal %s', async (status) => {
+    const s = setup({
+      provider: createMockProvider(() => new FixedApiError('status', 'blocked', status)),
+    });
+    s.deps.backups = backupProviders('fixture');
+    await s.run();
+    expect(s.spent).toHaveLength(1);
+    expect(s.finished[0]?.status).toBe('error');
+  });
+  it('stops after removal during an earlier actor call', async () => {
+    const s = setup();
+    const backup = createMockProvider(null);
+    s.deps.provider = createMockProvider(() => {
+      s.deps.load = async () => null;
+      return null;
+    });
+    s.deps.backups = [backup];
+    await s.run();
+    expect(backup.calls).toHaveLength(0);
+    expect(s.finished).toHaveLength(0);
+  });
+  it('uses a backup for a transient provider failure and never falls through a paid timeout', async () => {
+    for (const reason of ['network', 'timeout'] as const) {
+      const s = setup({ provider: createMockProvider(() => new FixedApiError(reason, 'down')) });
+      const backup = createMockProvider({ ...SAM, profileUrl: URL_A, photoUrl: photo });
+      s.deps.backups = [backup];
+      await s.run();
+      expect(backup.calls).toHaveLength(reason === 'network' ? 1 : 0);
     }
   });
 });
