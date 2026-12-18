@@ -140,13 +140,25 @@ describe('server environment (§22.3)', () => {
   });
 
   it('refuses any real search provider without a key, serpapi included (T-010)', () => {
-    for (const SEARCH_PROVIDER of ['brave', 'serper', 'serpapi']) {
+    for (const SEARCH_PROVIDER of ['brave', 'serper', 'serpapi', 'exa']) {
       expect(serverEnvSchema.safeParse({ ...valid, SEARCH_PROVIDER }).success).toBe(false);
       expect(
         serverEnvSchema.safeParse({ ...valid, SEARCH_PROVIDER, SEARCH_API_KEY: 'k' }).success,
       ).toBe(true);
     }
     expect(serverEnvSchema.safeParse({ ...valid, SEARCH_PROVIDER: 'mock' }).success).toBe(true);
+  });
+
+  it('refuses either fallback provider without its key', () => {
+    for (const [provider, key] of [
+      ['SEARCH_FALLBACK_PROVIDER', 'SEARCH_FALLBACK_API_KEY'],
+      ['SEARCH_FALLBACK2_PROVIDER', 'SEARCH_FALLBACK2_API_KEY'],
+    ] as const) {
+      expect(serverEnvSchema.safeParse({ ...valid, [provider]: 'serpapi' }).success).toBe(false);
+      expect(
+        serverEnvSchema.safeParse({ ...valid, [provider]: 'serpapi', [key]: 'k' }).success,
+      ).toBe(true);
+    }
   });
 
   it('rejects a malformed URL rather than booting half-configured', () => {

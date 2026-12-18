@@ -4,7 +4,13 @@ vi.mock('@/lib/http/fixed-api', () => ({ callFixedApi: vi.fn() }));
 
 import { callFixedApi } from '@/lib/http/fixed-api';
 import { findLinkedInProfile } from '@/lib/lookup/linkedin';
-import { serpApiSearch, serperSearch, withFallback } from '@/lib/search/providers';
+import {
+  exaQuery,
+  exaSearch,
+  serpApiSearch,
+  serperSearch,
+  withFallback,
+} from '@/lib/search/providers';
 import { SearchUnavailableError, type SearchFn } from '@/lib/search/types';
 
 const mocked = vi.mocked(callFixedApi);
@@ -40,6 +46,53 @@ describe('a vendor failure is not "nothing found"', () => {
   });
 });
 
+describe('exa', () => {
+  it('turns site: into includeDomains, since Exa has no site operator', () => {
+    expect(exaQuery('site:linkedin.com/in "Jane Smith" "Acme"')).toEqual({
+      text: '"Jane Smith" "Acme"',
+      domains: ['linkedin.com/in'],
+    });
+    expect(exaQuery('"Acme" LinkedIn')).toEqual({ text: '"Acme" LinkedIn', domains: [] });
+  });
+
+  it('sends the key in a header and maps results, highlights as the snippet', async () => {
+    mocked.mockResolvedValue({
+      results: [
+        {
+          url: 'https://www.linkedin.com/in/jane-smith',
+          title: 'Jane Smith - Director - Acme | LinkedIn',
+          highlights: ['Director at Acme.', 'London.'],
+        },
+        { url: 'http://insecure.example', title: 'dropped' },
+      ],
+    });
+    const results = await exaSearch('k')('site:linkedin.com/in "Jane Smith"', { count: 5 });
+    expect(results).toEqual([
+      {
+        url: 'https://www.linkedin.com/in/jane-smith',
+        title: 'Jane Smith - Director - Acme | LinkedIn',
+        snippet: 'Director at Acme. London.',
+      },
+    ]);
+    const call = mocked.mock.calls[0]![0];
+    expect(call.url).toBe('https://api.exa.ai/search');
+    expect(call.headers).toEqual({ 'x-api-key': 'k' });
+    expect(call.body).toMatchObject({
+      query: '"Jane Smith"',
+      numResults: 5,
+      includeDomains: ['linkedin.com/in'],
+    });
+  });
+
+  it('throws unavailable on a bad key', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mocked.mockRejectedValue(
+      Object.assign(new Error('HTTP 401'), { reason: 'status', status: 401 }),
+    );
+    await expect(exaSearch('k')('q')).rejects.toBeInstanceOf(SearchUnavailableError);
+  });
+});
+
 describe('withFallback and failures', () => {
   const found: SearchFn = async () => [{ url: 'https://a.example', title: 't', snippet: 's' }];
   const empty: SearchFn = async () => [];
@@ -49,6 +102,13 @@ describe('withFallback and failures', () => {
 
   it('uses the second search when the first is down', async () => {
     expect(await withFallback(down, found)!('q')).toHaveLength(1);
+  });
+
+  it('reaches a third search when the first two are down', async () => {
+    expect(await withFallback(down, down, found)!('q')).toHaveLength(1);
+    await expect(withFallback(down, down, down)!('q')).rejects.toBeInstanceOf(
+      SearchUnavailableError,
+    );
   });
 
   it('reports unavailable only when every search failed', async () => {

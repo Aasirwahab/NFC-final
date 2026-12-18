@@ -136,6 +136,51 @@ export function serpApiSearch(apiKey: string): SearchFn {
 }
 
 /**
+ * Exa (exa.ai). Exa takes no `site:` operator: it is lifted out of the query and sent as
+ * `includeDomains` (a host with a path prefix, such as linkedin.com/in, is allowed there).
+ */
+export function exaQuery(query: string): { text: string; domains: string[] } {
+  const domains: string[] = [];
+  const text = query
+    .replace(/(^|\s)site:(\S+)/gi, (_, lead: string, domain: string) => {
+      domains.push(domain.replace(/^https?:\/\//i, ''));
+      return lead;
+    })
+    .replace(/\s+/g, ' ')
+    .trim();
+  return { text, domains };
+}
+
+export function exaSearch(apiKey: string): SearchFn {
+  return async (query, options) => {
+    try {
+      const { text, domains } = exaQuery(query);
+      const data = (await callFixedApi({
+        url: 'https://api.exa.ai/search',
+        headers: { 'x-api-key': apiKey },
+        body: {
+          query: text,
+          type: 'auto',
+          numResults: options?.count ?? 8,
+          contents: { highlights: { maxCharacters: 400 } },
+          ...(domains.length > 0 ? { includeDomains: domains } : {}),
+        },
+        timeoutMs: 10_000,
+      })) as { results?: unknown };
+      const results = collect(data?.results, (r) => ({
+        url: String(r.url ?? ''),
+        title: clean(r.title),
+        snippet: clean(Array.isArray(r.highlights) ? r.highlights.join(' ') : r.text),
+      }));
+      succeeded('exa');
+      return results;
+    } catch (error) {
+      unavailable('exa', error);
+    }
+  };
+}
+
+/**
  * Canned results for local work with no search account. Deterministic and clearly
  * fake (`.example` hosts); one right answer, one look-alike, one directory. It exists
  * so the screens and the flow can be walked through; it never runs in production
@@ -192,10 +237,11 @@ export const mockSearch: SearchFn = async (query) => {
 };
 
 export function searchFor(
-  provider: 'brave' | 'serper' | 'serpapi' | 'mock' | undefined,
+  provider: 'brave' | 'serper' | 'serpapi' | 'exa' | 'mock' | undefined,
   apiKey: string | undefined,
 ): SearchFn | null {
   if (provider === 'mock') return mockSearch;
+  if (provider === 'exa' && apiKey) return exaSearch(apiKey);
   if (provider === 'brave' && apiKey) return braveSearch(apiKey);
   if (provider === 'serper' && apiKey) return serperSearch(apiKey);
   if (provider === 'serpapi' && apiKey) return serpApiSearch(apiKey);
