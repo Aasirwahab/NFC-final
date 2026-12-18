@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import styles from '@/app/ui-slice.module.css';
+import { linkedinProfileHref } from '@/lib/domain/linkedin';
 import { Mail } from 'lucide-react';
 import { ApiError, apiSend } from '@/lib/http/client';
 
@@ -14,6 +15,8 @@ export function EmailMe({ code, repFirstName }: { code: string; repFirstName: st
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState('');
   const [linkedin, setLinkedin] = useState('');
+  const [includeProfile, setIncludeProfile] = useState(false);
+  const submitting = useRef(false);
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
   const [message, setMessage] = useState<string | null>(null);
 
@@ -45,12 +48,22 @@ export function EmailMe({ code, repFirstName }: { code: string; repFirstName: st
   }
 
   async function send() {
+    if (submitting.current) return;
+    const raw = includeProfile ? linkedin.trim() : '';
+    const profile = raw
+      ? linkedinProfileHref(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw)
+      : null;
+    if (raw && !profile) {
+      setMessage('Use a personal profile link like linkedin.com/in/your-name or remove the link.');
+      return;
+    }
+    submitting.current = true;
     setStatus('sending');
     setMessage(null);
     try {
       await apiSend(`/api/landing/${code}/email`, 'POST', {
         email,
-        ...(linkedin.trim() ? { linkedin: linkedin.trim() } : {}),
+        ...(profile ? { linkedin: profile } : {}),
       });
       setStatus('sent');
     } catch (error) {
@@ -60,9 +73,11 @@ export function EmailMe({ code, repFirstName }: { code: string; repFirstName: st
           ? 'That does not look like an email address.'
           : reason === 'rate_limited'
             ? 'That has been sent a few times already. Try again tomorrow.'
-            : 'Could not send it just now. Try again in a minute.',
+            : 'We couldn’t confirm delivery. Check your inbox before trying again.',
       );
       setStatus('error');
+    } finally {
+      submitting.current = false;
     }
   }
 
@@ -79,15 +94,17 @@ export function EmailMe({ code, repFirstName }: { code: string; repFirstName: st
       <label htmlFor="email-me" className="text-ink-2 text-sm font-medium">
         Your email
       </label>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <input
           id="email-me"
           type="email"
           required
+          disabled={status === 'sending'}
+          maxLength={254}
           autoComplete="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className="border-line bg-surface text-ink focus:border-accent focus:ring-accent/20 h-11 min-w-0 flex-1 rounded-[6px] border px-3 text-base focus:ring-2 focus:outline-none"
+          className="border-line bg-surface text-ink focus:border-accent focus:ring-accent/20 h-11 min-w-0 flex-auto basis-32 rounded-[6px] border px-3 text-base focus:ring-2 focus:outline-none"
         />
         <button
           type="submit"
@@ -97,21 +114,42 @@ export function EmailMe({ code, repFirstName }: { code: string; repFirstName: st
           {status === 'sending' ? 'Sending…' : 'Send'}
         </button>
       </div>
-      <label htmlFor="email-me-li" className="text-ink-2 mt-1 text-sm font-medium">
-        Your LinkedIn <span className="text-ink-3 font-normal">(optional)</span>
-      </label>
-      <input
-        id="email-me-li"
-        type="url"
-        inputMode="url"
-        autoComplete="off"
-        placeholder="linkedin.com/in/…"
-        value={linkedin}
-        onChange={(e) => setLinkedin(e.target.value)}
-        className="border-line bg-surface text-ink focus:border-accent focus:ring-accent/20 h-11 rounded-[6px] border px-3 text-base focus:ring-2 focus:outline-none"
-      />
+      <button
+        type="button"
+        className="text-ink-2 min-h-11 self-start text-left text-sm underline underline-offset-4"
+        aria-expanded={includeProfile}
+        disabled={status === 'sending'}
+        onClick={() => {
+          setIncludeProfile(!includeProfile);
+          setMessage(null);
+        }}
+      >
+        {includeProfile ? 'Skip LinkedIn' : 'Add a LinkedIn profile (optional)'}
+      </button>
+      {includeProfile ? (
+        <div className="flex min-w-0 flex-col gap-2">
+          <label htmlFor="email-me-li" className="text-ink-2 mt-1 text-sm font-medium">
+            Your LinkedIn <span className="text-ink-3 font-normal">(optional)</span>
+          </label>
+          <input
+            id="email-me-li"
+            type="text"
+            disabled={status === 'sending'}
+            maxLength={300}
+            autoCapitalize="none"
+            spellCheck={false}
+            inputMode="url"
+            autoComplete="off"
+            placeholder="linkedin.com/in/…"
+            value={linkedin}
+            onChange={(e) => setLinkedin(e.target.value)}
+            className="border-line bg-surface text-ink focus:border-accent focus:ring-accent/20 h-11 rounded-[6px] border px-3 text-base focus:ring-2 focus:outline-none"
+          />
+        </div>
+      ) : null}
       <p className="text-ink-3 text-[12px]">
-        We&rsquo;ll send you this page. {repFirstName} will see your email too.
+        We&rsquo;ll send you this page. {repFirstName} can see your email
+        {includeProfile ? ' and any profile link you add' : ''} too.
       </p>
       {message ? (
         <p className="text-crit text-[13px]" role="alert">

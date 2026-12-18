@@ -12,6 +12,7 @@ type Chain = {
   /** Counts up each time something asks for the calendar; the booking opens on the first. */
   bookRequests: number;
   requestBook(): void;
+  closeBook(): void;
 };
 
 const Ctx = createContext<Chain>({
@@ -19,6 +20,7 @@ const Ctx = createContext<Chain>({
   markSaved() {},
   bookRequests: 0,
   requestBook() {},
+  closeBook() {},
 });
 
 export function CtaChainProvider({ children }: { children: React.ReactNode }) {
@@ -26,9 +28,10 @@ export function CtaChainProvider({ children }: { children: React.ReactNode }) {
   const [bookRequests, setBookRequests] = useState(0);
   const markSaved = useCallback(() => setSaved(true), []);
   const requestBook = useCallback(() => setBookRequests((n) => n + 1), []);
+  const closeBook = useCallback(() => setBookRequests(0), []);
   const value = useMemo(
-    () => ({ saved, markSaved, bookRequests, requestBook }),
-    [saved, markSaved, bookRequests, requestBook],
+    () => ({ saved, markSaved, bookRequests, requestBook, closeBook }),
+    [saved, markSaved, bookRequests, requestBook, closeBook],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

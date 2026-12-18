@@ -40,3 +40,9 @@ describe('next.config security headers', () => {
     expect(nextConfig.poweredByHeader).toBe(false);
   });
 });
+it('scopes the microphone exception to the editor after the default deny rule', async () => {
+  const rules = await nextConfig.headers!();
+  const policies = rules.filter((r) => r.headers.some((h) => h.key === 'Permissions-Policy'));
+  expect(policies.map((r) => r.source)).toEqual(['/:path*', '/sessions/:id/edit']);
+  expect(policies[1]?.headers[0]?.value).toContain('microphone=(self)');
+});

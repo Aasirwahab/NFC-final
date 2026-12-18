@@ -11,7 +11,8 @@ import { claimOnce } from '@/lib/security/once';
 import { checkRateLimit, clientIp } from '@/lib/security/rate-limit';
 
 /** Prospect-page clicks worth counting (spec §27 "basic counts"). */
-export type LandingEventType = 'booking_opened' | 'linkedin_opened';
+export type LandingEventType =
+  (typeof import('./signals').feedbackSignals)[number][1] | 'booking_opened' | 'linkedin_opened';
 
 const DEDUPE_SECONDS = 60;
 

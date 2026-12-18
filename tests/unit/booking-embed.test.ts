@@ -39,7 +39,9 @@ describe('booking with a valid Cal.com link', () => {
   });
   it('opens the embed on the rep’s path with the library default origin', () => {
     requests = 1;
-    renderToStaticMarkup(createElement(Booking, props));
+    const opened = renderToStaticMarkup(createElement(Booking, props));
+    expect(opened).toContain('Close calendar');
+    expect(calProps[0]).toMatchObject({ config: { 'metadata[session_id]': 's1' } });
     expect(calProps[0]).toMatchObject({ calLink: 'demo-rep/15min' });
     expect(calProps[0]).not.toHaveProperty('calOrigin');
     expect(renderToStaticMarkup(createElement(BookMeetingAction, { code: 'ABCDEFGH', link }))).toBe(

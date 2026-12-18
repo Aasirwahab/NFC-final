@@ -97,6 +97,23 @@ export function asciiDigits(value: string): string {
   });
 }
 
+/**
+ * A LinkedIn profile screenshot: the card's fields plus the profile URL exactly as it is
+ * visible in the screenshot (address bar or Contact info). Old card scans keep CardFields.
+ */
+export const profileOutputSchema = outputSchema.extend({
+  linkedin: z.string().max(300).nullable(),
+});
+
+export type ProfileScanFields = CardFields & { linkedin: string | null };
+
+export const NO_PROFILE: ProfileScanFields = { ...NO_CARD, linkedin: null };
+
+/** A linkedin.com page is the person's profile, never their company website. */
+export function isLinkedInWebsite(website: string | null): boolean {
+  return !!website && /^(?:[^/?#]*\.)?linkedin\.com(?:[/?#]|$)/i.test(website);
+}
+
 /** Clean what the model returned. PURE; exported for tests. */
 export function cleanCard(raw: z.infer<typeof outputSchema>): CardFields {
   const rawPhone = text(raw.phone, 40);

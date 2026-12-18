@@ -30,6 +30,7 @@ export type FinishResult = {
 export type ProfileFetchDeps = {
   /** Null when the feature is off (no token): jobs then finish quietly as skipped. */
   provider: PersonProvider | null;
+  backups?: readonly PersonProvider[];
   load(sessionId: string): Promise<LoadedLead | null>;
   /** A finished lookup of this link by THIS rep (never another rep's, never an erased lead's), under CACHE_DAYS old. */
   cached(
@@ -99,42 +100,58 @@ export function createProfileFetchHandler(deps: ProfileFetchDeps): JobHandler {
         if (!isSafeProfileUrl(url))
           return await end({ status: 'skipped', evidence: 'invalid link' });
         // One debit per actor start: a retry is a second start and costs a second lookup.
-        let result;
-        let attempt = 0;
-        for (;;) {
+        const backups = deps.backups?.slice(0, 2) ?? [];
+        const chain = [deps.provider, ...backups];
+        const started = Date.now();
+        for (let attempt = 0; attempt < chain.length; attempt++) {
           if (attempt > 0) {
             const next = await recheck();
             if (next) return await stopped(next);
           }
           if (!(await deps.spendBudget(loaded.userId))) {
+            if (profile) break;
             return await end(
               attempt === 0
                 ? { status: 'skipped', evidence: 'daily cap reached' }
-                : { status: 'error', evidence: 'lookup failed (daily cap reached)' },
+                : { status: 'error', evidence: 'lookup failed (daily cap reached)', costUsd },
             );
           }
-          // The debit awaited: the row may have been removed meanwhile. No provider call then.
           const after = await recheck();
           if (after) return await stopped(after);
           try {
-            result = await deps.provider.fetchProfile(url);
-            break;
+            const answer = await chain[attempt]!.fetchProfile(url);
+            costUsd += answer.costUsd;
+            const candidate = answer.profile;
+            if (!candidate) continue;
+            const sameUrl = canonicalProfileUrl(candidate.profileUrl) === url;
+            const exact = loaded.leadName?.trim()
+              ? profileNameMatch(loaded.leadName, candidate.name) === 'exact'
+              : sameUrl;
+            if (backups.length && attempt > 0 && (!sameUrl || !exact || !candidate.name)) continue;
+            if (!profile) profile = candidate;
+            else if (
+              candidate.photoUrl &&
+              profileNameMatch(profile.name, candidate.name) === 'exact'
+            ) {
+              profile = { ...profile, photoUrl: candidate.photoUrl };
+            }
+            // Never rescue an identity mismatch by trying other providers.
+            if (profile.photoUrl || !exact || (candidate.profileUrl && !sameUrl)) break;
           } catch (error) {
-            // A timeout is never retried (the run may have started and been paid for); a 429,
-            // 5xx or network failure once, before any run.
-            if (attempt++ === 0 && retryable(error)) continue;
-            // Quiet: no throw, so no job retry.
+            const limited = error instanceof FixedApiError && error.status === 429;
+            if (!backups.length && attempt === 0 && retryable(error)) chain.push(deps.provider);
+            if (retryable(error) && attempt + 1 < chain.length && !(limited && backups.length))
+              continue;
             const reason = error instanceof FixedApiError ? error.reason : 'unknown';
             deps.log('profile_fetch_failed', { sessionId, reason });
-            return await end({ status: 'error', evidence: `lookup failed (${reason})` });
+            if (profile) break;
+            return await end({ status: 'error', evidence: `lookup failed (${reason})`, costUsd });
           }
         }
-        profile = result.profile;
-        costUsd = result.costUsd;
         deps.log('profile_fetch_done', {
           sessionId,
           found: Boolean(profile),
-          latencyMs: result.latencyMs,
+          latencyMs: Date.now() - started,
           costUsd,
         });
       }

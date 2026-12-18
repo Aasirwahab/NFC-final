@@ -106,6 +106,9 @@ export const LEAD_FIELDS_EXPORTED = [
 ] as const;
 
 export const LEAD_FIELDS_NEVER_EXPORTED: Record<string, string> = {
+  view_count: 'private page activity',
+  last_viewed_at: 'private page activity',
+  prospect_visit_token_hash: 'internal proof of visit',
   first_view_source: 'only counted per event on the results page (NFC vs QR), not shown per lead',
   chat_response_count: 'only counted per event on the results page, not shown per lead',
   memorable_info: "the rep's private note never leaves the app (spec 4, 23.1)",

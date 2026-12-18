@@ -11,6 +11,7 @@ const cspReportOnly = [
   `script-src 'self' 'unsafe-inline' https://cal.com https://app.cal.com${isDev ? " 'unsafe-eval'" : ''}`,
   "style-src 'self' 'unsafe-inline' https://cal.com https://app.cal.com",
   "img-src 'self' blob: data: https:",
+  "media-src 'self' blob:",
   "font-src 'self' data:",
   "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cal.com https://app.cal.com https://api.cal.com",
   'frame-src https://cal.com https://app.cal.com',
@@ -47,7 +48,16 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
 
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }];
+    return [
+      { source: '/:path*', headers: securityHeaders },
+      // Only the rep editor needs audio. Public card pages keep microphone disabled.
+      {
+        source: '/sessions/:id/edit',
+        headers: [
+          { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=()' },
+        ],
+      },
+    ];
   },
 
   // The new landing page is the front door; the old home page is gone.

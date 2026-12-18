@@ -115,7 +115,7 @@ export function CardsOverview({ batches, cards }: { batches: Batch[]; cards: Car
         </div>
         <dl className={styles.stockBreakdown}>
           <div>
-            <dt className={styles.label}>Handed out</dt>
+            <dt className={styles.label}>Assigned</dt>
             <dd className={styles.number}>{handedOut}</dd>
           </div>
           <div>
@@ -134,6 +134,12 @@ export function CardsOverview({ batches, cards }: { batches: Batch[]; cards: Car
         <h2 id="card-list-heading" className={styles.label}>
           Your cards
         </h2>
+        {handedOut > 0 && (
+          <p className="text-ink-2 text-sm">
+            Unused card still with you? Tap the name → Details → Put this card back in stock. Mark
+            lost permanently retires the card and removes the lead from your active list.
+          </p>
+        )}
         {cards.length > 0 ? (
           <input
             type="search"
@@ -170,7 +176,11 @@ export function CardsOverview({ batches, cards }: { batches: Batch[]; cards: Car
               >
                 <div className="min-w-0 flex-[1_1_8rem]">
                   <Link
-                    href={`/c/${card.code}`}
+                    href={
+                      assigned && card.session
+                        ? `/sessions/${card.session.id}/edit?tab=details`
+                        : `/c/${card.code}`
+                    }
                     prefetch={false}
                     className={`${styles.cardControl} font-semibold`}
                   >
@@ -250,6 +260,8 @@ export function CardsOverview({ batches, cards }: { batches: Batch[]; cards: Car
             {confirmedName ? `, given to ${confirmedName},` : ''} as lost?
           </h2>
           <p id={`${dialogId}-description`} className="my-3">
+            This permanently retires the card.{' '}
+            {confirmation.card.session ? 'The linked contact will leave your active leads. ' : ''}
             Taps will show your public profile only.
           </p>
           <div className="flex flex-wrap gap-2">

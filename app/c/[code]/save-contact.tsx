@@ -34,26 +34,53 @@ export function SaveContact({
   bookLabel?: string;
   preview?: boolean;
 }) {
+  // Called unconditionally (rules of hooks); unused in preview.
   const { saved, markSaved, requestBook } = useCtaChain();
+  const className = primary
+    ? styles.primaryAction
+    : compact
+      ? styles.compactSave
+      : styles.saveContact;
+  const content = (
+    <>
+      <UserPlus className="h-4 w-4" aria-hidden="true" />
+      {compact && !label ? (
+        <>
+          <span className="sr-only">{saveLabel(repName)}</span>
+          <span aria-hidden="true">Save contact</span>
+        </>
+      ) : (
+        (label ?? saveLabel(repName))
+      )}
+    </>
+  );
+
+  // Preview: same look, but inert — no link, no handler, no action id, no chain.
+  if (preview) {
+    return (
+      <span aria-disabled="true" className={className}>
+        {content}
+      </span>
+    );
+  }
+
   return (
     <>
       <a
         id="page-action-save-contact"
         href={`/c/${code}/contact`}
         onClick={() => {
-          if (bookLabel && !preview) markSaved();
+          if (bookLabel) markSaved();
         }}
-        className={
-          primary ? styles.primaryAction : compact ? styles.compactSave : styles.saveContact
-        }
+        className={className}
       >
-        <UserPlus className="h-4 w-4" aria-hidden="true" />
-        {label ?? (compact ? 'Save contact' : saveLabel(repName))}
+        {content}
       </a>
       {bookLabel && saved ? (
         <div className={styles.chainNext} role="status">
           <p>
-            <Check className="h-4 w-4" aria-hidden="true" /> Sent to your contacts
+            <Check className="h-4 w-4" aria-hidden="true" /> Contact card opened. Finish saving on
+            your phone.
           </p>
           <button
             type="button"

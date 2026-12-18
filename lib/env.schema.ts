@@ -205,6 +205,13 @@ export const serverEnvSchema = z
     CAL_WEBHOOK_SECRET: blankAsUnset(z.string().optional()),
 
     // T-068 — LinkedIn profile facts through Apify. Off when the token is unset.
+    // Each fallback uses a separate budget debit and a different processor.
+    APIFY_PROFILE_FALLBACKS: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
     APIFY_TOKEN: blankAsUnset(z.string().optional()),
     /** Actor id, "owner/name". Unset = the default in lib/enrich/person/apify.ts. */
     APIFY_PROFILE_ACTOR: blankAsUnset(

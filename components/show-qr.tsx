@@ -9,6 +9,21 @@ import { keepScreenAwake, pollScreenQr } from '@/lib/browser/screen-qr';
 import { thinPageNudge, type ScreenQr, type ScreenQrStatus } from '@/lib/cards/screen';
 import { ApiError, apiGet, apiSend } from '@/lib/http/client';
 
+export const OFFLINE_DESK_HINT =
+  'No camera or NFC? Ask permission to save their name and preferred contact details. Your phone needs a connection.';
+
+/** Low-friction fallback for a prospect who will not tap or scan: the existing manual lead form. */
+export function OfflineDesk({ onAddByHand }: { onAddByHand: () => void }) {
+  return (
+    <div className="flex flex-col gap-2 border-t pt-3 text-left">
+      <p className="text-sm">{OFFLINE_DESK_HINT}</p>
+      <Button type="button" size="block" variant="ghost" onClick={onAddByHand}>
+        Add them by hand
+      </Button>
+    </div>
+  );
+}
+
 export function ShowQr({
   label = 'Phone Card',
   variant = 'primary',
@@ -21,6 +36,7 @@ export function ShowQr({
   const dialog = useRef<HTMLDialogElement>(null);
   const issuing = useRef<Promise<ScreenQr> | null>(null);
   const lastIssued = useRef<ScreenQr | null>(null);
+  const manualId = useRef<string | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -32,7 +48,9 @@ export function ShowQr({
 
   async function issue() {
     // A second tap while a code is being issued must not issue (and void) another.
-    if (issuing.current) return;
+    if (issuing.current || closing) return;
+    // Reuse the id only when retrying the same person, never for a fresh QR.
+    manualId.current = null;
     setOpen(true);
     setBusy(true);
     setQr(null);
@@ -78,27 +96,58 @@ export function ShowQr({
     }
   }
 
+  // Retires the code on screen. False when a scan won the race (the sheet then shows "Add details").
+  async function retire() {
+    // Closing during issuance must retire the code that is still on its way.
+    const current = (await issuing.current?.catch(() => null)) ?? lastIssued.current;
+    if (current && !sessionId) {
+      // A prospect may be mid-scan: look first, and only void a card nobody has bound.
+      const url = `/api/cards/screen/${current.code}`;
+      const scanned = async () => {
+        const result = await apiGet<ScreenQrStatus>(url);
+        if (result.status !== 'scanned') return false;
+        setSessionId(result.sessionId);
+        return true;
+      };
+      if (await scanned()) return false;
+      const voided = await apiSend<{ closed: boolean }>(url, 'DELETE');
+      if (!voided.closed && (await scanned())) return false;
+    }
+    lastIssued.current = null;
+    return true;
+  }
+
+  // The prospect will not scan (no camera, no NFC, no signal): retire the code and open the
+  // same manual lead form New lead uses, so the rep types the few details themselves.
+  async function addByHand() {
+    if (closing) return;
+    setClosing(true);
+    setError('');
+    try {
+      if (!(await retire())) return;
+      setQr(null);
+      manualId.current ??= crypto.randomUUID();
+      const { id } = await apiSend<{ id: string }>('/api/sessions', 'POST', {
+        session_id: manualId.current,
+      });
+      manualId.current = null;
+      setOpen(false);
+      router.push(`/sessions/${id}/edit`);
+    } catch {
+      setError(
+        'Could not confirm the lead. Retry Add them by hand for this person, or check People before starting another.',
+      );
+    } finally {
+      setClosing(false);
+    }
+  }
+
   // `next`: where to go once the code is retired. A scan that won the race keeps the sheet open on "Add details".
   async function close(next?: string) {
     if (closing) return;
     setClosing(true);
     try {
-      // Closing during issuance must retire the code that is still on its way.
-      const current = (await issuing.current?.catch(() => null)) ?? lastIssued.current;
-      if (current && !sessionId) {
-        // A prospect may be mid-scan: look first, and only void a card nobody has bound.
-        const url = `/api/cards/screen/${current.code}`;
-        const scanned = async () => {
-          const result = await apiGet<ScreenQrStatus>(url);
-          if (result.status !== 'scanned') return false;
-          setSessionId(result.sessionId);
-          return true;
-        };
-        if (await scanned()) return;
-        const voided = await apiSend<{ closed: boolean }>(url, 'DELETE');
-        if (!voided.closed && (await scanned())) return;
-      }
-      lastIssued.current = null;
+      if (!(await retire())) return;
       setOpen(false);
       if (next) router.push(next);
       else router.refresh();
@@ -159,7 +208,7 @@ export function ShowQr({
                     : expired
                       ? 'This QR code has expired.'
                       : qr
-                        ? 'Scan with your camera'
+                        ? 'Scan to save my contact'
                         : null}
             </p>
             {qr && !sessionId && !expired && !closing ? (
@@ -207,6 +256,7 @@ export function ShowQr({
                 Check again
               </Button>
             ) : null}
+            {!sessionId && !closing ? <OfflineDesk onAddByHand={() => void addByHand()} /> : null}
             <Button
               type="button"
               size="block"

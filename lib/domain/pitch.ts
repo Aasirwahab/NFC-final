@@ -238,7 +238,7 @@ const ABBREVIATIONS = /\b(?:e\.g|i\.e|etc|Ltd|Inc|Co|Mr|Mrs|Ms|Dr|St|vs|approx|N
  * Indexes just after a sentence end: . ! or ? then whitespace and a capital, not after
  * an abbreviation or an initial ("J. Smith").
  */
-function sentenceEnds(text: string): number[] {
+export function sentenceEnds(text: string): number[] {
   const ends: number[] = [];
   for (const match of text.matchAll(/[.!?]+["'”’)\]]*(?=\s+["'“‘(]?[A-Z0-9])/g)) {
     const end = match.index + match[0].length;

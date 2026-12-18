@@ -1771,8 +1771,6 @@
   height: 52px;
   border: 1px solid var(--color-line);
   background: #e4e4e1;
-  background-image: radial-gradient(#1a1a1a 1px, transparent 1.4px);
-  background-size: 7px 7px;
   color: #000;
   font-family: var(--mono);
   font-size: 14px;
@@ -2457,4 +2455,55 @@
   .surface.prospectPage .writingDots > i {
     animation: none;
   }
+}
+
+/* A compact contact row next to the rep identity, before the personal note. */
+.surface.prospectPage .quickContact {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 16px;
+}
+.surface.prospectPage .quickContact > :is(a, span) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  max-width: none;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  border-radius: 12px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+.quickContact > :last-child:nth-child(odd),
+.quickContact > .chainNext {
+  grid-column: 1 / -1;
+}
+.quickContact svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.surface.prospectPage .quickContact > a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.surface.prospectPage .quickContact > a:hover {
+  border-color: currentColor;
+}
+.surface.prospectPage .primaryAction:disabled {
+  background: var(--color-surface-2);
+  color: var(--color-ink-2);
+  border: 1px dashed currentColor;
+  cursor: default;
 }

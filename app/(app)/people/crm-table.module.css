@@ -1,0 +1,323 @@
+/* People as a company CRM: table on wide screens, cards on narrow. Uses the Signal theme tokens. */
+
+.crm {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  color: var(--signal-ink);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.counts,
+.groupCount,
+.cardFields dt,
+.table thead th {
+  color: var(--signal-muted);
+  font: 500 0.8125rem/1.35 var(--font-mono);
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.toggle,
+.mobileSort select {
+  min-height: 44px;
+  padding-inline: 14px;
+  border: 1px solid var(--signal-hair);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--signal-ink);
+  font-size: 1rem;
+  touch-action: manipulation;
+}
+
+.toggle[aria-pressed='true'] {
+  border-color: var(--signal-ink);
+  background: var(--signal-ink);
+  color: var(--signal-tile, #fff);
+}
+
+.toggle:focus-visible,
+.mobileSort select:focus-visible,
+.sortButton:focus-visible,
+.nameLink:focus-visible {
+  outline: 2px solid var(--signal-accent);
+  outline-offset: 2px;
+}
+
+.mobileSort {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--signal-muted);
+  font-size: 0.875rem;
+}
+
+.muted {
+  color: var(--signal-muted);
+}
+
+.empty {
+  color: var(--signal-muted);
+}
+
+.stage {
+  display: inline-block;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--signal-hair);
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.nameLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: 100%;
+  color: var(--signal-ink);
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.nameLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.nextCell {
+  display: grid;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.action {
+  overflow-wrap: anywhere;
+}
+
+.channels {
+  color: var(--signal-muted);
+  font-size: 0.8125rem;
+}
+
+/* Wide: the table. */
+.tableWrap {
+  display: none;
+  overflow-x: auto;
+  border: 1px solid var(--signal-hair);
+  border-radius: var(--signal-tile-radius);
+  background: var(--signal-tile);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.table th,
+.table td {
+  padding: 0.625rem 0.75rem;
+  border-bottom: 1px solid var(--signal-hair);
+  text-align: start;
+  vertical-align: top;
+}
+
+.table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.table tbody + tbody {
+  border-top: 1px solid var(--signal-hair);
+}
+
+.table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--signal-tile);
+  white-space: nowrap;
+}
+
+.table tbody tr:not(.groupRow):hover {
+  background: color-mix(in srgb, var(--signal-ink) 4%, transparent);
+}
+
+.nameCell {
+  font-weight: inherit;
+  min-width: 10rem;
+}
+
+.latestCell {
+  color: var(--signal-muted);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.sortButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.sortButton[data-active='true'] {
+  color: var(--signal-ink);
+}
+
+.groupRow th {
+  background: color-mix(in srgb, var(--signal-ink) 3%, transparent);
+  font-weight: 600;
+}
+
+.groupRow .groupCount {
+  margin-inline-start: 0.5rem;
+}
+
+/* Narrow: cards. */
+.cards {
+  display: grid;
+  gap: 1rem;
+}
+
+.cardGroup {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.cardGroupHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cardList {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--signal-hair);
+  border-radius: var(--signal-tile-radius);
+  background: var(--signal-tile);
+}
+
+.cardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.cardName {
+  min-width: 0;
+  font-size: 1rem;
+}
+
+.cardFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem 0.75rem;
+  margin: 0;
+}
+
+.cardFields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 48rem) {
+  .tableWrap {
+    display: block;
+  }
+
+  .cards,
+  .mobileSort {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .toggle,
+  .table tbody tr {
+    transition: background-color 120ms ease;
+  }
+}
+
+.stage[data-stage='Requested'],
+.stage[data-stage='Contact needed'] {
+  font-weight: 600;
+  border-color: currentColor;
+}
+.cardName .nameLink {
+  padding-block: 0.625rem;
+  margin-block: -0.625rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.cardFields dt {
+  font-size: 0.75rem;
+}
+
+.compactFace {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  font-size: 0.75rem;
+  border-radius: 50%;
+  background: var(--signal-raised, var(--signal-hair));
+  color: var(--signal-ink);
+}
+.nameLink bdi {
+  min-width: 0;
+}
+.cardHead {
+  flex-wrap: wrap;
+}
+
+.table td.nextCell {
+  display: table-cell;
+}
+.nextCell .channels {
+  display: block;
+}
+.cardName .nameLink {
+  text-decoration: none;
+}
+.cardName .nameLink bdi {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

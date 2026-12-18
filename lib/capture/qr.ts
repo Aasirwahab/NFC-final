@@ -104,6 +104,20 @@ function parseMecard(text: string) {
   });
 }
 
+/**
+ * A LinkedIn profile link the rep pasted or typed after a scan found nothing. Accepts the
+ * scheme-less forms people paste ("linkedin.com/in/sam-lee", "www.linkedin.com/in/…") and
+ * returns the canonical profile URL, or null when it is not a person's profile. PURE; never
+ * opens or resolves the link.
+ */
+export function linkedinFromPaste(raw: string): string | null {
+  const text = raw.trim();
+  if (!text || text.length > 500 || /\s/.test(text)) return null;
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text) ? text : `https://${text}`;
+  const url = webUrl(withScheme);
+  return url ? profileUrl(url.href) : null;
+}
+
 export function classifyQr(raw: string): QrResult {
   const text = raw.trim();
   if (!text || text.length > 4000) return { kind: 'unknown' };

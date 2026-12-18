@@ -2,9 +2,13 @@
 
 import { ChevronDown, ChevronRight, ChevronUp, Lock, Search, X } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Avatar } from '../lead-card';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { rememberSearch, searchPosition } from './search-queue';
+import { CrmTable } from './crm-table';
+import { PersonFace } from './person-face';
+import { leadAnchor, leadHref, peopleHref, type PeopleNav } from './next-contact';
 import {
+  NO_EVENT,
   PREVIEW_ROWS,
   RESULT_PAGE,
   chipMatches,
@@ -44,7 +48,7 @@ function Marked({ text, search }: { text: string; search: string }) {
   );
 }
 
-function ResultCard({ lead, search }: { lead: PeopleLead; search: string }) {
+function ResultCard({ lead, search, nav }: { lead: PeopleLead; search: string; nav: PeopleNav }) {
   const query = search.trim().toLowerCase();
   const custom =
     lead.customProblems && query && lead.customProblems.toLowerCase().includes(query)
@@ -54,12 +58,12 @@ function ResultCard({ lead, search }: { lead: PeopleLead; search: string }) {
   // No company: the event, not the first problem (the chips below already show it).
   const subtitle = lead.company ?? lead.eventName;
   return (
-    <article className={`${styles.tile} ${styles.lead}`}>
+    <article id={leadAnchor(lead.id)} className={`${styles.tile} ${styles.lead}`}>
       <div className={styles.leadTop}>
-        <Avatar initials={lead.initials} />
+        <PersonFace lead={lead} />
         <div className="min-w-0">
           <h3 className="font-semibold wrap-anywhere">
-            <Link className={styles.openLead} href={`/sessions/${lead.id}/edit`}>
+            <Link className={styles.openLead} href={leadHref(lead.id, nav)}>
               <bdi>
                 <Marked text={lead.name} search={search} />
               </bdi>
@@ -100,13 +104,13 @@ function ResultCard({ lead, search }: { lead: PeopleLead; search: string }) {
   );
 }
 
-function PersonRow({ lead }: { lead: PeopleLead }) {
+function PersonRow({ lead, nav }: { lead: PeopleLead; nav: PeopleNav }) {
   return (
-    <li className={styles.personRow}>
-      <Avatar initials={lead.initials} />
+    <li id={leadAnchor(lead.id)} className={styles.personRow}>
+      <PersonFace lead={lead} />
       <div className="min-w-0">
         <p className={`font-semibold ${styles.personName}`}>
-          <Link className={styles.openLead} href={`/sessions/${lead.id}/edit`}>
+          <Link className={styles.openLead} href={leadHref(lead.id, nav)}>
             <bdi>{lead.name}</bdi>
           </Link>
         </p>
@@ -130,12 +134,14 @@ function EventBlock({
   expanded,
   onOpen,
   onExpand,
+  nav,
 }: {
   section: EventSection;
   open: boolean;
   expanded: boolean;
   onOpen: () => void;
   onExpand: () => void;
+  nav: PeopleNav;
 }) {
   const bodyId = useId();
   const rest = section.leads.length - PREVIEW_ROWS;
@@ -163,7 +169,7 @@ function EventBlock({
           <>
             <ul className={styles.flatRows}>
               {(expanded ? section.leads : section.leads.slice(0, PREVIEW_ROWS)).map((lead) => (
-                <PersonRow key={lead.id} lead={lead} />
+                <PersonRow key={lead.id} lead={lead} nav={nav} />
               ))}
             </ul>
             {rest > 0 ? (
@@ -192,6 +198,18 @@ function EventBlock({
 }
 
 /** The People tab as a function of its state: search, one chip, and which sections are open. */
+function subscribeView(refresh: () => void) {
+  window.addEventListener('storage', refresh);
+  return () => window.removeEventListener('storage', refresh);
+}
+function readView() {
+  try {
+    return sessionStorage.getItem('insignar:people-view') === 'crm';
+  } catch {
+    return false;
+  }
+}
+
 export function PeopleView({
   leads,
   events,
@@ -203,9 +221,19 @@ export function PeopleView({
   state: PeopleViewState;
   onChange: (patch: Partial<PeopleViewState>) => void;
 }) {
+  const storedView = useSyncExternalStore(subscribeView, readView, () => false);
+  const [choice, setCrm] = useState<boolean>();
+  const crm = choice ?? storedView;
+  function chooseView(next: boolean) {
+    setCrm(next);
+    try {
+      sessionStorage.setItem('insignar:people-view', next ? 'crm' : 'list');
+    } catch {}
+  }
   const input = useRef<HTMLInputElement>(null);
   const chipRow = useRef<HTMLDivElement>(null);
   const { search, chip, scope } = state;
+  const nav = useMemo<PeopleNav>(() => ({ chip, scope }), [chip, scope]);
   const limit = state.limit ?? RESULT_PAGE;
   const searching = search.trim() !== '';
   const scoped = useMemo(
@@ -228,6 +256,17 @@ export function PeopleView({
     ],
     [events, leads],
   );
+
+  const pending = (searching ? matches : scoped).filter((l) => l.profileIssue);
+  const activeEvent = chip.startsWith('event:') ? chip.slice(6) : (scope ?? '');
+  const activeGroup = chip.startsWith('event:') ? 'all' : chip;
+  function setFilters(group: PeopleChip, eventId: string) {
+    onChange(
+      group === 'all' && eventId
+        ? { chip: `event:${eventId}`, scope: undefined }
+        : { chip: group, scope: eventId || undefined },
+    );
+  }
 
   // A chip chosen by the link may start off-screen in the scrolling row; fade the edge while
   // more chips are scrollable.
@@ -278,22 +317,84 @@ export function PeopleView({
       ) : null}
 
       {leads.length > 0 ? (
-        <div ref={chipRow} className={styles.chipRow} role="group" aria-label="Filter people">
-          {chips.map(({ key, label }) => (
-            <button
-              key={key}
-              type="button"
-              className={styles.chip}
-              aria-pressed={key === chip}
-              onClick={() => onChange({ chip: key, scope: undefined })}
+        <>
+          <div className={styles.mobileFilters}>
+            <select
+              aria-label="Event"
+              value={activeEvent}
+              onChange={(e) => setFilters(activeGroup, e.target.value)}
             >
-              <bdi>{label}</bdi>
-            </button>
-          ))}
-        </div>
+              <option value="">All events</option>
+              {newestEventsFirst(events, leads).map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.name}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Lead status"
+              value={activeGroup}
+              onChange={(e) => setFilters(e.target.value as PeopleChip, activeEvent)}
+            >
+              {groupChips.map((g) => (
+                <option key={g.key} value={g.key}>
+                  {g.key === 'all' ? 'All leads' : g.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div ref={chipRow} className={styles.chipRow} role="group" aria-label="Filter people">
+            {chips.map(({ key, label }) => (
+              <button
+                key={key}
+                type="button"
+                className={styles.chip}
+                aria-pressed={key === chip}
+                onClick={() => onChange({ chip: key, scope: undefined })}
+              >
+                <bdi>{label}</bdi>
+              </button>
+            ))}
+          </div>
+        </>
       ) : null}
 
-      {searching ? (
+      {leads.length > 0 && (
+        <div role="group" aria-label="People layout" className={styles.crmSwitcher}>
+          <button type="button" aria-pressed={!crm} onClick={() => chooseView(false)}>
+            Event list
+          </button>
+          <button type="button" aria-pressed={crm} onClick={() => chooseView(true)}>
+            CRM table
+          </button>
+        </div>
+      )}
+      {pending.length > 0 && (
+        <details className={styles.profileReview}>
+          <summary>LinkedIn · {pending.length} to review</summary>
+          {pending.some((l) => l.profileIssue === 'Lookups off') && (
+            <p>
+              Automatic lookups are off. Your links are saved. Open a lead to check the link
+              manually.
+            </p>
+          )}
+          <ul>
+            {pending.map((l) => (
+              <li key={l.id}>
+                <Link href={leadHref(l.id, nav) + '&tab=details'}>
+                  <bdi>{l.name}</bdi>
+                  <span>{l.profileIssue}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {crm && leads.length > 0 ? (
+        <div data-crm-view="">
+          <CrmTable leads={searching ? matches : scoped} nav={nav} />
+        </div>
+      ) : searching ? (
         <>
           <div className={styles.sectionHead}>
             <h2 className={styles.label} aria-live="polite">
@@ -302,7 +403,7 @@ export function PeopleView({
             <p className={styles.label}>Name, note, problem</p>
           </div>
           {matches.slice(0, limit).map((lead) => (
-            <ResultCard key={lead.id} lead={lead} search={search} />
+            <ResultCard key={lead.id} lead={lead} search={search} nav={nav} />
           ))}
           {matches.length > limit ? (
             <button
@@ -319,7 +420,7 @@ export function PeopleView({
         </>
       ) : null}
 
-      {leads.length === 0 ? (
+      {crm && leads.length > 0 ? null : leads.length === 0 ? (
         <p className={styles.peopleNote}>No people yet.</p>
       ) : (
         <>
@@ -344,6 +445,7 @@ export function PeopleView({
                       expanded: { ...state.expanded, [section.id]: !state.expanded[section.id] },
                     })
                   }
+                  nav={nav}
                 />
               ))}
             </div>
@@ -357,6 +459,7 @@ export function PeopleView({
 }
 
 export function LeadList({
+  owner,
   leads,
   events,
   chip,
@@ -364,6 +467,7 @@ export function LeadList({
 }: {
   leads: PeopleLead[];
   events: PeopleEvent[];
+  owner?: string;
   chip: PeopleChip;
   scope?: string;
 }) {
@@ -374,12 +478,91 @@ export function LeadList({
     open: {},
     expanded: {},
   });
+  const returning = useRef<string | null>(null);
+
+  // Back from a lead (#lead-<id>): open and expand its section so the row exists, then bring it
+  // into view and focus its link. The fragment never reaches the server.
+  useEffect(() => {
+    const id = /^#lead-([0-9a-f-]{36})$/i.exec(window.location.hash)?.[1];
+    const match = owner && id ? searchPosition(owner, { chip, scope }, id) : null;
+    if (match) {
+      const index = filterLeads(
+        leads.filter((l) => chipMatches(l, chip) && (!scope || l.eventId === scope)),
+        match.search,
+      ).findIndex((l) => l.id === id);
+      returning.current = index < 0 ? null : (id ?? null);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setState((current) => ({
+        ...current,
+        search: match.search,
+        limit: Math.max(RESULT_PAGE, index + 1),
+      }));
+      return;
+    }
+    const lead = id ? leads.find((l) => l.id === id) : undefined;
+    if (!lead || !chipMatches(lead, chip) || (scope && lead.eventId !== scope)) return;
+    const section = events.some((e) => e.id === lead.eventId) ? lead.eventId : NO_EVENT;
+    returning.current = lead.id;
+    setState((current) => ({
+      ...current,
+      open: { ...current.open, [section]: true },
+      expanded: { ...current.expanded, [section]: true },
+    }));
+    // Mount only: the fragment is read once on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const id = returning.current;
+    if (!id) return;
+    const row =
+      document.getElementById(leadAnchor(id)) ??
+      Array.from(
+        document.querySelectorAll<HTMLElement>(`[data-lead-anchor="${leadAnchor(id)}"]`),
+      ).find((el) => el.getClientRects().length);
+    if (!row) return;
+    returning.current = null;
+    row.scrollIntoView({ block: 'center' });
+    row.querySelector<HTMLElement>('a')?.focus({ preventScroll: true });
+  }, [state]);
+
+  // Keep the address on the chosen list (no search text) so browser Back lands on it too.
+  useEffect(() => {
+    const href = peopleHref({ chip: state.chip, scope: state.scope });
+    if (window.location.pathname + window.location.search !== href) {
+      window.history.replaceState(window.history.state, '', href);
+    }
+  }, [state.chip, state.scope]);
+
   return (
-    <PeopleView
-      leads={leads}
-      events={events}
-      state={state}
-      onChange={(patch) => setState((current) => ({ ...current, ...patch }))}
-    />
+    <div
+      className="contents"
+      onClickCapture={(e) => {
+        if (!owner || !(e.target instanceof Element) || !e.target.closest('a[href^="/sessions/"]'))
+          return;
+        const nav = { chip: state.chip, scope: state.scope };
+        const rows = leads.filter(
+          (l) => chipMatches(l, nav.chip) && (!nav.scope || l.eventId === nav.scope),
+        );
+        const crm = e.target.closest('[data-crm-view]');
+        const ids = crm
+          ? Array.from(
+              new Set(
+                Array.from(crm.querySelectorAll<HTMLElement>('[data-lead-anchor]'), (row) =>
+                  row.dataset.leadAnchor!.slice('lead-'.length),
+                ),
+              ),
+            )
+          : filterLeads(rows, state.search).map((l) => l.id);
+        rememberSearch(owner, nav, state.search, ids);
+      }}
+    >
+      <PeopleView
+        leads={leads}
+        events={events}
+        state={state}
+        onChange={(patch) => setState((current) => ({ ...current, ...patch }))}
+      />
+    </div>
   );
 }

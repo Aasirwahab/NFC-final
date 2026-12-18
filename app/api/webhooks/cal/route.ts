@@ -79,8 +79,27 @@ export async function POST(request: Request) {
       event: 'booking_webhook',
       outcome,
       status: change.status,
-      linked: change.sessionId !== null,
+      metadataPresent: change.sessionId !== null,
+      linked: await recordedLink(change.uid),
     }),
   );
   return json({ outcome });
+}
+
+// A reschedule can inherit the original lead, and an erased lead can still
+// appear in metadata. Report only the saved association, never the ID.
+// Read failure must not trigger a retry of an already committed delivery.
+async function recordedLink(uid: string): Promise<boolean | null> {
+  try {
+    const { data, error } = await serviceClient()
+      .from('bookings')
+      .select('session_id')
+      .eq('provider', 'cal.com')
+      .eq('provider_event_id', uid)
+      .abortSignal(AbortSignal.timeout(1200))
+      .maybeSingle();
+    return error || !data ? null : Boolean(data.session_id);
+  } catch {
+    return null;
+  }
 }

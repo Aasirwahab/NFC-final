@@ -1501,6 +1501,27 @@ describe('release_card (pre-activated, never handed out)', () => {
     return { ...fx, sessionId };
   }
 
+  it('keeps a partially captured lead active even before details are complete', async () => {
+    const fx = await registered();
+    await db.query("update public.sessions set prospect_name='Sam' where id=$1", [fx.sessionId]);
+    await expect(
+      db.query('select public.release_card($1,$2)', [fx.sessionId, fx.userId]),
+    ).rejects.toThrow(/card_not_releasable/);
+    expect(
+      (await db.query('select status from public.sessions where id=$1', [fx.sessionId])).rows[0],
+    ).toMatchObject({ status: 'active' });
+  });
+  it('rolls back release when the card is no longer assigned', async () => {
+    const fx = await registered();
+    await db.query("update public.cards set status='voided' where code=$1", [fx.codes[0]!]);
+    await expect(
+      db.query('select public.release_card($1,$2)', [fx.sessionId, fx.userId]),
+    ).rejects.toThrow(/card_not_releasable/);
+    expect(
+      (await db.query('select status from public.sessions where id=$1', [fx.sessionId])).rows[0],
+    ).toMatchObject({ status: 'active' });
+  });
+
   it('puts an untouched card back so it can be registered again', async () => {
     const fx = await registered();
     await db.query(`select * from public.release_card($1, $2)`, [fx.sessionId, fx.userId]);

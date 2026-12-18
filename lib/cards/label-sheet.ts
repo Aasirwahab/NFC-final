@@ -41,3 +41,26 @@ function round(n: number): number {
 export function sheetCount(labels: number): number {
   return Math.max(1, Math.ceil(labels / LABELS_PER_SHEET));
 }
+
+/** The query orders the entire batch by verified_at then code. Never close gaps
+ * left by assigned or retired cards when printing the remaining stock. */
+export function numberedStock<
+  T extends {
+    code: string;
+    verified_at: string | null;
+    written_at: string | null;
+    status: string;
+    screen_issued_at: string | null;
+    prospect_details_removed: boolean;
+  },
+>(ordered: T[], name: string) {
+  const prefix = name
+    .trim()
+    .slice(0, 1)
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '');
+  return ordered
+    .filter((c) => c.verified_at && !c.screen_issued_at)
+    .map((c, i) => ({ ...c, number: prefix + String(i + 1).padStart(2, '0') }))
+    .filter((c) => c.status === 'available' && c.written_at && !c.prospect_details_removed);
+}

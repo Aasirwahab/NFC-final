@@ -18,6 +18,7 @@ export function ShareDetails({ code, first }: { code: string; first: string }) {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
+  const submitting = useRef(false);
   const confirmation = useRef<HTMLParagraphElement>(null);
 
   // Move focus to the confirmation so a screen reader announces it.
@@ -26,8 +27,10 @@ export function ShareDetails({ code, first }: { code: string; first: string }) {
   }, [done]);
 
   async function submit(form: HTMLFormElement) {
+    if (submitting.current) return;
     const data = new FormData(form);
     const value = (key: string) => String(data.get(key) ?? '').trim();
+    submitting.current = true;
     setBusy(true);
     setError('');
     try {
@@ -53,9 +56,10 @@ export function ShareDetails({ code, first }: { code: string; first: string }) {
               ? 'This is your own card, so there is nobody to send details to.'
               : status === 409
                 ? 'Reload this page to check your shared details.'
-                : 'Could not send your details. Please try again in a moment.',
+                : 'We couldn’t confirm the save. Your details are still here. Try again when connected.',
       );
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -67,7 +71,7 @@ export function ShareDetails({ code, first }: { code: string; first: string }) {
       </h2>
       {done ? (
         <p ref={confirmation} tabIndex={-1} className={styles.shareDone} role="status">
-          Thank you. {first} has your details and will get back to you.
+          Thank you. {first} has your details.
         </p>
       ) : (
         <>
@@ -78,6 +82,7 @@ export function ShareDetails({ code, first }: { code: string; first: string }) {
           <button
             type="button"
             className={styles.shareToggle}
+            disabled={busy}
             aria-expanded={open}
             aria-controls={`${id}-form`}
             onClick={() => setOpen(!open)}

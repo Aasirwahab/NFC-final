@@ -1,3 +1,4 @@
+import { conversation, type Intent } from '@/lib/domain/conversation';
 import { parseBookingUrl } from '@/lib/booking/link';
 import { linkedinHref } from '@/lib/domain/linkedin';
 import { callToAction, primaryProblem, publicEventName } from '@/lib/domain/pitch';
@@ -18,6 +19,7 @@ export type Brief = {
   prospect: { firstName: string | null; company: string | null };
   problems: string[];
   primaryProblem: string | null;
+  intent?: Intent;
   customProblem: string | null;
   niche: string | null;
   /**
@@ -108,6 +110,7 @@ export function parseAvoid(raw: string | null | undefined): string[] {
 
 export function composeBrief(snapshot: Snapshot, research: Research): Brief {
   const { session } = snapshot;
+  const mode = conversation(session.custom_problems);
   const repFullName = snapshot.rep?.full_name?.trim() || 'the team';
   const repFirstName = firstName(repFullName) ?? repFullName;
 
@@ -123,6 +126,13 @@ export function composeBrief(snapshot: Snapshot, research: Research): Brief {
       customProblems: session.custom_problems,
     }),
     customProblem: session.custom_problems?.trim() || null,
+    ...(mode
+      ? {
+          intent: mode.intent,
+          customProblem: mode.topic,
+          primaryProblem: mode.topic ?? session.problems[0] ?? null,
+        }
+      : {}),
     niche: session.niche?.trim() || null,
     privateNote: privateNoteFrom(session.memorable_info),
     guidance: session.pitch_guidance?.trim().slice(0, 200) || null,

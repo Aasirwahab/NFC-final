@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import styles from '@/app/ui-slice.module.css';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Globe, Layers } from 'lucide-react';
 import type { Resolved } from '@/lib/db/landing';
 import { parseBookingUrl } from '@/lib/booking/link';
 import { availableActions } from '@/lib/landing/actions';
@@ -10,6 +10,7 @@ import {
   directReplyAction,
   offerBookAfterSave,
 } from '@/lib/landing/cta';
+import { publicWebsiteHref } from '@/lib/domain/public-profile';
 import { contactLinks } from '@/lib/landing/contact-links';
 import { formatEventDate, greetingName } from '@/lib/landing/meta';
 import { openingLine } from '@/lib/chat/assistant';
@@ -37,9 +38,11 @@ import { Crafting } from './crafting';
 import { HeldWatcher } from './held-watcher';
 import { SaveContact } from './save-contact';
 import { TrustStrip } from './trust-strip';
+import { Pulse } from './pulse';
+import { PageFeedback } from './page-feedback';
 import { ProspectRequest } from './prospect-request';
 import { ContactRow } from './contact-row';
-import { ProspectShowcase } from './showcase';
+import { businessFallback, ProspectShowcase } from './showcase';
 import { firstName, Header, Pitch, ProspectIntro } from './prospect-note';
 
 /**
@@ -99,14 +102,17 @@ export function ProspectView({
   const lead = topics[0] ?? null;
   const services = relevantServices(business?.services ?? [], [...topics, customTopic ?? '']);
 
+  const pulseTopic = lead || business?.services?.find((service) => service.trim());
   const first = firstName(rep.fullName);
   const tagline = business?.tagline?.trim() || null;
   const directReply = bookingLink
     ? null
     : directReplyAction({ phone: rep.whatsappPhone, contactEmail: rep.contactEmail }, first);
+  const channels = offeredChannels(rep.followupPrefs);
+  const canAsk = !resolved.booked && resolved.repliesOpen && channels.length > 0;
   const primaryCta = choosePrimaryCta({
     hasBooking: Boolean(bookingLink),
-    canReply: !preview && resolved.repliesOpen,
+    canReply: canAsk,
   });
   const metaDate = publicEvent ? formatEventDate(eventDate) : null;
   const context = publicEvent
@@ -117,17 +123,33 @@ export function ProspectView({
   const companyLine = [company, topics.length > 1 ? `Also: ${topics.slice(1).join(', ')}` : null]
     .filter(Boolean)
     .join(' · ');
-  // LinkedIn and the website already have their own place on this page: only direct contact is added.
   const directContact = contactLinks({
     phone: rep.callPhone,
     contactEmail: rep.contactEmail,
-  }).filter((link) => link.kind === 'call' || link.kind === 'email');
-  const hasMore =
-    Boolean(directReply) ||
-    primaryCta !== 'save' ||
-    Boolean(linkedin) ||
-    directContact.length > 0 ||
-    (emailConfigured() && !preview);
+  }).filter((link) => link.href !== directReply?.href || resolved.booked);
+  const website = publicWebsiteHref(business?.website);
+  const hasPortfolio = resolved.showcase.items.length > 0 || Boolean(resolved.showcase.quote);
+  // Public profile only: relevant services first, then the rest, and the checked website.
+  const showcaseBusiness = business
+    ? {
+        companyName: business.companyName,
+        services: [...services, ...(business.services ?? [])],
+        website,
+      }
+    : null;
+  // With no showcase, the About fallback lists the services, so the disclosure would repeat them.
+  const about = !hasPortfolio ? businessFallback(showcaseBusiness) : null;
+  const replyAction =
+    directReply &&
+    (preview ? (
+      <span className={styles.primaryAction} aria-disabled="true">
+        {directReply.label}
+      </span>
+    ) : (
+      <a className={styles.primaryAction} href={directReply.href}>
+        {directReply.label}
+      </a>
+    ));
 
   // Held for the rep's review: a calm holding page. No pitch, no booking, no chat, and no
   // claim about when it will be ready. Removing details and the privacy links stay.
@@ -143,13 +165,7 @@ export function ProspectView({
           </p>
           <div className={styles.cta}>
             <StickyAction enabled={!preview}>
-              {directReply ? (
-                <a className={styles.primaryAction} href={directReply.href}>
-                  {directReply.label}
-                </a>
-              ) : (
-                <SaveContact code={code} repName={first} primary />
-              )}
+              {replyAction ?? <SaveContact code={code} repName={first} primary preview={preview} />}
             </StickyAction>
             <div className={styles.quietActions}>
               {directReply ? <SaveContact code={code} repName={first} preview={preview} /> : null}
@@ -165,15 +181,16 @@ export function ProspectView({
     );
   }
 
+  // A booked page has no booking bar. Keep the vCard accessible even if the
+  // rep subsequently removes the calendar. Otherwise give Save one home only.
+  const saveInBar = !resolved.booked && !preview && !directReply && primaryCta === 'save';
   const primaryAction = bookingLink ? (
     <BookMeetingAction code={code} link={bookingLink} />
-  ) : directReply ? (
-    <a className={styles.primaryAction} href={directReply.href}>
-      {directReply.label}
-    </a>
-  ) : primaryCta === 'save' ? (
+  ) : saveInBar ? (
     <SaveContact code={code} repName={first} primary />
-  ) : null;
+  ) : (
+    replyAction
+  );
 
   const footer = (
     <Footer removeCode={preview ? undefined : code} privacy={false}>
@@ -189,6 +206,57 @@ export function ProspectView({
       <Header rep={rep} business={business} />
 
       <main className="flex-1">
+        {(!saveInBar || linkedin || website || hasPortfolio || about) && (
+          <nav className={styles.quickContact} aria-label="Contact and portfolio">
+            {!saveInBar && (
+              <SaveContact
+                code={code}
+                repName={first}
+                compact
+                preview={preview}
+                bookLabel={
+                  offerBookAfterSave({ hasBooking: bookingLink?.kind === 'cal' }) &&
+                  !resolved.booked
+                    ? BOOK_MEETING_LABEL
+                    : undefined
+                }
+              />
+            )}
+            {hasPortfolio && (
+              <a href="#portfolio">
+                <Layers aria-hidden="true" />
+                Portfolio
+              </a>
+            )}
+            {about && (
+              <a href="#about">
+                <Layers aria-hidden="true" />
+                About
+              </a>
+            )}
+            {linkedin && (
+              <LinkedInConnect
+                code={code}
+                href={linkedin}
+                repName={first}
+                preview={preview}
+                compact
+              />
+            )}
+            {website &&
+              (preview ? (
+                <span aria-disabled="true">
+                  <Globe aria-hidden="true" />
+                  Website
+                </span>
+              ) : (
+                <a href={website} target="_blank" rel="noopener noreferrer">
+                  <Globe aria-hidden="true" />
+                  Website
+                </a>
+              ))}
+          </nav>
+        )}
         <ProspectIntro
           context={context}
           prospectFirst={prospectFirst}
@@ -210,10 +278,10 @@ export function ProspectView({
           {view.state === 'completed' ? (
             <>
               <Pitch text={view.pitch} signer={rep.fullName} />
-              {!bookingLink && promisesBooking(view.pitch) ? (
+              {!resolved.booked && !bookingLink && promisesBooking(view.pitch) ? (
                 <p className="text-ink-2 mt-3 text-[13px]">
-                  Booking isn&rsquo;t set up yet. Save {first}&rsquo;s contact or share your details
-                  below.
+                  Booking isn&rsquo;t set up yet. Save {first}&rsquo;s contact
+                  {!preview && rep.contactForm.enabled ? ' or share your details below.' : '.'}
                 </p>
               ) : null}
             </>
@@ -222,13 +290,25 @@ export function ProspectView({
           ) : view.state === 'failed' ? (
             <Pitch text={fallbackPitch} signer={rep.fullName} />
           ) : (
-            <PendingBody
-              eventName={publicEvent}
-              business={business}
-              hasBooking={Boolean(bookingLink)}
-            />
+            <p className={styles.pitch}>
+              {resolved.booked
+                ? 'Save my contact so you can reach me before our meeting.'
+                : bookingLink
+                  ? 'Choose a time to pick up where we left off, or save my contact for later.'
+                  : 'Save my contact so we can pick up where we left off.'}
+            </p>
           )}
         </section>
+
+        <ProspectShowcase
+          showcase={resolved.showcase}
+          business={showcaseBusiness}
+          // Ordering only: chosen topics and public services, never the typed free text.
+          relevance={{
+            topics,
+            services: relevantServices(business?.services ?? [], topics),
+          }}
+        />
 
         <section className={styles.cta}>
           {bookingLink || resolved.booked ? (
@@ -241,37 +321,9 @@ export function ProspectView({
               booked={resolved.booked}
             />
           ) : null}
-          {preview && !resolved.booked && !bookingLink ? primaryAction : null}
-          {hasMore ? (
-            <details className={styles.moreWays}>
-              <summary>More ways to connect</summary>
-              <div className={styles.quietActions}>
-                {primaryCta !== 'save' || directReply ? (
-                  <SaveContact
-                    code={code}
-                    repName={first}
-                    preview={preview}
-                    bookLabel={
-                      offerBookAfterSave({ hasBooking: bookingLink?.kind === 'cal' }) &&
-                      !resolved.booked
-                        ? BOOK_MEETING_LABEL
-                        : undefined
-                    }
-                  />
-                ) : null}
-                {linkedin ? (
-                  <LinkedInConnect
-                    code={code}
-                    href={linkedin}
-                    repName={first}
-                    preview={Boolean(preview)}
-                  />
-                ) : null}
-              </div>
-              <ContactRow links={directContact} />
-              {emailConfigured() && !preview ? <EmailMe code={code} repFirstName={first} /> : null}
-            </details>
-          ) : null}
+          {preview && !resolved.booked ? replyAction : null}
+          {!preview ? <ContactRow links={directContact} /> : null}
+          {emailConfigured() && !preview ? <EmailMe code={code} repFirstName={first} /> : null}
           {!preview && rep.contactForm.enabled ? (
             <LeaveDetails
               code={code}
@@ -281,19 +333,23 @@ export function ProspectView({
             />
           ) : null}
         </section>
-        <TrustStrip first={first} website={business?.website} />
+        <TrustStrip first={first} website={null} />
 
         {playbook && view.state !== 'pending' ? (
           <PlaybookBlock playbook={playbook} repName={first} />
         ) : null}
 
-        {/* Optional: whatever the rep added in Settings; renders nothing when empty. */}
-        <ProspectShowcase showcase={resolved.showcase} />
-
-        {business && services.length > 0 && view.state !== 'crafting' ? (
+        {business && services.length > 0 && !about && view.state !== 'crafting' ? (
           <SolutionPoints services={services} companyName={business.companyName} />
         ) : null}
 
+        {view.state === 'completed' && !resolved.booked && pulseTopic ? (
+          <Pulse key={code} topic={pulseTopic} first={first} />
+        ) : null}
+
+        {!preview && view.state === 'completed' ? (
+          <PageFeedback key={code} code={code} first={first} />
+        ) : null}
         <div className={styles.chatRegion}>
           <ChatWidget
             code={code}
@@ -306,16 +362,16 @@ export function ProspectView({
         </div>
       </main>
 
-      {!resolved.booked && !preview ? (
+      {!preview ? (
         <ProspectRequest
           code={code}
           first={first}
-          channels={offeredChannels(rep.followupPrefs)}
-          canAsk={resolved.repliesOpen}
+          channels={channels}
+          canAsk={canAsk && !directReply}
           primary={primaryCta === 'reply' && !directReply}
           footer={footer}
         >
-          {primaryAction}
+          {resolved.booked ? null : primaryAction}
         </ProspectRequest>
       ) : (
         footer
@@ -353,32 +409,6 @@ function PlaybookBlock({
         </a>
       ) : null}
     </section>
-  );
-}
-
-/**
- * The `pending` state: the rep registered the card but never filled in the
- * details. Warm and generic — honest, still useful, better than a blank page.
- */
-function PendingBody({
-  eventName,
-  business,
-  hasBooking,
-}: {
-  eventName: string | null;
-  business: ProspectResolved['business'];
-  hasBooking: boolean;
-}) {
-  return (
-    <div className={styles.pitch}>
-      <p>{eventName ? `Great to meet you at ${eventName}.` : 'Great to meet you the other day.'}</p>
-      {business?.tagline ? <p>{business.tagline}</p> : null}
-      <p>
-        {hasBooking
-          ? 'If you want to pick up where we left off, choose a time below to talk it through.'
-          : 'If you want to pick up where we left off, reply below or save my contact.'}
-      </p>
-    </div>
   );
 }
 

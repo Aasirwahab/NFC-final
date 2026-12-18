@@ -110,12 +110,155 @@ const at = (markup: string, text: string) => {
   return i;
 };
 
+const outsideDisclosures = (markup: string) => markup.replace(/<details[\s\S]*?<\/details>/g, '');
+
+describe('contact access', () => {
+  it.each([
+    { calendar: true, replies: true, booked: false },
+    { calendar: false, replies: true, booked: false },
+    { calendar: false, replies: false, booked: false },
+    { calendar: false, replies: false, booked: true },
+    { calendar: true, replies: false, booked: true },
+  ])('has one visible vCard, profile and website with %o', ({ calendar, replies, booked }) => {
+    const page = html(
+      createElement(ProspectView, {
+        resolved: prospect(
+          { booked, repliesOpen: replies },
+          { bookingUrl: calendar ? rep.bookingUrl : null },
+        ),
+      }),
+    );
+    const visible = outsideDisclosures(page);
+    for (const destination of [
+      '/c/ABCDEFGH/contact',
+      rep.linkedinUrl!,
+      'https://buildrite.co.uk/',
+    ]) {
+      const href = `href="${destination}"`;
+      expect(page.split(href)).toHaveLength(2);
+      expect(visible).toContain(href);
+    }
+  });
+
+  it.each(['pending', 'crafting', 'failed'] as const)(
+    'keeps contact exchange available while the note is %s',
+    (state) => {
+      const page = html(
+        createElement(ProspectView, { resolved: prospect({ view: { state }, screenQr: true }) }),
+      );
+      const visible = outsideDisclosures(page);
+      expect(visible).toContain('href="/c/ABCDEFGH/contact"');
+      expect(visible).toContain('id="page-action-linkedin"');
+      expect(page).not.toContain('Anyone with this link can view this page');
+      expect(page).not.toContain('Here is one idea.');
+    },
+  );
+
+  it('does not offer missing links or leave an empty disclosure on a save-only page', () => {
+    const page = html(
+      createElement(ProspectView, {
+        resolved: prospect(
+          { business: null, repliesOpen: false },
+          { bookingUrl: null, linkedinUrl: null },
+        ),
+      }),
+    );
+    expect(page).toContain('href="/c/ABCDEFGH/contact"');
+    expect(page).not.toContain('id="page-action-linkedin"');
+    expect(page).not.toContain('More ways to connect');
+    expect(page).not.toContain('buildrite.co.uk');
+  });
+});
+
+describe('published work and preview safety', () => {
+  const showcase: Prospect['showcase'] = {
+    items: [
+      {
+        id: 'example',
+        kind: 'link',
+        title: 'Project example',
+        url: 'https://example.org/project',
+        takeaway: null,
+      },
+    ],
+    quote: null,
+  };
+  it('links to published work before the note and shows it before the inline form', () => {
+    const page = html(createElement(ProspectView, { resolved: prospect({ showcase }) }));
+    const visible = outsideDisclosures(page);
+    expect(at(visible, 'href="#portfolio"')).toBeLessThan(at(visible, 'good to meet you'));
+    expect(at(page, 'Share your details with Sam')).toBeLessThan(at(page, 'Insignar Pulse'));
+    expect(at(page, 'id="portfolio"')).toBeLessThan(at(page, 'Project example'));
+    expect(at(page, 'Project example')).toBeLessThan(at(page, 'Share your details with Sam'));
+    expect(page.match(/href="https:\/\/example.org\/project"/g)).toHaveLength(1);
+  });
+  it('keeps quote-only work reachable and suppresses an empty portfolio', () => {
+    const quote = { quote: 'Delivered exactly on time.', name: null, role: null, company: null };
+    const quoted = html(
+      createElement(ProspectView, { resolved: prospect({ showcase: { items: [], quote } }) }),
+    );
+    expect(quoted).toContain('href="#portfolio"');
+    expect(quoted).toContain(quote.quote);
+    const empty = html(createElement(ProspectView, { resolved: prospect() }));
+    expect(empty).not.toContain('href="#portfolio"');
+    expect(empty).not.toContain('id="portfolio"');
+  });
+  it('withholds prospect-specific details, work and forms while the rep reviews the pitch', () => {
+    const page = html(
+      createElement(ProspectView, { resolved: prospect({ held: true, showcase }) }),
+    );
+    for (const value of [
+      'Hargreaves',
+      'Late deliveries',
+      'good to meet you',
+      'Project example',
+      '#portfolio',
+      'Share your details with Sam',
+      'Book a meeting',
+    ])
+      expect(page).not.toContain(value);
+    expect(page).toContain('Remove my details');
+  });
+  it.each([true, false])(
+    'previews contact choices without launching real actions (held=%s)',
+    (held) => {
+      const page = html(
+        createElement(ProspectView, {
+          resolved: prospect(
+            { held },
+            {
+              bookingUrl: null,
+              whatsappPhone: '+447700900123',
+              callPhone: '+447700900123',
+              contactEmail: 'sam@example.org',
+            },
+          ),
+          preview: true,
+        }),
+      );
+      expect(page).toContain('Save Sam’s contact');
+      expect(page).toContain('Connect with Sam on LinkedIn');
+      for (const value of [
+        'href="/c/ABCDEFGH/contact"',
+        'href="https://www.linkedin.com/',
+        'href="https://wa.me/',
+        'href="mailto:',
+        'href="tel:',
+        'Remove my details',
+        'Share your details with Sam',
+      ])
+        expect(page).not.toContain(value);
+    },
+  );
+});
+
 describe('after a booking', () => {
   const booked = html(
     createElement(ProspectView, { resolved: prospect({ booked: true, repliesOpen: false }) }),
   );
   it('says the prospect is booked in and offers no call request', () => {
     expect(at(booked, 'booked in with')).toBeLessThan(at(booked, '</main>'));
+    expect(booked).not.toContain('Insignar Pulse');
     expect(booked).not.toContain('Book a meeting');
     expect(booked).not.toContain('Ask Sam to message you');
     expect(booked).not.toContain('How should Sam reach you?');
@@ -187,7 +330,7 @@ describe('the full page', () => {
       expect(page.toLowerCase()).not.toContain(invented.toLowerCase());
   });
 
-  it('with no calendar, one "Ask Sam to message you" action leads and the rest sit under More ways', () => {
+  it('with no calendar, one reply action leads and the secondary links stay visible', () => {
     const noCal = html(
       createElement(ProspectView, { resolved: prospect({}, { bookingUrl: null }) }),
     );
@@ -195,8 +338,8 @@ describe('the full page', () => {
     expect(noCal).not.toContain('Book a');
     expect(noCal).not.toContain('Or just reply');
     expect(noCal.match(/id="page-action-reply"/g)).toHaveLength(1);
-    expect(at(noCal, 'More ways to connect')).toBeLessThan(at(noCal, 'Save Sam’s contact'));
-    expect(at(noCal, 'Save Sam’s contact')).toBeLessThan(at(noCal, 'Connect with Sam on LinkedIn'));
+    expect(outsideDisclosures(noCal)).toContain('id="page-action-save-contact"');
+    expect(outsideDisclosures(noCal)).toContain('id="page-action-linkedin"');
     expect(noCal).not.toContain('What would help next');
   });
 
@@ -500,7 +643,7 @@ describe("the rep's own contact form", () => {
     ])
       expect(page).toContain(t);
     expect(page).not.toContain('Share your details');
-    const outside = page.replace(/<details[\s\S]*?<\/details>/g, '');
+    const outside = outsideDisclosures(page);
     for (const t of ['Tell Sam what you need', 'Which site are you on?', 'This month'])
       expect(outside).toContain(t);
   });
@@ -513,4 +656,15 @@ describe("the rep's own contact form", () => {
     ])
       expect(page).not.toContain('Tell Sam what you need');
   });
+});
+
+it('shows a single tagline and honest next step while waiting without a calendar', () => {
+  const pending = html(
+    createElement(ProspectView, {
+      resolved: prospect({ view: { state: 'pending' }, repliesOpen: false }, { bookingUrl: null }),
+    }),
+  );
+  expect(pending.split(business.tagline)).toHaveLength(2);
+  expect(pending).not.toContain('reply below');
+  expect(pending).toContain('Save my contact');
 });

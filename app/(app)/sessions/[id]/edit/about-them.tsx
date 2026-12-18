@@ -2,7 +2,8 @@ import { serviceClient } from '@/lib/db/service';
 import { personEnrichOn } from '@/lib/enrich/person/flag';
 import { ProfilePending } from './profile-pending';
 import { loadLeadFacts } from '@/lib/enrich/person/store';
-import { isSafeProfileUrl } from '@/lib/enrich/person/match';
+import { RetryProfile } from './retry-profile';
+import { canonicalProfileUrl, isSafeProfileUrl } from '@/lib/enrich/person/match';
 import { LeadPhoto } from './lead-photo';
 import { ConfirmAboutThem } from './confirm-about-them';
 import { RemoveAboutThem } from './remove-about-them';
@@ -38,13 +39,35 @@ export async function AboutThem({
     }
     const { data, error } = await serviceClient()
       .from('lead_profile')
-      .select('status')
+      .select('status,url,removed_urls')
       .eq('session_id', sessionId)
       .maybeSingle();
     if (error) throw new Error(`lead profile status read failed: ${error.code}`);
-    if (data?.status === 'queued') return <ProfilePending />;
-    const text = hasLink ? profileStateText(data?.status ?? 'none') : null;
-    return text ? <AboutThemState text={text} /> : null;
+    if (!hasLink) return null;
+    const expected = canonicalProfileUrl(linkedinUrl);
+    if (!expected || expected.length > 300 || !isSafeProfileUrl(expected))
+      return <AboutThemState text="Save a LinkedIn profile link with /in/ to start a lookup." />;
+    if (data?.removed_urls?.includes(expected)) return null;
+    const status = data?.url === expected ? data.status : 'none';
+    if (status === 'queued') return <ProfilePending />;
+    if (status === 'done')
+      return (
+        <AboutThemState text="Check the saved name and link. No matching profile details are available." />
+      );
+    const text = profileStateText(status);
+    return text ? (
+      <>
+        <AboutThemState text={text} />
+        {['error', 'skipped', 'none'].includes(status) && (
+          <RetryProfile
+            key={expected + '-' + status}
+            sessionId={sessionId}
+            expected={expected}
+            retry={status !== 'none'}
+          />
+        )}
+      </>
+    ) : null;
   }
   const { facts: f } = found;
   const role = (r: { title: string | null; company: string | null }) =>
@@ -57,13 +80,17 @@ export async function AboutThem({
     ['Before', earlier.join('; ') || null],
     ['Based in', f.country],
   ].filter((r): r is [string, string] => Boolean(r[1]));
-  if (rows.length === 0) return null;
+  if (rows.length === 0 && !f.photoUrl) return null;
 
   return (
     <section aria-label="About them" className="border-line bg-surface my-4 rounded-xl border p-4">
       <div className="flex items-center gap-3">
         {f.photoUrl && (
-          <LeadPhoto url={f.photoUrl} name={found.profileName?.trim() || 'this person'} />
+          <LeadPhoto
+            key={f.photoUrl}
+            url={f.photoUrl}
+            name={found.profileName?.trim() || 'this person'}
+          />
         )}
         <h2 className="text-ink font-semibold">About them</h2>
       </div>

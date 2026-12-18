@@ -99,3 +99,28 @@ it('shows the channel on the persistent strip for a LinkedIn request', () => {
   ]);
   expect(bar()).toMatch(/Request sent · LinkedIn.*Withdraw/);
 });
+
+it('keeps withdrawal available for an outstanding request after booking without a new ask', () => {
+  const closed = () =>
+    renderToStaticMarkup(
+      <ProspectRequest
+        code="ABCDEFGH"
+        first="Sam"
+        canAsk={false}
+        channels={['email']}
+        footer={<footer>Privacy</footer>}
+      />,
+    );
+  expect(closed()).toBe('<footer>Privacy</footer>');
+  useState.mockReturnValueOnce([
+    { id: 'r1', kind: 'details', channel: 'email', status: 'open' },
+    vi.fn(),
+  ]);
+  const pending = closed();
+  expect(pending).toContain('Withdraw');
+  expect(pending).not.toContain('Ask Sam to message you');
+  useState.mockReturnValueOnce([{ id: 'r1', status: 'withdrawn' }, vi.fn()]);
+  const withdrawn = closed();
+  expect(withdrawn).toContain('Your request was withdrawn.');
+  expect(withdrawn).not.toContain('<dialog');
+});

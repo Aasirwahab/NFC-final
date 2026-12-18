@@ -1,3 +1,4 @@
+import { boardPhotos } from '@/lib/enrich/person/board-photos';
 import { Download } from 'lucide-react';
 import { z } from 'zod';
 import { getProfile, listEvents, listSessions } from '@/lib/db/rep';
@@ -6,6 +7,7 @@ import { boardDateContext } from '@/lib/rep/board';
 import { parseFollowupPrefs } from '@/lib/domain/followup-prefs';
 import { DockActions } from '../dock-actions';
 import styles from '../signal.module.css';
+import { parsePeopleFilter } from './next-contact';
 import { People } from './people-board';
 
 export const metadata = { title: 'People' };
@@ -20,14 +22,21 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
     getProfile(rep.userId),
     listSessions(rep.userId, { board: true }),
   ]);
+  const issues = new Map<string, string>();
+  const photos = await boardPhotos(rep.userId, sessions, issues);
   const now = new Date();
 
   return (
     <People
-      sessions={sessions}
+      owner={rep.userId}
+      sessions={sessions.map((s) => ({
+        ...s,
+        photoUrl: photos.get(s.id),
+        profileIssue: issues.get(s.id),
+      }))}
       events={events}
       eventId={eventId}
-      filter={filter === 'needs-you' ? 'needs-you' : undefined}
+      filter={parsePeopleFilter(filter)}
       action={
         <div className={styles.exportRow}>
           <a href="/api/leads/export" className={styles.textAction}>

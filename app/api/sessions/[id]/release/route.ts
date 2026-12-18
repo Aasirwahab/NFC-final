@@ -1,3 +1,5 @@
+import { getSessionForRep } from '@/lib/db/rep';
+import { unusedCard } from '@/lib/domain/unused-card';
 import { fail, json, withRep } from '@/lib/api';
 import { serviceClient } from '@/lib/db/service';
 import { isUuid } from '@/lib/domain/ids';
@@ -13,6 +15,8 @@ export const POST = withRep(async (rep, _request, context: { params: Promise<{ i
   const { id } = await context.params;
   if (!isUuid(id)) return fail('not_found', 404);
 
+  const current = await getSessionForRep(rep.userId, id);
+  if (!current || !unusedCard(current)) return fail('card_not_releasable', 409);
   const { data: session, error } = await serviceClient().rpc('release_card', {
     p_session_id: id,
     p_user_id: rep.userId,

@@ -1,0 +1,139 @@
+.pulse {
+  margin-block: 1rem;
+  padding: 1rem 0.6rem;
+  background: #f4f4f2;
+  color: #171715;
+  border: 1px solid #dfdfdc;
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.label {
+  font: 600 0.7rem/1.3 var(--font-space-mono, monospace);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #ac171e;
+}
+.pulse h2 {
+  font-size: 1.06rem;
+  font-weight: 600;
+  margin: 0.25rem 0 0.8rem;
+}
+.choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.3rem;
+}
+.choices button {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 0.45rem;
+  cursor: pointer;
+  font-size: 0.84rem;
+  line-height: 1.25;
+  font-weight: 550;
+  padding: 2px;
+  border-radius: 8px;
+}
+.choices span {
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid #c9c9c4;
+  background: white;
+}
+.choices button[aria-pressed='true'] span {
+  background: #ba151d;
+  color: white;
+  border-color: #ba151d;
+  box-shadow: 0 0 0 4px #ba151d17;
+}
+.choices button:focus-visible {
+  outline: 2px solid #171715;
+  outline-offset: 2px;
+}
+.brief {
+  text-align: left;
+  padding: 0.9rem;
+  background: white;
+  margin: 0.9rem 0.25rem 0;
+  border-radius: 12px;
+  font-size: 0.94rem;
+  line-height: 1.45;
+}
+.brief h3 {
+  font-weight: 650;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .choices span {
+    transition:
+      transform 0.15s,
+      background-color 0.15s;
+  }
+  .choices button:active span {
+    transform: scale(0.92);
+  }
+  .brief {
+    animation: reveal 0.18s ease-out;
+  }
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.takeaway label {
+  display: flex;
+  gap: 0.65rem;
+  padding: 0.65rem 0;
+  min-height: 44px;
+  align-items: flex-start;
+  border-bottom: 1px solid #ddd;
+}
+.takeaway input[type='checkbox'] {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: #ac171e;
+}
+.takeaway label:last-of-type {
+  display: grid;
+  border: 0;
+}
+.takeaway input[type='text'] {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #aaa;
+  padding: 0.65rem;
+  border-radius: 0.6rem;
+  font-size: 16px;
+}
+.takeaway p {
+  font-size: 0.82rem;
+  color: #565651;
+}
+.takeaway > div {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin: 0.6rem 0;
+}
+.takeaway button {
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.7rem;
+  border: 1px solid #222;
+  font-weight: 600;
+}
+.takeaway button:first-child {
+  background: #171715;
+  color: white;
+}

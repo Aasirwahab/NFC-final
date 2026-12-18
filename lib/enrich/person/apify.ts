@@ -1,4 +1,5 @@
 import { callFixedApi } from '@/lib/http/fixed-api';
+import { canonicalProfileUrl } from './match';
 import { alert } from '@/lib/alert';
 import type { FetchedProfile, FetchResult, PersonProvider, Role } from './types';
 
@@ -84,18 +85,106 @@ const obj = (value: unknown): Record<string, unknown> =>
     : {};
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
-/** The actor's field is `photo` (a string URL); the other names are a guess in case it changes. */
-const PHOTO_KEYS = ['photo', 'profilePicture', 'profilePic', 'pictureUrl', 'avatar'];
+/**
+ * The actor documents `photo` as a URL. Also accept nested URL shapes. The other
+ * names are a guess in case the output changes; they may also come as an object
+ * (`{ url }`, `{ displayImageUrl }`, `{ sizes: [...] }`) or an array of sizes.
+ */
+const PHOTO_KEYS = [
+  'photo',
+  'profilePicture',
+  'profilePictureUrl',
+  'profilePicHighQuality',
+  'profilePic',
+  'pictureUrl',
+  'avatar',
+];
+const URL_KEYS = ['url', 'originalImageUrl', 'displayImageUrl', 'src'];
+const SIZE_KEYS = ['sizes', 'artifacts', 'images'];
 
-/** An https URL of at most 2,000 chars, else null. Shown to the rep only. */
+/** LinkedIn's member-photo CDN only. static.licdn.com serves the grey default avatar, not the person. */
+export const TRUSTED_PHOTO_HOST = /^media(-exp\d+)?\.licdn\.com$/i;
+/** Paths on the same CDN that are not the member's face: banners and company or school logos. */
+const NOT_A_FACE = /displaybackgroundimage|company-logo|school-logo|ghost/i;
+
+/** An https URL on the trusted host, at most 2,000 chars, no credentials or port, else null. */
+export function trustedPhotoUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const url = value.trim();
+  if (!url || url.length > 2000 || /\s/.test(url) || !url.startsWith('https://')) return null;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
+    if (!TRUSTED_PHOTO_HOST.test(u.hostname)) return null;
+    if (NOT_A_FACE.test(u.pathname)) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+/** One candidate from a string, `{ url }`-style object, or a list of sizes (largest width wins). */
+function photoCandidate(value: unknown, depth = 0): string | null {
+  if (typeof value === 'string') return trustedPhotoUrl(value);
+  // object -> sizes array -> size object is the deepest shape we follow.
+  if (depth > 2) return null;
+  if (Array.isArray(value)) {
+    const sized = value
+      .slice(0, 20)
+      .map((v) => ({ url: photoCandidate(v, depth + 1), width: Number(obj(v).width) || 0 }))
+      .filter((c): c is { url: string; width: number } => c.url !== null)
+      .sort((a, b) => b.width - a.width);
+    return sized[0]?.url ?? null;
+  }
+  const o = obj(value);
+  for (const key of SIZE_KEYS) {
+    const fromSizes = Array.isArray(o[key]) ? photoCandidate(o[key], depth + 1) : null;
+    if (fromSizes) return fromSizes;
+  }
+  for (const key of URL_KEYS) {
+    const direct = trustedPhotoUrl(o[key]);
+    if (direct) return direct;
+  }
+  return null;
+}
+
+/** The member's photo URL, else null. Shown to the rep only. */
 function photoFrom(item: Record<string, unknown>): string | null {
   for (const key of PHOTO_KEYS) {
     const v = item[key];
-    if (typeof v !== 'string') continue;
-    const url = v.trim();
-    if (url.length <= 2000 && /^https:\/\/[^\s]+$/.test(url)) return url;
+    const url = photoCandidate(v);
+    if (url) return url;
   }
   return null;
+}
+
+/** The `/in/<slug>` of a LinkedIn profile link, lower-cased and decoded, else null. */
+export function profileSlug(link: unknown): string | null {
+  if (typeof link !== 'string') return null;
+  try {
+    const u = new URL(link.trim());
+    if (!/(^|\.)linkedin\.com$/i.test(u.hostname)) return null;
+    const m = u.pathname.match(/^\/in\/([^/]+)/i);
+    return m?.[1] ? decodeURIComponent(m[1]).toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Identity check for the photo: when the actor reports which profile it scraped and that is
+ * not the link we asked for, the face may be someone else's. Drop the photo, keep the rest
+ * (the name match downstream still decides about the text facts).
+ */
+export function keepPhotoFor(profile: FetchedProfile, requestedUrl: string): FetchedProfile {
+  if (!profile.photoUrl) return profile;
+  const asked = profileSlug(requestedUrl);
+  const got = profileSlug(profile.profileUrl);
+  const mismatch = asked !== null && got !== null && asked !== got;
+  if (!mismatch && profile.name) return profile;
+  const rest: FetchedProfile = { ...profile };
+  delete rest.photoUrl;
+  return rest;
 }
 
 /** Turns one dataset item into the facts we keep. Null when it has nothing usable. */
@@ -146,10 +235,56 @@ export function parseApifyItem(raw: unknown): FetchedProfile | null {
   return facts.name || facts.title || facts.company || facts.headline ? facts : null;
 }
 
+export const BACKUP_ACTORS = [
+  'datadoping/linkedin-profile-scraper',
+  'apimaestro/linkedin-profile-detail',
+] as const;
+
+export function backupProviders(token: string, primary = DEFAULT_ACTOR) {
+  return BACKUP_ACTORS.filter((actor) => actor !== primary.replace('~', '/')).map((actor) =>
+    createApifyProvider({ token, actor }),
+  );
+}
+
+// Normalize only public fields. No email search, cookies, phone numbers or raw payloads.
+function parseBackup(raw: unknown, url: string) {
+  const row = obj(raw);
+  if (row.error || row.success === false) return null;
+  const data = { ...row, ...obj(row.data) };
+  const info = { ...data, ...obj(data.basic_info) };
+  const identifier = clean(info.public_identifier ?? info.publicIdentifier, 200);
+  const returned =
+    clean(
+      info.profile_url ?? info.linkedin_url ?? info.linkedinUrl ?? info.profileUrl ?? info.url,
+      2000,
+    ) ?? (identifier ? 'https://www.linkedin.com/in/' + identifier : null);
+  if (!returned || canonicalProfileUrl(returned) !== canonicalProfileUrl(url)) return null;
+  if (identifier && profileSlug(url) !== identifier.toLowerCase()) return null;
+  const company = clean(info.current_company_name ?? info.current_company ?? info.companyName, 120);
+  return parseApifyItem({
+    firstName: info.first_name ?? info.firstName,
+    lastName: info.last_name ?? info.lastName,
+    fullName: info.fullname ?? info.full_name ?? info.fullName ?? info.name,
+    headline: info.headline,
+    profileUrl: returned,
+    currentPosition: company ? [{ companyName: company }] : [],
+    photo:
+      info.profile_picture_url ??
+      info.profile_picture ??
+      info.profile_photo ??
+      info.profilePicture ??
+      info.photo,
+    profilePictureUrl: info.profilePictureUrl,
+    profilePic: info.profilePic,
+  });
+}
+
 export type ApifyConfig = { token: string; actor?: string };
 
 export function createApifyProvider(config: ApifyConfig): PersonProvider {
   const actor = (config.actor ?? DEFAULT_ACTOR).replace('/', '~');
+  const datadoping = actor === BACKUP_ACTORS[0].replace('/', '~');
+  const maestro = actor === BACKUP_ACTORS[1].replace('/', '~');
   return {
     name: 'apify',
     async fetchProfile(url): Promise<FetchResult> {
@@ -161,7 +296,11 @@ export function createApifyProvider(config: ApifyConfig): PersonProvider {
           url: `https://api.apify.com/v2/acts/${encodeURIComponent(actor)}/run-sync-get-dataset-items?timeout=${RUN_TIMEOUT_S}`,
           method: 'POST',
           headers: { authorization: `Bearer ${config.token}` },
-          body: { urls: [url], profileScraperMode: PROFILE_MODE },
+          body: datadoping
+            ? { profiles: [url], isEmailRequired: false }
+            : maestro
+              ? { username: url, includeEmail: false }
+              : { urls: [url], profileScraperMode: PROFILE_MODE },
           timeoutMs: APIFY_TIMEOUT_MS,
         });
       } catch (error) {
@@ -169,10 +308,12 @@ export function createApifyProvider(config: ApifyConfig): PersonProvider {
         throw error;
       }
       outageStreak = 0;
-      const profile = parseApifyItem(list(items)[0]);
+      const row = list(items)[0];
+      const parsed = datadoping || maestro ? parseBackup(row, url) : parseApifyItem(row);
+      const profile = parsed ? keepPhotoFor(parsed, url) : null;
       return {
         profile,
-        costUsd: profile ? COST_PER_PROFILE_USD : 0,
+        costUsd: row ? (maestro ? 0.005 : COST_PER_PROFILE_USD) : 0,
         latencyMs: Date.now() - started,
       };
     },

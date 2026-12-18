@@ -40,13 +40,16 @@ export default async function SampleFollowUpPage({ searchParams }: PageProps<'/s
         </Link>
         <span>{current ? 'Sample workflow' : 'Sample page'}</span>
       </nav>
-      <nav className="border-line grid grid-cols-5 border-b text-sm" aria-label="Sample steps">
+      <nav
+        className="border-line flex flex-wrap justify-center gap-x-3 border-b text-sm"
+        aria-label="Sample steps"
+      >
         {sampleSteps.map(({ id, label }) => (
           <Link
             key={id}
             href={`${recipientPath}?step=${id}`}
             aria-current={current?.id === id ? 'page' : undefined}
-            className="text-ink-2 flex min-h-11 items-center justify-center border-b-2 border-transparent px-1 text-center aria-[current=page]:border-current aria-[current=page]:font-semibold"
+            className="text-ink-2 flex min-h-11 min-w-11 items-center justify-center border-b-2 border-transparent text-center aria-[current=page]:border-current aria-[current=page]:font-semibold"
           >
             {label}
           </Link>
@@ -54,7 +57,7 @@ export default async function SampleFollowUpPage({ searchParams }: PageProps<'/s
         <Link
           href={recipientPath}
           aria-current={current ? undefined : 'page'}
-          className="text-ink-2 flex min-h-11 items-center justify-center border-b-2 border-transparent px-1 text-center aria-[current=page]:border-current aria-[current=page]:font-semibold"
+          className="text-ink-2 flex min-h-11 min-w-11 items-center justify-center border-b-2 border-transparent text-center aria-[current=page]:border-current aria-[current=page]:font-semibold"
         >
           Recipient
         </Link>
@@ -131,13 +134,13 @@ export default async function SampleFollowUpPage({ searchParams }: PageProps<'/s
             <div className={styles.cta}>
               <button
                 type="button"
-                className={`${styles.primaryAction} opacity-65`}
+                className={styles.primaryAction}
                 aria-describedby="sample-booking"
                 disabled
               >
                 {BOOK_MEETING_LABEL}
               </button>
-              <p id="sample-booking" className="text-ink-3 text-center text-sm">
+              <p id="sample-booking" className="text-ink-2 pt-2 text-center text-sm">
                 Booking is disabled in this sample.
               </p>
             </div>

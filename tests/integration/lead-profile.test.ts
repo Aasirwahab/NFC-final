@@ -286,3 +286,67 @@ describe('RLS', () => {
     }
   });
 });
+
+describe('explicit retry_profile_fetch', () => {
+  const retry = async (l: { sessionId: string; userId: string }, url = URL_A) =>
+    (
+      await db.query<{ ok: boolean }>('select public.retry_profile_fetch($1,$2,$3) as ok', [
+        l.sessionId,
+        l.userId,
+        url,
+      ])
+    ).rows[0]!.ok;
+  it('starts a missing lookup once and refuses a foreign rep, live job or pending removal', async () => {
+    const l = await lead();
+    await setLink(l.sessionId, URL_A);
+    expect(await retry({ ...l, userId: crypto.randomUUID() })).toBe(false);
+    expect(await retry(l, URL_B)).toBe(false);
+    expect(await retry(l)).toBe(true);
+    expect(await retry(l)).toBe(false);
+    expect(await jobs(l.sessionId)).toBe(1);
+    const other = await lead();
+    await setLink(other.sessionId, URL_A);
+    await db.query('update public.sessions set erasure_requested_at=now() where id=$1', [
+      other.sessionId,
+    ]);
+    expect(await retry(other)).toBe(false);
+  });
+  it.each(['error', 'skipped', 'done', 'not_matched', 'removed'])(
+    'enforces outcome %s and rolls back stale retries',
+    async (status) => {
+      const l = await lead();
+      await setLink(l.sessionId, URL_A);
+      await db.query(
+        "insert into public.lead_profile(session_id,user_id,url,status,updated_at) values($1,$2,$3,$4,now()-interval '5 minutes')",
+        [l.sessionId, l.userId, URL_A, status],
+      );
+      await setLink(l.sessionId, URL_B);
+      expect(await retry(l)).toBe(false);
+      expect(
+        (
+          await db.query('select status from public.lead_profile where session_id=$1', [
+            l.sessionId,
+          ])
+        ).rows[0],
+      ).toMatchObject({ status });
+      await setLink(l.sessionId, URL_A);
+      expect(await retry(l)).toBe(['error', 'skipped'].includes(status));
+      expect(await retry(l)).toBe(false);
+    },
+  );
+  it('leaves fresh errors alone and refuses an authenticated direct call', async () => {
+    const l = await lead();
+    await setLink(l.sessionId, URL_A);
+    await db.query(
+      "insert into public.lead_profile(session_id,user_id,url,status) values($1,$2,$3,'error')",
+      [l.sessionId, l.userId, URL_A],
+    );
+    expect(await retry(l)).toBe(false);
+    await db.exec('set role authenticated');
+    try {
+      await expect(retry(l)).rejects.toThrow(/permission denied/);
+    } finally {
+      await db.exec('reset role');
+    }
+  });
+});

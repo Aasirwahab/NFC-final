@@ -137,6 +137,7 @@ export function LookupPicker({
       controller.abort();
       if (mine !== latest.current) return;
       setResult(null);
+      lastQuery.current = null;
       setFailure(classifyFailure(caught));
     } finally {
       if (mine === latest.current) setBusy(false);

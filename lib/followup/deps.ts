@@ -1,3 +1,4 @@
+import { conversation } from '@/lib/domain/conversation';
 import 'server-only';
 import { readOne } from '@/lib/db/read';
 import { serviceClient } from '@/lib/db/service';
@@ -37,6 +38,7 @@ export function productionFollowupDeps(): FollowupDeps {
         prospectName: s.prospect_name,
         linkedinUrl: s.linkedin_url,
         prospectEmail: s.prospect_email,
+        intent: conversation(s.custom_problems)?.intent,
         problem: primaryProblem({ problems: s.problems, customProblems: s.custom_problems }),
         eventName: publicEventName(event?.name),
         repFullName: profile?.full_name?.trim() || 'the team',

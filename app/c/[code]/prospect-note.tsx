@@ -1,6 +1,6 @@
 import styles from '@/app/ui-slice.module.css';
 import type { BusinessProfile, RepProfile } from '@/lib/db/landing';
-import { midSentence, pitchParagraphs } from '@/lib/domain/pitch';
+import { midSentence, pitchParagraphs, sentenceEnds } from '@/lib/domain/pitch';
 
 export function ProspectIntro({
   context,
@@ -119,20 +119,42 @@ export function Header({
   );
 }
 
+// Aim for one short thought. Keep a brief greeting with the next sentence and
+// never truncate a long sentence just to meet the display budget.
+function splitNote(body: string[]) {
+  const budget = 150;
+  const shown: string[] = [];
+  let length = 0;
+  for (const [index, paragraph] of body.entries()) {
+    if (length + paragraph.length > budget) {
+      if (length >= 36) return { shown, rest: body.slice(index) };
+      const cut = sentenceEnds(paragraph).find((end) => length + end >= 36);
+      if (cut) {
+        shown.push(paragraph.slice(0, cut));
+        return { shown, rest: [paragraph.slice(cut).trim(), ...body.slice(index + 1)] };
+      }
+    }
+    shown.push(paragraph);
+    length += paragraph.length;
+    if (shown.length === 2) break;
+  }
+  return { shown, rest: body.slice(shown.length) };
+}
+
 export function Pitch({ text, signer }: { text: string; signer: string }) {
-  // Two short paragraphs are enough to read at a glance; the rest opens on tap.
-  // A trailing sign-off ("— Sam") stays visible.
   const { body, signOff } = pitchParagraphs(text, signer);
-  const shown = body.slice(0, 2);
-  const rest = body.slice(2);
+  const { shown, rest } = splitNote(body);
   return (
     <div className={`${styles.pitch} ${styles.arrive}`}>
       {shown.map((paragraph, index) => (
         <p key={index}>{paragraph}</p>
       ))}
       {rest.length > 0 ? (
-        <details className={styles.more}>
-          <summary>Read the rest</summary>
+        <details className={`${styles.more} group/note`}>
+          <summary>
+            <span className="group-open/note:hidden">Read the rest</span>
+            <span className="hidden group-open/note:inline">Show less</span>
+          </summary>
           {rest.map((paragraph, index) => (
             <p key={index}>{paragraph}</p>
           ))}

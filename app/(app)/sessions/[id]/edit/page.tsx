@@ -1,3 +1,4 @@
+import { conversation } from '@/lib/domain/conversation';
 import { ProspectRequestInbox } from '@/components/prospect-request-inbox';
 import { latestRequestStatus, listProspectRequests } from '@/lib/db/requests';
 import { parseContactFormAnswers } from '@/lib/domain/contact-form';
@@ -10,11 +11,16 @@ import {
   getBusinessProfile,
   listEvents,
   listPlaybookProblems,
+  listSessions,
 } from '@/lib/db/rep';
+import { peopleLeads } from '../../../people/people-board';
+import { SearchNextContact } from '../../../people/search-queue';
+import { nextContact, parsePeopleNav, peopleListName } from '../../../people/next-contact';
 import { serviceClient } from '@/lib/db/service';
 import { env } from '@/lib/env';
 import { chatUsesMock, visionModel } from '@/lib/ai/models';
 import { requireRep } from '@/lib/db/server';
+import { PageActivity } from './page-activity';
 import { DetailsForm } from './details-form';
 import { ReachBy } from './reach-by';
 import { parseFollowupPrefs } from '@/lib/domain/followup-prefs';
@@ -73,7 +79,16 @@ export default async function EditSessionPage({
   const rep = await requireRep();
   const { id } = await params;
   if (!isUuid(id)) notFound();
-  const { registered, tab: tabParam, reminder: reminderParam } = await searchParams;
+  const {
+    registered,
+    tab: tabParam,
+    reminder: reminderParam,
+    from,
+    event: eventParam,
+    filter: filterParam,
+  } = await searchParams;
+  // Opened from a People list: only its shape (chip key, event id) rides in the URL.
+  const peopleNav = parsePeopleNav({ from, event: eventParam, filter: filterParam });
 
   const session = await getSessionForRep(rep.userId, id);
   if (!session) notFound();
@@ -88,6 +103,7 @@ export default async function EditSessionPage({
     profile,
     business,
     { data: bookings },
+    boardSessions,
   ] = await Promise.all([
     getEvent(rep.userId, session.event_id),
     listEvents(rep.userId),
@@ -116,6 +132,8 @@ export default async function EditSessionPage({
       .in('status', ['confirmed', 'rescheduled'])
       .order('created_at')
       .limit(1),
+    // The People board's own read, only when walking a People list.
+    peopleNav ? listSessions(rep.userId, { board: true }) : null,
   ]);
 
   // No problems on the event (Unsorted, or none set up): offer the rep's playbook problems instead.
@@ -160,6 +178,7 @@ export default async function EditSessionPage({
     prospectName: session.prospect_name,
     repFullName: profile?.full_name?.trim() || 'the team',
     eventName: publicEventName(event?.name),
+    intent: conversation(session.custom_problems)?.intent,
     problem: primaryProblem({
       problems: session.problems,
       customProblems: session.custom_problems,
@@ -199,6 +218,7 @@ export default async function EditSessionPage({
   const reach =
     composerState && composerContactsFor ? (
       <Composer
+        key={id}
         sessionId={id}
         first={first}
         contacts={composerContactsFor}
@@ -250,6 +270,7 @@ export default async function EditSessionPage({
       />
     ) : session.details_completed_at ? (
       <ReachBy
+        key={id}
         sessionId={id}
         first={first}
         initial={channel}
@@ -294,6 +315,30 @@ export default async function EditSessionPage({
   const formatTimestamp = boardTimestamp(boardDateContext(now, timezone));
   const askAt = ask ? Date.parse(ask.createdAt) : NaN;
   const plan = env.PLAN_PITCH_ENABLED ? readPlan(session.research) : null;
+  const peopleNavigation =
+    peopleNav && boardSessions ? (
+      <SearchNextContact
+        owner={rep.userId}
+        currentId={id}
+        nav={peopleNav}
+        listName={peopleListName(peopleNav, new Map(events.map((e) => [e.id, e.name])))}
+        state={nextContact(
+          peopleLeads(boardSessions, events, {
+            timezone,
+            reviewBeforeLive,
+            phoneOff: prefs.phone_off,
+            now,
+          }),
+          events.map(({ id: eventId, name, event_date }) => ({
+            id: eventId,
+            name,
+            eventDate: event_date,
+          })),
+          id,
+          peopleNav,
+        )}
+      />
+    ) : null;
   const lead = (
     <LeadSummary
       company={session.prospect_company?.trim() || null}
@@ -316,7 +361,11 @@ export default async function EditSessionPage({
   );
   return (
     <div>
+      {peopleNavigation}
       <div>
+        {session.first_viewed_at || session.view_count ? (
+          <PageActivity session={session} userId={rep.userId} timezone={timezone} />
+        ) : null}
         <DetailsForm
           lead={lead}
           booking={showBooking ? <MarkBooked sessionId={id} booked={booked} /> : null}
