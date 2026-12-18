@@ -66,17 +66,93 @@ export function Pulse({ topic, first }: { topic: string; first: string }) {
         ))}
       </div>
       <div id={id + '-brief'} aria-live="polite" aria-atomic="true">
-        {picked && (
-          <div className={styles.brief} key={picked.label}>
-            <h3>{picked.title}</h3>
-            <ol>
-              {picked.steps.map((step) => (
-                <li key={step}>{step}</li>
-              ))}
-            </ol>
+        {options.map((option) => (
+          <div className={styles.brief} hidden={option.label !== picked?.label} key={option.label}>
+            <Takeaway brief={option} active={option.label === picked?.label} />
           </div>
-        )}
+        ))}
       </div>
     </section>
+  );
+}
+
+type Brief = ReturnType<typeof pulseBriefs>[number];
+export function briefText(brief: Brief, completed: number[], note: string) {
+  return [
+    brief.title,
+    '',
+    ...brief.steps.map((s, i) => (completed.includes(i) ? '[x] ' : '[ ] ') + s),
+    '',
+    note.trim() ? 'My next step: ' + note.trim() : 'My next step: __________________',
+  ].join('\n');
+}
+
+function Takeaway({ brief, active }: { brief: Brief; active: boolean }) {
+  const [done, setDone] = useState<number[]>([]);
+  const [note, setNote] = useState('');
+  const [status, setStatus] = useState('');
+  const text = briefText(brief, done, note);
+  if (!active) return null;
+  return (
+    <div className={styles.takeaway}>
+      <h3>{brief.title}</h3>
+      {brief.steps.map((step, i) => (
+        <label key={step}>
+          <input
+            type="checkbox"
+            checked={done.includes(i)}
+            onChange={() => {
+              setStatus('');
+              setDone(done.includes(i) ? done.filter((x) => x !== i) : [...done, i]);
+            }}
+          />
+          <span>{step}</span>
+        </label>
+      ))}
+      <label>
+        My next step
+        <input
+          type="text"
+          maxLength={180}
+          autoComplete="off"
+          placeholder="One thing to try"
+          value={note}
+          onChange={(e) => {
+            setStatus('');
+            setNote(e.target.value);
+          }}
+        />
+      </label>
+      <p>Private to this tab. Save a copy before leaving.</p>
+      <div>
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(text);
+              setStatus('Copied');
+            } catch {
+              setStatus('Copy unavailable. Download your plan instead.');
+            }
+          }}
+        >
+          Copy plan
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'my-next-step.txt';
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 30000);
+          }}
+        >
+          Download plan
+        </button>
+      </div>
+      <p role="status">{status}</p>
+    </div>
   );
 }

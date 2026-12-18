@@ -18,3 +18,13 @@ it('makes each brief actionable around the supplied public topic', () => {
 it('stays absent with no topic', () => {
   expect(renderToStaticMarkup(<Pulse topic="  " first="Sam" />)).toBe('');
 });
+it('exports a checklist with the chosen public topic, progress and next step', async () => {
+  const { briefText } = await import('@/app/c/[code]/pulse');
+  const brief = pulseBriefs('Handovers', 'Sam')[2]!;
+  const text = briefText(brief, [1], '  Bring a sample  ');
+  expect(text).toContain('[ ] 5 min · Walk Sam');
+  expect(text).toContain('Handovers');
+  expect(text).toContain('[x] 5 min · Discuss');
+  expect(text).toContain('My next step: Bring a sample');
+  expect(briefText(brief, [], '')).not.toContain('Bring a sample');
+});
