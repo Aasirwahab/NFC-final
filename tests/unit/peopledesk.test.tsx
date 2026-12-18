@@ -124,3 +124,31 @@ describe('People list navigation', () => {
     expect(html).not.toContain('Next contact');
   });
 });
+
+import { rememberSearch, searchPosition } from '@/app/(app)/people/search-queue';
+describe('private search navigation', () => {
+  it('uses result order and stops at the last match', () => {
+    const nav = { chip: 'all' as const };
+    rememberSearch('repA', nav, 'Test company', [id(3), id(1)]);
+    expect(searchPosition('repA', nav, id(3))?.state).toEqual({
+      position: 1,
+      total: 2,
+      next: id(1),
+    });
+    expect(searchPosition('repA', nav, id(1))?.state.next).toBeNull();
+    expect(searchPosition('repA', nav, id(2))).toBeNull();
+    expect(leadHref(id(3), nav)).not.toContain('Test');
+    expect(peopleHref(nav, id(1))).not.toContain('Test');
+  });
+  it('isolates reps and event scopes and clears on an unfiltered visit', () => {
+    const nav = { chip: 'all' as const };
+    rememberSearch('repA', nav, 'test', [id(1)]);
+    expect(searchPosition('repB', nav, id(1))).toBeNull();
+    expect(searchPosition('repA', { chip: 'hot' }, id(1))).toBeNull();
+    expect(
+      searchPosition('repA', { chip: ('event:' + EVENT_A) as `event:${string}` }, id(1)),
+    ).toBeNull();
+    rememberSearch('repA', nav, ' ', [id(1)]);
+    expect(searchPosition('repA', nav, id(1))).toBeNull();
+  });
+});

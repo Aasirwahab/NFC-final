@@ -28,6 +28,7 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
 
   return (
     <People
+      owner={rep.userId}
       sessions={sessions.map((s) => ({
         ...s,
         photoUrl: photos.get(s.id),

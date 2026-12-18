@@ -3,6 +3,7 @@
 import { ChevronDown, ChevronRight, ChevronUp, Lock, Search, X } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { rememberSearch, searchPosition } from './search-queue';
 import { CrmTable } from './crm-table';
 import { PersonFace } from './person-face';
 import { leadAnchor, leadHref, peopleHref, type PeopleNav } from './next-contact';
@@ -57,7 +58,7 @@ function ResultCard({ lead, search, nav }: { lead: PeopleLead; search: string; n
   // No company: the event, not the first problem (the chips below already show it).
   const subtitle = lead.company ?? lead.eventName;
   return (
-    <article className={`${styles.tile} ${styles.lead}`}>
+    <article id={leadAnchor(lead.id)} className={`${styles.tile} ${styles.lead}`}>
       <div className={styles.leadTop}>
         <PersonFace lead={lead} />
         <div className="min-w-0">
@@ -458,6 +459,7 @@ export function PeopleView({
 }
 
 export function LeadList({
+  owner,
   leads,
   events,
   chip,
@@ -465,6 +467,7 @@ export function LeadList({
 }: {
   leads: PeopleLead[];
   events: PeopleEvent[];
+  owner?: string;
   chip: PeopleChip;
   scope?: string;
 }) {
@@ -481,11 +484,25 @@ export function LeadList({
   // into view and focus its link. The fragment never reaches the server.
   useEffect(() => {
     const id = /^#lead-([0-9a-f-]{36})$/i.exec(window.location.hash)?.[1];
+    const match = owner && id ? searchPosition(owner, { chip, scope }, id) : null;
+    if (match) {
+      const index = filterLeads(
+        leads.filter((l) => chipMatches(l, chip) && (!scope || l.eventId === scope)),
+        match.search,
+      ).findIndex((l) => l.id === id);
+      returning.current = index < 0 ? null : (id ?? null);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setState((current) => ({
+        ...current,
+        search: match.search,
+        limit: Math.max(RESULT_PAGE, index + 1),
+      }));
+      return;
+    }
     const lead = id ? leads.find((l) => l.id === id) : undefined;
     if (!lead || !chipMatches(lead, chip) || (scope && lead.eventId !== scope)) return;
     const section = events.some((e) => e.id === lead.eventId) ? lead.eventId : NO_EVENT;
     returning.current = lead.id;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setState((current) => ({
       ...current,
       open: { ...current.open, [section]: true },
@@ -518,11 +535,34 @@ export function LeadList({
   }, [state.chip, state.scope]);
 
   return (
-    <PeopleView
-      leads={leads}
-      events={events}
-      state={state}
-      onChange={(patch) => setState((current) => ({ ...current, ...patch }))}
-    />
+    <div
+      className="contents"
+      onClickCapture={(e) => {
+        if (!owner || !(e.target instanceof Element) || !e.target.closest('a[href^="/sessions/"]'))
+          return;
+        const nav = { chip: state.chip, scope: state.scope };
+        const rows = leads.filter(
+          (l) => chipMatches(l, nav.chip) && (!nav.scope || l.eventId === nav.scope),
+        );
+        const crm = e.target.closest('[data-crm-view]');
+        const ids = crm
+          ? Array.from(
+              new Set(
+                Array.from(crm.querySelectorAll<HTMLElement>('[data-lead-anchor]'), (row) =>
+                  row.dataset.leadAnchor!.slice('lead-'.length),
+                ),
+              ),
+            )
+          : filterLeads(rows, state.search).map((l) => l.id);
+        rememberSearch(owner, nav, state.search, ids);
+      }}
+    >
+      <PeopleView
+        leads={leads}
+        events={events}
+        state={state}
+        onChange={(patch) => setState((current) => ({ ...current, ...patch }))}
+      />
+    </div>
   );
 }

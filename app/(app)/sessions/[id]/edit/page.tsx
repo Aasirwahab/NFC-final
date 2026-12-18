@@ -14,12 +14,8 @@ import {
   listSessions,
 } from '@/lib/db/rep';
 import { peopleLeads } from '../../../people/people-board';
-import {
-  NextContact,
-  nextContact,
-  parsePeopleNav,
-  peopleListName,
-} from '../../../people/next-contact';
+import { SearchNextContact } from '../../../people/search-queue';
+import { nextContact, parsePeopleNav, peopleListName } from '../../../people/next-contact';
 import { serviceClient } from '@/lib/db/service';
 import { env } from '@/lib/env';
 import { chatUsesMock, visionModel } from '@/lib/ai/models';
@@ -321,7 +317,8 @@ export default async function EditSessionPage({
   const plan = env.PLAN_PITCH_ENABLED ? readPlan(session.research) : null;
   const peopleNavigation =
     peopleNav && boardSessions ? (
-      <NextContact
+      <SearchNextContact
+        owner={rep.userId}
         currentId={id}
         nav={peopleNav}
         listName={peopleListName(peopleNav, new Map(events.map((e) => [e.id, e.name])))}

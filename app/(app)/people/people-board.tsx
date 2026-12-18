@@ -127,6 +127,7 @@ export function peopleLeads(
 }
 
 export function People({
+  owner,
   sessions,
   events,
   eventId,
@@ -137,6 +138,7 @@ export function People({
   now,
   action,
 }: {
+  owner?: string;
   sessions: BoardSession[];
   events: EventSummary[];
   eventId?: string;
@@ -161,6 +163,7 @@ export function People({
         {action}
       </div>
       <LeadList
+        owner={owner}
         key={`${chip}:${scope ?? ''}`}
         leads={leads}
         events={events.map(({ id, name, event_date }) => ({ id, name, eventDate: event_date }))}
