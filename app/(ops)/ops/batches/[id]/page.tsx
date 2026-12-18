@@ -179,10 +179,10 @@ export default async function BatchPage({ params, searchParams }: PageProps<'/op
       )}
 
       <Link
-        href={`/ops/batches/${id}/print`}
+        href={`/ops/batches/${id}/print?sheet=blick`}
         className="border-line text-ink mt-4 inline-block rounded-lg border px-4 py-2.5 text-[14px] font-medium"
       >
-        Open QR label sheet
+        Print verified stock · numbered QR labels
       </Link>
 
       {groups.map(([title, group]) =>

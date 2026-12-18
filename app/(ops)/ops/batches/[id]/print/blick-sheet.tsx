@@ -1,6 +1,6 @@
 import { BLICK, labelBox, sheetCount } from '@/lib/cards/label-sheet';
 
-export type BlickLabel = { code: string; shown: string; svg: string };
+export type BlickLabel = { code: string; shown: string; backup: string; svg: string };
 
 /**
  * Blick RS236511 sheets (A4, 65 labels). Each label: QR on the left (square, fills the
@@ -25,8 +25,8 @@ export function BlickSheets({
 }) {
   const total = calibrate ? 65 : labels.length;
   const sheets = sheetCount(total);
-  // With the number under it the QR gets 15.5 mm; QR only can use up to 19.2 mm.
-  const qr = Math.min(qrMm, showNumber ? 15.5 : BLICK.labelHeight - 2);
+  // Leave the full four-module quiet zone inside each SVG.
+  const qr = Math.min(qrMm, showNumber ? 17.6 : BLICK.labelHeight - 2);
   return (
     <div className="blick-root">
       <style>{`
@@ -38,6 +38,7 @@ export function BlickSheets({
           .blick-page { break-after: page; box-shadow: none !important; margin: 0 !important; }
         }
         .blick-page { position: relative; width: ${BLICK.pageWidth}mm; height: ${BLICK.pageHeight}mm; background: #fff; margin: 12px 0; box-shadow: 0 0 0 1px #ccc; overflow: hidden; }
+        .blick-label svg {display:block;width:100%;height:100%}
         .blick-label { position: absolute; width: ${BLICK.labelWidth}mm; height: ${BLICK.labelHeight}mm; display: flex; align-items: center; box-sizing: border-box; }
         .blick-outline { outline: 0.2mm solid #999; }
       `}</style>
@@ -68,7 +69,7 @@ export function BlickSheets({
                         flexDirection: 'column',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        gap: '0.6mm',
+                        gap: '0mm',
                       }}
                     >
                       <div
@@ -85,10 +86,10 @@ export function BlickSheets({
                           style={{
                             fontFamily: 'ui-monospace, Menlo, monospace',
                             fontWeight: 700,
-                            fontSize: '7pt',
+                            fontSize: '8pt',
                             lineHeight: 1,
                             letterSpacing: '0.04em',
-                            color: '#e8590c',
+                            color: '#000',
                             printColorAdjust: 'exact',
                             WebkitPrintColorAdjust: 'exact',
                           }}
@@ -96,6 +97,18 @@ export function BlickSheets({
                           {label.shown}
                         </div>
                       ) : null}
+                    </div>
+                    <div
+                      style={{
+                        width: '16.9mm',
+                        textAlign: 'center',
+                        font: 'bold 7pt monospace',
+                        color: '#000',
+                      }}
+                    >
+                      {label.shown}
+                      <br />
+                      {label.backup}
                     </div>
                     <div
                       aria-hidden

@@ -7,6 +7,7 @@ import { qrUrl } from '@/lib/cards/urls';
 import { serviceClient } from '@/lib/db/service';
 import { env } from '@/lib/env';
 import { PrintButton } from './print-button';
+import { numberedStock } from '@/lib/cards/label-sheet';
 import { BlickSheets } from './blick-sheet';
 
 export const metadata = { title: 'QR labels · Operator console' };
@@ -41,16 +42,24 @@ export default async function PrintPage({
   if (!batch) notFound();
 
   const [{ data: cards }, { data: profile }] = await Promise.all([
-    db.from('cards').select('code').eq('batch_id', id).order('created_at', { ascending: true }),
+    db
+      .from('cards')
+      .select('code, verified_at, written_at, status, screen_issued_at, prospect_details_removed')
+      .eq('batch_id', id)
+      .eq('user_id', batch.user_id)
+      .order('verified_at', { ascending: true })
+      .order('code', { ascending: true }),
     db.from('profiles').select('full_name').eq('id', batch.user_id).maybeSingle(),
   ]);
 
+  if (!cards || !profile) throw new Error('Cannot confirm label ownership');
   const labels = await Promise.all(
-    (cards ?? []).map(async (c) => ({
+    numberedStock(cards, profile.full_name).map(async (c) => ({
       code: c.code,
+      number: c.number,
       svg: await QRCode.toString(qrUrl(env.NEXT_PUBLIC_APP_URL, c.code), {
         type: 'svg',
-        margin: 1,
+        margin: 4,
         errorCorrectionLevel: 'M',
       }),
     })),
@@ -73,25 +82,30 @@ export default async function PrintPage({
           <p className="text-ink-3 mt-1 text-[13px]">
             A4, 65 labels per sheet (38.1 × 21.2 mm). Print at 100% scale, no fit to page, margins
             none. Test on plain paper first and hold it against a real sheet. Nudge with
-            &amp;dx=0.5&amp;dy=-0.5 (mm). Cut along the orange dashed line: the 21 mm square with
-            the QR goes on the card&apos;s 23 mm QR tile and the rest is the offcut. Add
-            &amp;numbers=1 for the card number under the QR, &amp;qr=16 to set the QR size in mm.
+            &amp;dx=0.5&amp;dy=-0.5 (mm). Cut along the dashed line. Keep the numbered square.
+            Numbers follow verification order within this batch. Match the offcut code to the NFC
+            tag before sticking. Only available verified cards are included.
           </p>
           <p className="mt-2 flex gap-4 text-[13px] underline underline-offset-2">
             <Link href={`${base}&calibrate=1`}>Calibration page</Link>
             <Link href={base}>Real labels ({labels.length})</Link>
           </p>
           <div className="mt-3">
-            <PrintButton />
+            {labels.length || calibrate ? <PrintButton /> : <p>No verified stock to print.</p>}
           </div>
         </div>
         <BlickSheets
-          labels={labels.map((l) => ({ code: l.code, shown: printedCode(l.code), svg: l.svg }))}
+          labels={labels.map((l) => ({
+            code: l.code,
+            shown: l.number,
+            backup: printedCode(l.code),
+            svg: l.svg,
+          }))}
           calibrate={calibrate}
           dx={num(sp.dx)}
           dy={num(sp.dy)}
-          showNumber={one(sp.numbers) === '1'}
-          qrMm={Math.max(10, Math.min(19.2, Number(one(sp.qr)) || 19))}
+          showNumber={true}
+          qrMm={17.6}
         />
       </div>
     );
@@ -128,7 +142,7 @@ export default async function PrintPage({
               dangerouslySetInnerHTML={{ __html: l.svg }}
             />
             <figcaption className="mt-1 font-mono text-[11px] font-semibold tracking-wider text-black">
-              {printedCode(l.code)}
+              {l.number} · {printedCode(l.code)}
             </figcaption>
           </figure>
         ))}
