@@ -110,15 +110,13 @@ describe('templatePitch (§16, the `failed` state)', () => {
     expect(templatePitch(base)).toContain('idle machine tracking');
   });
 
-  it('lowercases service labels mid-sentence, but keeps acronyms', () => {
-    // Services are stored as labels. "TMA does Plant hire automation" reads as a
-    // template, which is the one thing the failed state must not look like.
+  it('preserves service names and avoids awkward company-does wording', () => {
     const pitch = templatePitch({
       ...base,
       services: ['Plant hire automation', 'IMO reporting', 'Maritime compliance'],
     });
     expect(pitch).toContain(
-      'TMA does plant hire automation, IMO reporting and maritime compliance.',
+      'Our services include Plant hire automation, IMO reporting and Maritime compliance.',
     );
   });
 
@@ -224,8 +222,12 @@ describe('relevantServices', () => {
     ).toEqual(['Idle machine tracking dashboards']);
   });
 
-  it('shows nothing rather than an unrelated list', () => {
-    expect(relevantServices(['Maritime compliance'], ['Slow software releases'])).toEqual([]);
+  it('shows the first three services when none match the topics', () => {
+    expect(
+      relevantServices(['SEO', 'AI chatbots', 'CRM setup', 'Web design'], ['SEO help']),
+    ).toEqual(['SEO', 'AI chatbots', 'CRM setup']);
+    expect(relevantServices(['Maritime compliance'], [])).toEqual(['Maritime compliance']);
+    expect(relevantServices([], ['Slow software releases'])).toEqual([]);
   });
 });
 

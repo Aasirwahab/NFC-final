@@ -127,8 +127,7 @@ export function ProspectView({
     primaryCta !== 'save' ||
     Boolean(linkedin) ||
     directContact.length > 0 ||
-    (emailConfigured() && !preview) ||
-    (!preview && rep.contactForm.enabled);
+    (emailConfigured() && !preview);
 
   // Held for the rep's review: a calm holding page. No pitch, no booking, no chat, and no
   // claim about when it will be ready. Removing details and the privacy links stay.
@@ -271,15 +270,15 @@ export function ProspectView({
               </div>
               <ContactRow links={directContact} />
               {emailConfigured() && !preview ? <EmailMe code={code} repFirstName={first} /> : null}
-              {!preview && rep.contactForm.enabled ? (
-                <LeaveDetails
-                  code={code}
-                  first={first}
-                  config={rep.contactForm}
-                  canEdit={!resolved.screenQr}
-                />
-              ) : null}
             </details>
+          ) : null}
+          {!preview && rep.contactForm.enabled ? (
+            <LeaveDetails
+              code={code}
+              first={first}
+              config={rep.contactForm}
+              canEdit={!resolved.screenQr}
+            />
           ) : null}
         </section>
         <TrustStrip first={first} website={business?.website} />

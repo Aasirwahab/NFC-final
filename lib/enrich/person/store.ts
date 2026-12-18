@@ -2,22 +2,12 @@ import 'server-only';
 import { serviceClient } from '@/lib/db/service';
 import { personEnrichOn } from './flag';
 import { formatPersonFacts } from './format';
-import { isSafeProfileUrl, profileNameMatch } from './match';
+import { canonicalProfileUrl, profileNameMatch } from './match';
 import { factsSchema, type PersonFacts } from './types';
 
 export { formatPersonFacts };
 
-/** The lead's link in the form we store and cache: canonical and lower case. */
-export function canonicalProfileUrl(raw: string | null | undefined): string | null {
-  const slug = raw
-    ?.trim()
-    .toLowerCase()
-    .match(
-      /^https:\/\/(?:[a-z0-9._-]+\.)?linkedin\.com(?::[0-9]+)?\/in\/([a-z0-9_%-]+)\/?(?:[?#][\s\S]*)?$/,
-    )?.[1];
-  const url = `https://www.linkedin.com/in/${slug}`;
-  return slug && isSafeProfileUrl(url) ? url : null;
-}
+export { canonicalProfileUrl } from './match';
 
 /**
  * The facts to show for a lead, or null. Only a matched ("done") lookup of the lead's
@@ -37,7 +27,7 @@ export async function loadLeadFacts(sessionId: string): Promise<{
   const [{ data: row, error }, { data: session, error: sError }] = await Promise.all([
     db
       .from('lead_profile')
-      .select('url, status, facts, fetched_at, profile_name')
+      .select('url, status, facts, fetched_at, profile_name, evidence')
       .eq('session_id', sessionId)
       .maybeSingle(),
     db
@@ -51,13 +41,14 @@ export async function loadLeadFacts(sessionId: string): Promise<{
   if (session.status !== 'active' || session.erasure_requested_at) return null;
   if (canonicalProfileUrl(session.linkedin_url) !== row.url) return null;
   const match = profileNameMatch(session.prospect_name, row.profile_name);
-  if (match === 'different') return null;
+  const urlOnly = !session.prospect_name?.trim() && row.evidence === 'profile URL matches';
+  if (match === 'different' && !urlOnly) return null;
   const parsed = factsSchema.safeParse(row.facts);
   return parsed.success
     ? {
         facts: parsed.data,
         fetchedAt: row.fetched_at,
-        usedForPitch: match === 'exact',
+        usedForPitch: match === 'exact' || urlOnly,
         profileName: row.profile_name,
         url: row.url,
       }

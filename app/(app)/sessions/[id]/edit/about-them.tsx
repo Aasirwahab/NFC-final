@@ -6,23 +6,45 @@ import { isSafeProfileUrl } from '@/lib/enrich/person/match';
 import { LeadPhoto } from './lead-photo';
 import { ConfirmAboutThem } from './confirm-about-them';
 import { RemoveAboutThem } from './remove-about-them';
+import { profileStateText } from '@/lib/enrich/person/state-text';
+
+function AboutThemState({ text }: { text: string }) {
+  return (
+    <p role="status" className="text-ink-2 my-4 text-sm">
+      {text}
+    </p>
+  );
+}
 
 /**
  * T-068: a few public professional facts about this lead, from their LinkedIn profile.
  * Rep page only; the prospect page never shows it. Renders nothing when there is nothing
  * matched. The caller has already proved the session belongs to the signed-in rep.
  */
-export async function AboutThem({ sessionId }: { sessionId: string }) {
+export async function AboutThem({
+  sessionId,
+  linkedinUrl,
+}: {
+  sessionId: string;
+  /** The lead's saved LinkedIn link: with one, a lookup that is off or found nothing says so. */
+  linkedinUrl?: string | null;
+}) {
   const found = await loadLeadFacts(sessionId);
   if (!found) {
-    if (!personEnrichOn()) return null;
+    const hasLink = Boolean(linkedinUrl?.trim());
+    if (!personEnrichOn()) {
+      const off = hasLink ? profileStateText('off') : null;
+      return off ? <AboutThemState text={off} /> : null;
+    }
     const { data, error } = await serviceClient()
       .from('lead_profile')
       .select('status')
       .eq('session_id', sessionId)
       .maybeSingle();
     if (error) throw new Error(`lead profile status read failed: ${error.code}`);
-    return data?.status === 'queued' ? <ProfilePending /> : null;
+    if (data?.status === 'queued') return <ProfilePending />;
+    const text = hasLink ? profileStateText(data?.status ?? 'none') : null;
+    return text ? <AboutThemState text={text} /> : null;
   }
   const { facts: f } = found;
   const role = (r: { title: string | null; company: string | null }) =>

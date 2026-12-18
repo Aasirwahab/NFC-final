@@ -23,6 +23,7 @@ export type SiteCandidate = {
   domain: string;
   title: string;
   snippet: string;
+  sourceUrl?: string;
   /** Jev's probability that this is the official site; null without an opinion. */
   score: number | null;
 };
@@ -77,6 +78,8 @@ export async function findCompanySite(input: {
   place?: string | null;
   /** When given, a guessed domain whose homepage names the company is shown first. */
   fetchPage?: FetchPage;
+  includeSourceUrl?: boolean;
+  bypassCache?: boolean;
 }): Promise<SiteLookup> {
   const [lookup, guess] = await Promise.all([
     searchSites(input),
@@ -94,6 +97,8 @@ async function searchSites(input: {
   jev: JevClient | null;
   name: string;
   place?: string | null;
+  includeSourceUrl?: boolean;
+  bypassCache?: boolean;
 }): Promise<SiteLookup> {
   const place = input.place?.replace(/["\n\r\t]/g, ' ').trim();
   const name = input.name
@@ -104,7 +109,10 @@ async function searchSites(input: {
   // "<name> company website" put the right site in the top 3 for 9 of 10 companies in a
   // 2026-09-29 test; adding "official website" or the place drove that down to 5 and 2.
   // The place still goes to Jev, which judges the candidates.
-  const results = await input.search(`${name} company website`, { count: 10 });
+  const results = await input.search(`${name} company website`, {
+    count: 10,
+    ...(input.bypassCache ? { bypassCache: true } : {}),
+  });
 
   const seen = new Set<string>();
   const candidates: SiteCandidate[] = [];
@@ -112,7 +120,13 @@ async function searchSites(input: {
     const site = homepage(result);
     if (!site || seen.has(site.domain)) continue;
     seen.add(site.domain);
-    candidates.push({ ...site, title: result.title, snippet: result.snippet, score: null });
+    candidates.push({
+      ...site,
+      title: result.title,
+      snippet: result.snippet,
+      ...(input.includeSourceUrl ? { sourceUrl: result.url } : {}),
+      score: null,
+    });
     if (candidates.length === MAX_CANDIDATES) break;
   }
 

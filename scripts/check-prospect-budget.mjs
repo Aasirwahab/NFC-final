@@ -20,7 +20,9 @@ const NEXT = join(process.cwd(), '.next');
 const ROUTE = '/c/[code]/page';
 
 globalThis.self = globalThis;
-await import(pathToFileURL(join(NEXT, 'server/app/c/[code]/page_client-reference-manifest.js')).href);
+await import(
+  pathToFileURL(join(NEXT, 'server/app/c/[code]/page_client-reference-manifest.js')).href
+);
 const manifest = globalThis.__RSC_MANIFEST?.[ROUTE];
 if (!manifest?.entryJSFiles) {
   console.error(`prospect budget: no client manifest for ${ROUTE}; build layout changed?`);

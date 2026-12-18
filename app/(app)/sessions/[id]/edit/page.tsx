@@ -42,6 +42,8 @@ import { LeadSummary } from './lead-summary';
 import { PlanSection } from './plan-section';
 import { readPlan } from '@/lib/enrich/plan';
 import { AboutThem } from './about-them';
+import { ResearchCard } from './research-card';
+import type { Research } from '@/lib/enrich/research';
 import { Composer } from './composer';
 import { loadComposerState, readVersion } from '@/lib/followup/store';
 import { aiDraft, approvedPoint, confirmedLinkedin } from '@/lib/followup/context';
@@ -340,7 +342,19 @@ export default async function EditSessionPage({
         >
           {/* Keeps polling for changes at any count; the dock handles one ask, the list shows several. */}
           <ProspectRequestInbox initial={requests} sessionId={id} showAbove={1} />
-          <AboutThem sessionId={id} />
+          {env.RESEARCH_WEB_SEARCH_ENABLED && session.details_completed_at && (
+            <ResearchCard
+              sessionId={id}
+              company={session.prospect_company}
+              website={session.prospect_website}
+              research={session.research as Partial<Research> | null}
+              writing={
+                session.enrichment_status === 'queued' || session.enrichment_status === 'processing'
+              }
+              edited={Boolean(session.rep_pitch)}
+            />
+          )}
+          <AboutThem sessionId={id} linkedinUrl={session.linkedin_url} />
           {requestStatus?.status === 'done' || requestStatus?.status === 'withdrawn' ? (
             <p className="text-ink-2 my-3 text-sm">
               {requestStatus.kind === 'call' ? 'Call request' : 'Details request'}{' '}

@@ -50,7 +50,9 @@ export function productionProfileFetchDeps(): ProfileFetchDeps {
       const since = new Date(Date.now() - CACHE_DAYS * 86_400_000).toISOString();
       const { data, error } = await db
         .from('lead_profile')
-        .select('profile_name, facts, fetched_at, sessions!inner(status, erasure_requested_at)')
+        .select(
+          'profile_name, facts, fetched_at, evidence, sessions!inner(status, erasure_requested_at)',
+        )
         .eq('url', url)
         .eq('user_id', userId)
         .eq('status', 'done')
@@ -63,7 +65,14 @@ export function productionProfileFetchDeps(): ProfileFetchDeps {
       const parsed = factsSchema.safeParse(data?.[0]?.facts);
       const row = data?.[0];
       return row && row.fetched_at && parsed.success
-        ? { profile: { name: row.profile_name, ...parsed.data }, fetchedAt: row.fetched_at }
+        ? {
+            profile: {
+              name: row.profile_name,
+              ...parsed.data,
+              ...(row.evidence === 'profile URL matches' ? { profileUrl: url } : {}),
+            },
+            fetchedAt: row.fetched_at,
+          }
         : null;
     },
     async spendBudget(userId) {

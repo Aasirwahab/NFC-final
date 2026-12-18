@@ -11,6 +11,7 @@ export function searchClient(): SearchFn | null {
     const search = withFallback(
       searchFor(env.SEARCH_PROVIDER, env.SEARCH_API_KEY),
       searchFor(env.SEARCH_FALLBACK_PROVIDER, env.SEARCH_FALLBACK_API_KEY),
+      searchFor(env.SEARCH_FALLBACK2_PROVIDER, env.SEARCH_FALLBACK2_API_KEY),
     );
     cached = search ? withCache(search) : null;
   }

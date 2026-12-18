@@ -32,6 +32,7 @@ export type Brief = {
     firstName: string;
     fullName: string;
     title: string | null;
+    bio?: string | null;
     language: 'en-GB' | 'en-US';
   };
   /** How the rep wants their notes to sound. Style and their own words, never new facts. */
@@ -54,7 +55,11 @@ export type Brief = {
   facts: string[];
   /** Verified public facts about the person. Only the plan step reads them. Filled by a later lookup. */
   personFacts?: string[];
+  evidence?: { claim: string; url: string }[];
+  identity?: { nameConfirmed: boolean; companyConfirmed: boolean; hasProfile: boolean };
   eventName: string | null;
+  eventBrief?: Snapshot['eventBrief'];
+  knowledgeTopics?: string[];
   cta: string;
 };
 
@@ -125,6 +130,7 @@ export function composeBrief(snapshot: Snapshot, research: Research): Brief {
       firstName: repFirstName,
       fullName: repFullName,
       title: snapshot.rep?.title ?? null,
+      ...(snapshot.rep?.bio ? { bio: snapshot.rep.bio.slice(0, 500) } : {}),
       language: snapshot.rep?.language ?? 'en-GB',
     },
     voice: {
@@ -144,7 +150,24 @@ export function composeBrief(snapshot: Snapshot, research: Research): Brief {
     // then the pitch is written from the conversation alone.
     facts: research.domainSource === 'guess' ? [] : research.facts,
     personFacts: [],
+    evidence:
+      research.domainSource === 'guess'
+        ? []
+        : (research.evidence ?? []).map(({ claim, url }) => ({ claim, url })),
+    identity: {
+      nameConfirmed: false,
+      companyConfirmed: research.domainSource === 'website' || research.domainSource === 'email',
+      hasProfile: false,
+    },
     eventName: publicEventName(snapshot.event?.name),
+    ...(snapshot.eventBrief ? { eventBrief: snapshot.eventBrief } : {}),
+    ...(snapshot.knowledge.length
+      ? {
+          knowledgeTopics: snapshot.knowledge
+            .filter((k) => k.topic !== 'pricing' && k.content.trim())
+            .map((k) => k.topic),
+        }
+      : {}),
     cta: callToAction({
       problems: session.problems,
       customProblems: null, // the closing line names a chosen topic, never typed text

@@ -248,6 +248,21 @@ function setup(
 }
 
 describe('profile_fetch job', () => {
+  it('uses a URL-only profile only when the returned profile URL matches', async () => {
+    const match = setup({
+      lead: { leadName: null },
+      provider: createMockProvider({ ...SAM, profileUrl: URL_A }),
+    });
+    await match.run();
+    expect(match.finished[0]).toMatchObject({ status: 'done', evidence: 'profile URL matches' });
+    const mismatch = setup({
+      lead: { leadName: null },
+      provider: createMockProvider({ ...SAM, profileUrl: 'https://www.linkedin.com/in/other' }),
+    });
+    await mismatch.run();
+    expect(mismatch.finished[0]?.status).toBe('not_matched');
+  });
+
   it('attaches the facts when the name matches, and records no email or phone', async () => {
     const s = setup();
     await s.run();
@@ -585,6 +600,46 @@ describe('the master switch', () => {
 });
 
 describe('identity confidence for About them and the pitch', () => {
+  it('shows and supplies URL-only matched profile facts', async () => {
+    const worker = setup({
+      lead: { leadName: null },
+      provider: createMockProvider({ ...SAM, profileUrl: URL_A }),
+    });
+    await worker.run();
+    const stored = worker.finished[0]!;
+    vi.resetModules();
+    vi.doMock('@/lib/env', () => ({ env: { PERSON_ENRICH_ENABLED: true, APIFY_TOKEN: 'x' } }));
+    vi.doMock('@/lib/db/service', () => ({
+      serviceClient: () => ({
+        from: (table: string) => {
+          const query = {
+            select: () => query,
+            eq: () => query,
+            maybeSingle: async () => ({
+              error: null,
+              data:
+                table === 'lead_profile'
+                  ? { ...stored, url: URL_A, profile_name: stored.profileName }
+                  : { status: 'active', linkedin_url: URL_A, prospect_name: null },
+            }),
+          };
+          return query;
+        },
+      }),
+    }));
+    try {
+      const { personFactsFor } = await import('@/lib/enrich/person/store');
+      const { AboutThem } = await import('@/app/(app)/sessions/[id]/edit/about-them');
+      expect(await personFactsFor('s')).toContain('Current role: Head of Operations at Acme Plant');
+      expect(renderToStaticMarkup(await AboutThem({ sessionId: 's' }))).toContain(
+        'Head of Operations at Acme Plant',
+      );
+    } finally {
+      vi.doUnmock('@/lib/env');
+      vi.doUnmock('@/lib/db/service');
+    }
+  });
+
   it.each([
     ['Sam Example', true, false],
     ['Example Sam', false, true],

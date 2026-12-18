@@ -204,6 +204,13 @@ describe('access actions', () => {
       );
     });
 
+    it('invite says the email was not sent when email is not configured', async () => {
+      mocks.configured = false;
+      await expect(inviteAccessAction(f({ name: 'R', email: 'rep@example.com' }))).rejects.toThrow(
+        'done=invited_no_email',
+      );
+    });
+
     it('records email_failed when sending throws, and still approves', async () => {
       mocks.send.mockRejectedValue(new Error('resend down'));
       await expect(approveAccessAction(f({ id: ID }))).rejects.toThrow('done=approved');

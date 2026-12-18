@@ -118,7 +118,6 @@ export function greeting(prospectName: string | null): string {
  */
 export function templatePitch(input: PitchInput): string {
   const problem = primaryProblem(input);
-  const business = input.businessName?.trim() || `${input.repName}'s team`;
   const company = input.prospectCompany?.trim();
   const where = input.eventName?.trim();
 
@@ -145,12 +144,9 @@ export function templatePitch(input: PitchInput): string {
 
   // Services are stored as labels ("Plant hire automation") but read mid-sentence
   // here, so they take the same lowercasing as the problem.
-  const services = input.services
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .map(midSentence);
+  const services = input.services.map((s) => s.trim()).filter(Boolean);
   if (services.length > 0) {
-    sentences.push(`${business} does ${listPhrase(services.slice(0, 3))}.`);
+    sentences.push(`Our services include ${listPhrase(services.slice(0, 3))}.`);
   } else {
     // No services listed: say nothing about experience rather than invent it.
     sentences.push(`I would rather hear how it affects you than guess.`);
@@ -173,7 +169,8 @@ export function templatePitch(input: PitchInput): string {
 
 /**
  * The services worth showing next to this prospect's problem: those sharing a
- * meaningful word with it. None in common means none shown, never an unrelated list.
+ * meaningful word with it. When none share a word (short terms like "SEO" or "AI" never
+ * match), the first three are shown so the prospect still sees what the rep does.
  */
 export function relevantServices(services: string[], topics: string[]): string[] {
   const words = (text: string) =>
@@ -184,10 +181,9 @@ export function relevantServices(services: string[], topics: string[]): string[]
         .filter((w) => w.length > 3),
     );
   const topicWords = words(topics.join(' '));
-  return services
-    .map((s) => s.trim())
-    .filter((s) => s && [...words(s)].some((w) => topicWords.has(w)))
-    .slice(0, 3);
+  const cleaned = services.map((s) => s.trim()).filter(Boolean);
+  const matching = cleaned.filter((s) => [...words(s)].some((w) => topicWords.has(w)));
+  return (matching.length > 0 ? matching : cleaned).slice(0, 3);
 }
 
 /** "a, b and c" — the Oxford-comma-free British form the rest of the copy uses. */
