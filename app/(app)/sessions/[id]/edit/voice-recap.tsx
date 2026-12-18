@@ -14,7 +14,19 @@ type Dictation = {
 };
 type Engine = new () => Dictation;
 
-export function VoiceRecap({ note, append }: { note: string; append: (v: string) => void }) {
+export function VoiceRecap({
+  note,
+  append,
+  visible = true,
+}: {
+  visible?: boolean;
+  note: string;
+  append: (v: string) => void;
+}) {
+  const panel = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (!visible && panel.current) panel.current.open = false;
+  }, [visible]);
   const active = useRef<Dictation | null>(null);
   const [live, setLive] = useState(false);
   const [draft, setDraft] = useState('');
@@ -83,6 +95,7 @@ export function VoiceRecap({ note, append }: { note: string; append: (v: string)
   const result = [note.trimEnd(), draft.trim()].filter(Boolean).join('\n');
   return (
     <details
+      ref={panel}
       className="my-2 text-sm"
       onToggle={(e) => {
         if (!e.currentTarget.open && active.current) {

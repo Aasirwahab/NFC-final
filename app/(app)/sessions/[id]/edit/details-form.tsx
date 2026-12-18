@@ -4,6 +4,7 @@ import { startTransition, useCallback, useEffect, useMemo, useRef, useState } fr
 import { QuickWheel } from './quick-wheel';
 import { ScanRecovery } from './scan-recovery';
 import { forgetScan } from '@/lib/browser/scan-backup';
+import { AudioMemo } from './audio-memo';
 import { VoiceRecap } from './voice-recap';
 import { conversation, nextQuestion } from '@/lib/domain/conversation';
 import { LinkedInScanDesk } from '@/components/scan-desk';
@@ -1264,7 +1265,13 @@ export function DetailsForm({
             ))}
           </select>
         </label>
-        <VoiceRecap key={`recap-${session.id}`} note={customProblems} append={setCustomProblems} />
+        <AudioMemo visible={tab === 'details'} key={`memo-${session.id}`} />
+        <VoiceRecap
+          visible={tab === 'details'}
+          key={`recap-${session.id}`}
+          note={customProblems}
+          append={setCustomProblems}
+        />
         <NoteBox
           enabled={aiEnabled}
           inputRef={publicNote}
