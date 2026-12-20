@@ -1,3 +1,15 @@
+# INSIGNAR contributor instructions
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before editing. Use the shared issue or PR
+for current scope. Check remote main, local changes, active branches and overlap.
+One writer per file. No direct main commits. Keep unrelated changes intact.
+
+Use Node 24. Run the relevant tests and the documented review checks. Report the
+exact commit, skipped checks and remaining risks. Keep real data, private notes and
+secrets out of code, logs and model inputs. Use test services. Preserve independent
+review and real phone checks. Aasir coordinates engineering review. Each push,
+merge, migration, settings change or deployment needs Zaid’s explicit authorization.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
