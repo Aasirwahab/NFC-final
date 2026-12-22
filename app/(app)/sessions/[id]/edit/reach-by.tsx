@@ -545,13 +545,8 @@ export function ReachBy({
                 value={text}
                 rows={3}
                 onChange={(event) => editNote(channel, event.target.value)}
-                className="text-ink mt-2 [field-sizing:content] w-full resize-none overflow-hidden bg-transparent text-base"
+                className="text-ink mt-2 [field-sizing:content] w-full resize-none overflow-hidden bg-transparent p-3 text-base"
               />
-              {channel === 'linkedin' ? (
-                <p className="text-ink-3 font-mono text-[11px] uppercase">
-                  Connection notes: {CONNECTION_NOTE_MAX} characters
-                </p>
-              ) : null}
             </>
           ) : (
             <p
@@ -586,7 +581,7 @@ export function ReachBy({
 
       <div
         ref={bar}
-        className="fixed inset-x-0 bottom-0 z-10 grid gap-1.5 border-t border-[var(--signal-hair)] bg-[var(--signal-ground)] px-[var(--signal-gutter)] pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom,0px))]"
+        className="fixed inset-x-0 bottom-[var(--save-bar-inset,0px)] z-10 grid gap-1.5 border-t border-[var(--signal-hair)] bg-[var(--signal-ground)] px-[var(--signal-gutter)] pt-1.5 pb-[max(0.375rem,var(--save-bar-safe,env(safe-area-inset-bottom)))]"
       >
         {idle ? (
           <p role="status" className="text-ink py-2 text-center text-sm">
@@ -666,12 +661,10 @@ export function ReachBy({
                     disabled={over}
                     onClick={() => void copyThenOpen(link)}
                   >
-                    {actionLabel.linkedin}
+                    {target?.search ? 'Copy draft & find LinkedIn' : actionLabel.linkedin}
                   </button>
                   {target?.search ? (
-                    <p className="text-ink-2 text-center text-sm">
-                      No profile link yet, so this opens a LinkedIn search for their name.
-                    </p>
+                    <p className="text-ink-2 text-center text-sm">Searches by name.</p>
                   ) : null}
                 </>
               ) : request ? (
@@ -710,10 +703,7 @@ export function ReachBy({
               // No address yet: a visible way to add one the prospect gave, then back here. Edits
               // typed so far stay in this tab (sessionStorage); nothing is guessed or sent.
               <div className="grid gap-1">
-                <p className="text-ink-2 text-sm">
-                  No email address for <bdi dir="auto">{first}</bdi> yet. Add only one they gave you
-                  or agreed to share. We never guess it.
-                </p>
+                <p className="text-ink-2 text-sm">Only add an email they agreed to share.</p>
                 <a href={emailEntryHref(sessionId)} className={`${signal.primary} w-full`}>
                   Add their email address
                 </a>

@@ -1,0 +1,44 @@
+import { Children, isValidElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, it, vi } from 'vitest';
+import { DockActions } from '@/app/(app)/dock-actions';
+
+const { push, send } = vi.hoisted(() => ({ push: vi.fn(), send: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+vi.mock('@/lib/http/client', () => ({ apiSend: send }));
+
+it('ignores a second tap in flight and retries with the same lead id', async () => {
+  let rejectFirst!: (error: Error) => void;
+  send.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        rejectFirst = reject;
+      }),
+  );
+  send.mockResolvedValueOnce({ id: 'fictional' });
+  let tap!: () => Promise<void> | void;
+  function Probe() {
+    const dock = DockActions({ children: (button) => button });
+    const button = Children.toArray(dock.props.children).find(
+      (child) => isValidElement(child) && child.type === 'button',
+    );
+    if (isValidElement<{ onClick: typeof tap }>(button)) tap = button.props.onClick;
+    return dock;
+  }
+  renderToStaticMarkup(<Probe />);
+  tap();
+  tap();
+  expect(send).toHaveBeenCalledOnce();
+  rejectFirst(new Error('Fictional network failure'));
+  await new Promise<void>((resolve) => queueMicrotask(resolve));
+  tap();
+  await new Promise<void>((resolve) => queueMicrotask(resolve));
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.calls[0]).toEqual(send.mock.calls[1]);
+  expect(send.mock.calls[0]).toEqual(['/api/sessions', 'POST', { session_id: expect.any(String) }]);
+  expect(push).toHaveBeenCalledExactlyOnceWith('/sessions/fictional/edit');
+  tap();
+  await new Promise<void>((resolve) => queueMicrotask(resolve));
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(push).toHaveBeenCalledTimes(2);
+});

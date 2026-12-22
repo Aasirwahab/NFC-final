@@ -34,8 +34,12 @@ export function CardPreview({
           )}
         </span>
         <div className="min-w-0">
-          <strong>{name.trim() || 'Your name'}</strong>
-          <p>{[title?.trim(), company?.trim()].filter(Boolean).join(' · ')}</p>
+          <strong>
+            <bdi>{name.trim() || 'Your name'}</bdi>
+          </strong>
+          <p>
+            <bdi>{[title?.trim(), company?.trim()].filter(Boolean).join(' · ')}</bdi>
+          </p>
         </div>
         {logoUrl ? (
           // Match the stored company logo displayed on the prospect page.

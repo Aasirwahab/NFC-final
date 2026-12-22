@@ -1,3 +1,4 @@
+import { RepBack } from '../rep-header-actions';
 import { buildLead } from '../lead-card';
 import { LeadList } from './lead-list';
 import type { BoardSession, EventSummary } from '@/lib/db/rep';
@@ -140,6 +141,7 @@ export function People({
   phoneOff = false,
   now,
   action,
+  footer,
 }: {
   owner?: string;
   sessions: BoardSession[];
@@ -151,8 +153,8 @@ export function People({
   reviewBeforeLive: boolean;
   phoneOff?: boolean;
   now: Date;
-  /** The round + in the header. */
   action?: ReactNode;
+  footer?: ReactNode;
 }) {
   const leads = peopleLeads(sessions, events, { timezone, reviewBeforeLive, phoneOff, now });
   const known = events.some(({ id }) => id === eventId);
@@ -161,9 +163,12 @@ export function People({
   const scope = filter && known ? eventId : undefined;
 
   return (
-    <section className={styles.board} aria-label="People">
+    <section className={`${styles.board} ${styles.peopleBoard}`} aria-label="People">
       <div className={styles.boardHeader}>
-        <h1 className={styles.pageTitle}>People</h1>
+        <div className={styles.headingStart}>
+          <RepBack href="/dashboard" label="Today" />
+          <h1 className={styles.pageTitle}>People</h1>
+        </div>
         {action}
       </div>
       <LeadList
@@ -175,6 +180,7 @@ export function People({
         scope={scope}
         noContact={noContact}
       />
+      {footer}
     </section>
   );
 }

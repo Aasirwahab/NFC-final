@@ -15,7 +15,13 @@ import { apiSend } from '@/lib/http/client';
  * email, then mark it sent. INSIGNAR never sends it and never tells the prospect
  * anything about whether they opened their card.
  */
-export function FollowupCard({ item }: { item: FollowupItem }) {
+export function FollowupCard({
+  item,
+  showName = true,
+}: {
+  item: FollowupItem;
+  showName?: boolean;
+}) {
   const router = useRouter();
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -50,7 +56,11 @@ export function FollowupCard({ item }: { item: FollowupItem }) {
   return (
     <div className={styles.followup}>
       <div className="flex items-baseline justify-between gap-3">
-        <p className="text-ink min-w-0 text-base font-semibold wrap-anywhere">{who}</p>
+        {showName ? (
+          <p className="text-ink min-w-0 text-base font-semibold wrap-anywhere">
+            <bdi>{who}</bdi>
+          </p>
+        ) : null}
         <span className="text-ink-3 max-w-[40%] shrink-0 font-mono text-[11px]">
           Card {item.sequence} · {item.colour}
         </span>

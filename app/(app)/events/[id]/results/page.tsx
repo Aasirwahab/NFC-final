@@ -1,6 +1,7 @@
+import { RepBack } from '../../../rep-header-actions';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ChevronLeft, Download } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { requireRep } from '@/lib/db/server';
 import { getProfile, listEventDetailSessions, listEvents } from '@/lib/db/rep';
 import { resultsForEvent } from '@/lib/db/results';
@@ -59,9 +60,7 @@ export default async function EventDetailPage({ params }: PageProps<'/events/[id
   return (
     <div className={styles.signalScreen}>
       <header className={styles.detailHeader}>
-        <Link href="/events" className={styles.cardControl} aria-label="Events">
-          <ChevronLeft size={20} aria-hidden="true" />
-        </Link>
+        <RepBack href="/events" label="Events" />
         <div className="min-w-0">
           <h1 className={styles.screenTitle}>
             <bdi>{event.name}</bdi>

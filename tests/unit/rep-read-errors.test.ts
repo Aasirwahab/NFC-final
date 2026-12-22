@@ -248,7 +248,7 @@ describe('rep reads', () => {
     ]);
     const resultsHtml = renderToStaticMarkup(pages[1]);
     expect(resultsHtml).toContain(
-      `class="${styles.cardControl}" aria-label="Events" href="/events"`,
+      `class="${styles.roundControl}" aria-label="Back to Events" href="/events"`,
     );
     for (const page of pages) {
       const html = renderToStaticMarkup(page);
@@ -397,7 +397,7 @@ describe('rep reads', () => {
         params: Promise.resolve({}),
       }),
     );
-    expect(html).toContain('Needs you · 1');
+    expect(html).toMatch(/Next up.*Needs you.*Add notes/);
     expect(html).not.toContain('Three steps to your first lead');
     expect(from).not.toHaveBeenCalledWith('business_profiles');
     expect(board.eq).not.toHaveBeenCalledWith('event_id', event);
@@ -420,7 +420,7 @@ describe('rep reads', () => {
       expect(html).not.toContain('Three steps to your first lead');
       expect(html.includes('Add a booking link')).toBe(warning);
       if (warning)
-        expect(html.indexOf('Add a booking link')).toBeLessThan(html.indexOf('aria-label="Today"'));
+        expect(html).toMatch(/aria-label="Setup\. Add a booking link[^"]*" href="\/settings"/);
       expect(from).not.toHaveBeenCalledWith('business_profiles');
       expect(from).not.toHaveBeenCalledWith('playbook_entries');
       expect(from.mock.calls.filter(([table]) => table === 'sessions')).toHaveLength(1);
@@ -479,6 +479,16 @@ describe('rep reads', () => {
     expect(live.in).toHaveBeenCalledWith('status', ['available', 'assigned']);
     expect(live.eq).toHaveBeenCalledWith('prospect_details_removed', false);
     expect(live.limit).toHaveBeenCalledWith(1);
+  });
+
+  it('shows Events, NFC cards and the existing warning links in Setup', async () => {
+    from.mockImplementation(() => builder(empty));
+
+    const html = renderToStaticMarkup(await SettingsPage());
+    expect(html).toMatch(/href="\/events"[^>]*><span[^>]*>Events/);
+    expect(html).toMatch(/href="\/cards"[^>]*><span[^>]*>NFC cards/);
+    expect(html).toContain('href="/settings/card#booking_url">Add a booking link');
+    expect(html).toMatch(/href="\/settings"[^>]*><span>Email alerts off/);
   });
 
   it('propagates a failed Setup live-card read even when the stock read succeeds', async () => {

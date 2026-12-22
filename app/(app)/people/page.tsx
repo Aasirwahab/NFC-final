@@ -1,3 +1,4 @@
+import { repSetupWarnings } from '../setup-warnings';
 import { boardPhotos } from '@/lib/enrich/person/board-photos';
 import { Download } from 'lucide-react';
 import { z } from 'zod';
@@ -5,7 +6,8 @@ import { getProfile, listEvents, listSessions } from '@/lib/db/rep';
 import { requireRep } from '@/lib/db/server';
 import { boardDateContext } from '@/lib/rep/board';
 import { parseFollowupPrefs } from '@/lib/domain/followup-prefs';
-import { DockActions } from '../dock-actions';
+import { SetupButton } from '../rep-header-actions';
+import { ShowQr } from '@/components/show-qr';
 import styles from '../signal.module.css';
 import { parsePeopleFilter } from './next-contact';
 import { People } from './people-board';
@@ -39,12 +41,15 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
       filter={parsePeopleFilter(filter)}
       noContact={filter === 'no-contact' || noContact === '1'}
       action={
-        <div className={styles.exportRow}>
-          <a href="/api/leads/export" className={styles.textAction}>
-            <Download size={18} aria-hidden="true" /> Export all (CSV)
-          </a>
-          <DockActions mode="header" />
+        <div className={styles.todayTools}>
+          <SetupButton warnings={repSetupWarnings(profile?.booking_url)} />
+          <ShowQr label="My QR" iconClassName={styles.roundControl} />
         </div>
+      }
+      footer={
+        <a href="/api/leads/export" className={styles.peopleExport}>
+          <Download size={18} aria-hidden="true" /> Export all (CSV)
+        </a>
       }
       timezone={boardDateContext(now, profile?.timezone ?? 'UTC').timezone}
       now={now}

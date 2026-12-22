@@ -117,15 +117,17 @@ function PersonRow({ lead, nav }: { lead: PeopleLead; nav: PeopleNav }) {
             <bdi>{lead.name}</bdi>
           </Link>
         </p>
-        {lead.subtitle ? (
+        {lead.company ? (
           <p className={styles.personCompany}>
-            <bdi>{lead.subtitle}</bdi>
+            <bdi>{lead.company}</bdi>
           </p>
         ) : null}
       </div>
       <div className={styles.personStatus}>
-        <p className={styles.label}>{lead.status}</p>
-        {lead.meeting ? <p className={styles.label}>Meeting · {lead.meeting}</p> : null}
+        <p className={styles.label}>
+          {lead.meeting ? `Meeting · ${lead.meeting}` : lead.status}
+          {lead.meeting ? <span className="sr-only"> · {lead.status}</span> : null}
+        </p>
       </div>
     </li>
   );
@@ -366,27 +368,28 @@ export function PeopleView({
               </button>
             ))}
           </div>
+        </>
+      ) : null}
+      {leads.length > 0 ? (
+        <div className={styles.peopleViewTools}>
           <button
             type="button"
-            className={`${styles.chip} self-start justify-self-start`}
+            className={styles.chip}
             aria-pressed={Boolean(noContact)}
             onClick={() => onChange({ noContact: !noContact, limit: RESULT_PAGE })}
           >
             No contact · {noContactCount}
           </button>
-        </>
-      ) : null}
-
-      {leads.length > 0 && (
-        <div role="group" aria-label="People layout" className={styles.crmSwitcher}>
-          <button type="button" aria-pressed={!crm} onClick={() => chooseView(false)}>
-            Event list
-          </button>
-          <button type="button" aria-pressed={crm} onClick={() => chooseView(true)}>
-            CRM table
-          </button>
+          <div role="group" aria-label="People layout" className={styles.crmSwitcher}>
+            <button type="button" aria-pressed={!crm} onClick={() => chooseView(false)}>
+              Event list
+            </button>
+            <button type="button" aria-pressed={crm} onClick={() => chooseView(true)}>
+              CRM table
+            </button>
+          </div>
         </div>
-      )}
+      ) : null}
       {pending.length > 0 && (
         <details className={styles.profileReview}>
           <summary>LinkedIn · {pending.length} to review</summary>

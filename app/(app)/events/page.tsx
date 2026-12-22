@@ -1,3 +1,4 @@
+import { RepBack } from '../rep-header-actions';
 import Link from 'next/link';
 import { ChevronRight, Plus } from 'lucide-react';
 import { buttonStyles } from '@/components/ui/button';
@@ -31,7 +32,10 @@ export default async function EventsPage() {
   return (
     <div className={styles.signalScreen}>
       <header className={`${styles.rowBetween} flex-wrap`}>
-        <h1 className={styles.screenTitle}>Events</h1>
+        <div className={styles.headingStart}>
+          <RepBack href="/dashboard" label="Today" />
+          <h1 className={styles.screenTitle}>Events</h1>
+        </div>
         <Link href="/events/new" className={`${buttonStyles({ size: 'md' })} ${styles.buttonCaps}`}>
           <Plus size={20} aria-hidden="true" /> New event
         </Link>
@@ -58,7 +62,7 @@ export default async function EventsPage() {
                   <div className={styles.rowBetween}>
                     <h2 className="min-w-0 text-xl font-semibold">
                       <Link href={`/events/${event.id}/results`} className={styles.eventTitle}>
-                        {event.name}
+                        <bdi>{event.name}</bdi>
                         <ChevronRight size={18} aria-hidden="true" />
                       </Link>
                     </h2>

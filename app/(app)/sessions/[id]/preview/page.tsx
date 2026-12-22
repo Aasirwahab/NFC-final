@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { RepBack } from '../../../rep-header-actions';
 import { notFound } from 'next/navigation';
 import { ProspectView } from '@/app/c/[code]/prospect-view';
 import { previewForRep, shownPitch } from '@/lib/db/landing';
@@ -57,11 +57,9 @@ export default async function PreviewPage({ params }: PageProps<'/sessions/[id]/
   const header = (
     <>
       <header className={signal.captureHeader}>
-        <Link href="/dashboard" aria-label="Back to Today">
-          ←
-        </Link>
+        <RepBack href="/dashboard" label="Today" />
         <h1 className="min-w-0 wrap-anywhere" dir="auto">
-          {title}
+          <bdi>{title}</bdi>
         </h1>
       </header>
       <LeadTabs id={id} current="page" />

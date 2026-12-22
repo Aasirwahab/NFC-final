@@ -473,7 +473,7 @@ export function ContactFormEditor({ config, first }: { config: ContactForm; firs
             >
               <span className="text-ink text-sm">{labels[key]}</span>
               <div className="flex gap-4">
-                <label className="flex min-h-11 items-center gap-2 text-sm">
+                <label className={signal.channelToggle}>
                   <input
                     id={`form-${key}-ask`}
                     type="checkbox"
@@ -491,11 +491,11 @@ export function ContactFormEditor({ config, first }: { config: ContactForm; firs
                         },
                       }))
                     }
-                    className="accent-accent h-5 w-5"
+                    className="sr-only"
                   />
                   Ask
                 </label>
-                <label className="flex min-h-11 items-center gap-2 text-sm">
+                <label className={signal.channelToggle}>
                   <input
                     id={`form-${key}-required`}
                     type="checkbox"
@@ -511,7 +511,7 @@ export function ContactFormEditor({ config, first }: { config: ContactForm; firs
                         },
                       }))
                     }
-                    className="accent-accent h-5 w-5"
+                    className="sr-only"
                   />
                   Required
                 </label>
@@ -1264,11 +1264,8 @@ export function FollowupFirstCard({ bookingUrl }: { bookingUrl: string | null })
                   aria-describedby="fu-limit"
                   disabled={!on && full}
                   onClick={() => setChannels((current) => toggleChannel(current, channel))}
-                  className={`min-h-11 rounded-xl border px-3 text-left disabled:opacity-40 ${
-                    on ? 'border-ink bg-surface-2 font-medium' : 'border-line'
-                  }`}
+                  className={`${signal.channelChip} disabled:opacity-40`}
                 >
-                  {on ? '✓ ' : ''}
                   {channelName(channel)}
                 </button>
               );
@@ -1278,7 +1275,7 @@ export function FollowupFirstCard({ bookingUrl }: { bookingUrl: string | null })
         <MoreApps />
         <Status state={state} />
         <div className="flex gap-2">
-          <SaveButton label="Continue" className="flex-1 uppercase" />
+          <SaveButton label="Continue" className={`flex-1 ${signal.formPrimary}`} />
           <Button type="submit" form="fu-skip" variant="ghost" className="flex-1 uppercase">
             Skip<span className="sr-only"> for now</span>
           </Button>

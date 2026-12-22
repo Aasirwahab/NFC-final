@@ -9,11 +9,17 @@ export function TodayTabs({
   activeCount,
   unopenedCount,
   active,
+  activeNeeds,
+  unopenedNeeds,
+  shared,
   unopened,
 }: {
   activeCount: number;
   unopenedCount: number;
   active: ReactNode;
+  activeNeeds: ReactNode;
+  unopenedNeeds: ReactNode;
+  shared: ReactNode;
   unopened: ReactNode;
 }) {
   const [tab, setTab] = useState<'active' | 'unopened'>(() =>
@@ -36,7 +42,7 @@ export function TodayTabs({
 
   return (
     <>
-      <div role="tablist" aria-label="Leads" className={styles.todayTabs}>
+      <div role="tablist" aria-label="Leads" className={styles.todayTabs} data-selected={tab}>
         {items.map(({ key, label }) => (
           <button
             key={key}
@@ -60,6 +66,8 @@ export function TodayTabs({
         aria-labelledby={`${base}-${tab}`}
         className={styles.todayPanel}
       >
+        {tab === 'active' ? activeNeeds : unopenedNeeds}
+        {shared}
         {tab === 'active' ? active : unopened}
       </div>
     </>
