@@ -2,7 +2,7 @@
 
 import { useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Mic } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { usePhone } from './phone-shell';
 import { remember } from '@/lib/capture/phone-owner';
 import { createPerson, startPerson } from '@/lib/capture/phone-save';
@@ -74,7 +74,7 @@ export function DockActions({
       onClick={() => void createLead()}
       disabled={busy}
     >
-      {label ?? (busy ? <span aria-hidden="true">…</span> : <Mic size={25} aria-hidden="true" />)}
+      {label ?? (busy ? <span aria-hidden="true">…</span> : <Plus size={25} aria-hidden="true" />)}
     </button>
   );
 
