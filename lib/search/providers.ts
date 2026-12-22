@@ -1,6 +1,13 @@
 import { alert } from '@/lib/alert';
 import { callFixedApi } from '@/lib/http/fixed-api';
-import { SearchUnavailableError, type SearchFn, type SearchResult } from './types';
+import { withCache } from './cache';
+import {
+  SearchUnavailableError,
+  type PeopleSearchFn,
+  type SearchFn,
+  type SearchOptions,
+  type SearchResult,
+} from './types';
 
 function clean(text: unknown): string {
   return typeof text === 'string'
@@ -49,14 +56,35 @@ function succeeded(provider: string): void {
   streaks.delete(provider);
 }
 
-/** Logs why a vendor call failed (status or reason only, never the key or the query), then reports it. */
-function unavailable(provider: string, error: unknown): never {
-  const reason = (error as { reason?: string }).reason ?? 'unknown';
-  const status = (error as { status?: number }).status ?? null;
+class SearchCallSkipped extends SearchUnavailableError {}
+
+/** Logs why a vendor call failed (status or reason only, never the key or the query). */
+function unavailable(provider: string, error: unknown, signal?: AbortSignal) {
+  if (signal?.aborted) return new SearchUnavailableError();
+  if (error instanceof SearchUnavailableError) return error;
+  const reason = (error as { reason?: string } | null)?.reason ?? 'unknown';
+  const status = (error as { status?: number } | null)?.status ?? null;
   const streak = (streaks.get(provider) ?? 0) + 1;
   streaks.set(provider, streak);
   console.warn(JSON.stringify({ event: 'search_failed', provider, reason, status }));
-  throw new SearchUnavailableError({ provider, status, reason, streak });
+  return new SearchUnavailableError({ provider, status, reason, streak });
+}
+
+function reportFailure(f: NonNullable<SearchUnavailableError['detail']>, fallbackUsed: boolean) {
+  if (!ALERT_STATUSES.has(f.status ?? 0) && f.streak < OUTAGE_STREAK) return;
+  const reason = f.status ? `http_${f.status}` : f.reason;
+  alertOnce('search_unavailable', `${f.provider}:${reason}`, {
+    provider: f.provider,
+    status: f.status,
+    reason,
+    fallbackUsed,
+  });
+}
+
+function callSearchApi(input: Parameters<typeof callFixedApi>[0], options?: SearchOptions) {
+  options?.signal?.throwIfAborted();
+  if (options?.startProviderCall?.() === false) throw new SearchCallSkipped();
+  return callFixedApi(options?.signal ? { ...input, signal: options.signal } : input);
 }
 
 export function braveSearch(apiKey: string): SearchFn {
@@ -65,11 +93,14 @@ export function braveSearch(apiKey: string): SearchFn {
       const url = new URL('https://api.search.brave.com/res/v1/web/search');
       url.searchParams.set('q', query);
       url.searchParams.set('count', String(options?.count ?? 8));
-      const data = (await callFixedApi({
-        url: url.toString(),
-        headers: { 'x-subscription-token': apiKey, accept: 'application/json' },
-        timeoutMs: 8_000,
-      })) as { web?: { results?: unknown } };
+      const data = (await callSearchApi(
+        {
+          url: url.toString(),
+          headers: { 'x-subscription-token': apiKey, accept: 'application/json' },
+          timeoutMs: 8_000,
+        },
+        options,
+      )) as { web?: { results?: unknown } };
       const results = collect(data?.web?.results, (r) => ({
         url: String(r.url ?? ''),
         title: clean(r.title),
@@ -78,7 +109,7 @@ export function braveSearch(apiKey: string): SearchFn {
       succeeded('brave');
       return results;
     } catch (error) {
-      unavailable('brave', error);
+      throw unavailable('brave', error, options?.signal);
     }
   };
 }
@@ -86,12 +117,15 @@ export function braveSearch(apiKey: string): SearchFn {
 export function serperSearch(apiKey: string): SearchFn {
   return async (query, options) => {
     try {
-      const data = (await callFixedApi({
-        url: 'https://google.serper.dev/search',
-        headers: { 'x-api-key': apiKey },
-        body: { q: query, num: options?.count ?? 8 },
-        timeoutMs: 8_000,
-      })) as { organic?: unknown };
+      const data = (await callSearchApi(
+        {
+          url: 'https://google.serper.dev/search',
+          headers: { 'x-api-key': apiKey },
+          body: { q: query, num: options?.count ?? 8 },
+          timeoutMs: 8_000,
+        },
+        options,
+      )) as { organic?: unknown };
       const results = collect(data?.organic, (r) => ({
         url: String(r.link ?? ''),
         title: clean(r.title),
@@ -100,7 +134,7 @@ export function serperSearch(apiKey: string): SearchFn {
       succeeded('serper');
       return results;
     } catch (error) {
-      unavailable('serper', error);
+      throw unavailable('serper', error, options?.signal);
     }
   };
 }
@@ -115,11 +149,14 @@ export function serpApiSearch(apiKey: string): SearchFn {
       url.searchParams.set('q', query);
       url.searchParams.set('num', String(options?.count ?? 8));
       url.searchParams.set('api_key', apiKey);
-      const data = (await callFixedApi({
-        url: url.toString(),
-        headers: {},
-        timeoutMs: 12_000,
-      })) as {
+      const data = (await callSearchApi(
+        {
+          url: url.toString(),
+          headers: {},
+          timeoutMs: 12_000,
+        },
+        options,
+      )) as {
         organic_results?: unknown;
       };
       const results = collect(data?.organic_results, (r) => ({
@@ -130,7 +167,7 @@ export function serpApiSearch(apiKey: string): SearchFn {
       succeeded('serpapi');
       return results;
     } catch (error) {
-      unavailable('serpapi', error);
+      throw unavailable('serpapi', error, options?.signal);
     }
   };
 }
@@ -155,27 +192,83 @@ export function exaSearch(apiKey: string): SearchFn {
   return async (query, options) => {
     try {
       const { text, domains } = exaQuery(query);
-      const data = (await callFixedApi({
-        url: 'https://api.exa.ai/search',
-        headers: { 'x-api-key': apiKey },
-        body: {
-          query: text,
-          type: 'auto',
-          numResults: options?.count ?? 8,
-          contents: { highlights: { maxCharacters: 400 } },
-          ...(domains.length > 0 ? { includeDomains: domains } : {}),
+      const data = (await callSearchApi(
+        {
+          url: 'https://api.exa.ai/search',
+          headers: { 'x-api-key': apiKey },
+          body: {
+            query: text,
+            type: 'auto',
+            numResults: options?.count ?? 8,
+            contents: { highlights: { maxCharacters: 400 } },
+            ...(domains.length > 0 ? { includeDomains: domains } : {}),
+          },
+          timeoutMs: 10_000,
         },
-        timeoutMs: 10_000,
-      })) as { results?: unknown };
-      const results = collect(data?.results, (r) => ({
-        url: String(r.url ?? ''),
-        title: clean(r.title),
-        snippet: clean(Array.isArray(r.highlights) ? r.highlights.join(' ') : r.text),
-      }));
+        options,
+      )) as { results?: unknown };
+      const results = exaResults(data?.results);
       succeeded('exa');
       return results;
     } catch (error) {
-      unavailable('exa', error);
+      throw unavailable('exa', error, options?.signal);
+    }
+  };
+}
+
+function exaResults(rows: unknown): SearchResult[] {
+  return collect(rows, (r) => ({
+    url: String(r.url ?? ''),
+    title: clean(r.title),
+    snippet: clean(Array.isArray(r.highlights) ? r.highlights.join(' ') : r.text),
+  }));
+}
+
+export function exaPeopleSearch(apiKey: string): PeopleSearchFn {
+  const provider = 'exa_people';
+  const search = withCache(async (query, options) => {
+    try {
+      const data = (await callSearchApi(
+        {
+          url: 'https://api.exa.ai/search',
+          headers: { 'x-api-key': apiKey },
+          body: {
+            query,
+            category: 'people',
+            numResults: options?.count ?? 10,
+            contents: { highlights: { maxCharacters: 400 } },
+            includeDomains: ['linkedin.com/in'],
+          },
+          timeoutMs: 10_000,
+        },
+        options,
+      )) as { results?: unknown };
+      const results = exaResults(data?.results);
+      succeeded(provider);
+      return results;
+    } catch (error) {
+      throw unavailable(provider, error, options?.signal);
+    }
+  });
+
+  return async ({ name, altName, company, title, place }, options) => {
+    const query = [
+      `Find the LinkedIn profile for ${name}${altName ? ` (also written ${altName})` : ''}${company ? ` at ${company}` : ''}.`,
+      title && `Job title: ${title}.`,
+      place && `Location: ${place}.`,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    try {
+      return await search(query, options);
+    } catch (error) {
+      const detail = error instanceof SearchUnavailableError ? error.detail : undefined;
+      if (detail) {
+        const report = (fallbackUsed: boolean) => reportFailure(detail, fallbackUsed);
+        if (options?.deferFailureAlert) options.deferFailureAlert(report);
+        else report(false);
+      }
+      throw error;
     }
   };
 }
@@ -261,28 +354,25 @@ export function withFallback(...searches: (SearchFn | null)[]): SearchFn | null 
     const failures: NonNullable<SearchUnavailableError['detail']>[] = [];
     try {
       for (const search of chain) {
+        if (options?.signal?.aborted) throw new SearchUnavailableError();
         try {
           const results = await search(query, options);
           answered = true;
           if (results.length > 0) return results;
         } catch (error) {
           if (!(error instanceof SearchUnavailableError)) throw error;
+          if (error instanceof SearchCallSkipped) {
+            if (answered) return [];
+            throw error;
+          }
           if (error.detail) failures.push(error.detail);
         }
       }
     } finally {
       // Staff are told after the chain has run, so the alert can say whether a fallback answered.
-      for (const f of failures) {
-        if (!ALERT_STATUSES.has(f.status ?? 0) && f.streak < OUTAGE_STREAK) continue;
-        const reason = f.status ? `http_${f.status}` : f.reason;
-        alertOnce('search_unavailable', `${f.provider}:${reason}`, {
-          provider: f.provider,
-          status: f.status,
-          reason,
-          fallbackUsed: answered,
-        });
-      }
+      for (const f of failures) reportFailure(f, answered);
     }
+    if (options?.signal?.aborted) throw new SearchUnavailableError();
     if (!answered) {
       const providers = [...new Set(failures.map((f) => f.provider))];
       alertOnce('search_all_down', 'all', { providers });

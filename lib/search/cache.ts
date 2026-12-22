@@ -10,12 +10,13 @@ export function withCache(search: SearchFn, ttlMs = 10 * 60_000, max = 200): Sea
   const entries = new Map<string, { at: number; results: Awaited<ReturnType<SearchFn>> }>();
 
   return async (query, options) => {
+    options?.signal?.throwIfAborted();
     const key = `${options?.count ?? ''}|${query}`;
     const hit = entries.get(key);
     if (!options?.bypassCache && hit && Date.now() - hit.at < ttlMs) return hit.results;
 
     const results = await search(query, options);
-    if (results.length > 0) {
+    if (results.length > 0 && !options?.signal?.aborted) {
       if (entries.size >= max) entries.delete(entries.keys().next().value as string);
       entries.set(key, { at: Date.now(), results });
     }

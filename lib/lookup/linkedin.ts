@@ -1,5 +1,11 @@
 import type { DecisionClient } from '@/lib/decisions/client';
-import { SearchUnavailableError, type SearchFn } from '@/lib/search/types';
+import {
+  SearchUnavailableError,
+  type PeopleSearchFn,
+  type SearchFn,
+  type SearchOptions,
+  type SearchResult,
+} from '@/lib/search/types';
 import { decisionText, RESULT_RULE } from './decision';
 
 /**
@@ -162,14 +168,25 @@ const POOL = 15;
 const WAVE_MS = 12_000;
 /** Both waves together stay inside this; the looser wave gets whatever the first one left. */
 const TOTAL_MS = 20_000;
+const PEOPLE_FIRST_WAVE_MS = 3_000;
+const PEOPLE_TOTAL_MS = 5_000;
+const LOOSE_WAVE_MIN_MS = 1_500;
+const MAX_PROVIDER_CALLS = 8;
 
 type Settled<T> = PromiseSettledResult<T> | { status: 'timeout' };
 
 /** The promise's outcome, or "timeout" if it has not settled within ms. */
-async function settleWithin<T>(pending: Promise<T>, ms: number): Promise<Settled<T>> {
+async function settleWithin<T>(
+  pending: Promise<T>,
+  ms: number,
+  controller?: AbortController,
+): Promise<Settled<T>> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<Settled<T>>((resolve) => {
-    timer = setTimeout(() => resolve({ status: 'timeout' }), ms);
+    timer = setTimeout(() => {
+      resolve({ status: 'timeout' });
+      controller?.abort();
+    }, ms);
   });
   try {
     return await Promise.race([
@@ -182,6 +199,16 @@ async function settleWithin<T>(pending: Promise<T>, ms: number): Promise<Settled
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function settleBefore<T>(
+  run: (signal: AbortSignal) => Promise<T>,
+  deadline: number,
+): Promise<Settled<T>> {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) return { status: 'timeout' };
+  const controller = new AbortController();
+  return settleWithin(run(controller.signal), remaining, controller);
 }
 
 /** "Bluewave Logistics Limited" -> "Bluewave Logistics": profiles rarely carry the legal suffix. */
@@ -207,31 +234,49 @@ export function phrase(text: string): string {
 export type LeadContext = { niche?: string | null; problems?: string[] };
 
 export async function findLinkedInProfile(input: {
-  search: SearchFn;
+  search: SearchFn | null;
+  peopleSearch?: PeopleSearchFn;
+  onProviderCalls?: (count: number) => void;
   decision: DecisionClient | null;
   likelyMin?: number;
   name: string;
   /** The standard romanisation of a non-Latin name from a card scan: profiles are often in Latin. */
   altName?: string | null;
   company?: string | null;
+  title?: string;
+  place?: string;
   /** The industry and problems picked on the capture screen: they help order namesakes. */
   context?: LeadContext;
   /** Per search wave; tests shorten it. */
   waveMs?: number;
 }): Promise<ProfileLookup> {
   const likelyMin = input.decision ? (input.likelyMin ?? LIKELY_MIN) : LIKELY_MIN;
-  const waveMs = input.waveMs ?? WAVE_MS;
   const startedAt = Date.now();
+  const { search, peopleSearch } = input;
+  const waveMs = input.waveMs ?? WAVE_MS;
+  const deadline = startedAt + (peopleSearch ? PEOPLE_TOTAL_MS : TOTAL_MS);
+  const firstDeadline = startedAt + Math.min(waveMs, PEOPLE_FIRST_WAVE_MS);
+  let incomplete = false;
+  let providerCalls = 0;
+  if (peopleSearch) input.onProviderCalls?.(0);
+  const startProviderCall = () => {
+    if (providerCalls >= MAX_PROVIDER_CALLS) {
+      incomplete = true;
+      return false;
+    }
+    providerCalls++;
+    input.onProviderCalls?.(providerCalls);
+    return true;
+  };
+  const searchBefore = (run: (options: SearchOptions) => Promise<SearchResult[]>, until: number) =>
+    settleBefore(async (signal) => run({ count: 10, signal, startProviderCall }), until);
   const company = input.company?.trim() ? searchCompany(input.company.trim()) : null;
   // Two shapes, measured on 8 well-known people (2026-09-29): the plain phrase query
   // found more profiles; the site: one finds others. Both run together and BOTH are kept:
   // keeping only the plain one let a single namesake hide the right person (review 2026-12-04).
   const plain = `"${phrase(input.name)}"${company ? ` "${phrase(company)}"` : ''} LinkedIn`;
   const scoped = `site:linkedin.com/in "${phrase(input.name)}"${company ? ` "${phrase(company)}"` : ''}`;
-  // A failure of one query must not sink the lookup: the other still answers. Only when
-  // neither answered is the search "unavailable". Each query gets the same time limit, so
-  // neither vendor can hold the whole lookup; but a query that was cut off may have held a
-  // second person of that name, so then nothing is recommended as "Likely" (the rep picks).
+  // A failed or cut-off query may have hidden a namesake, so the rep picks from any answers.
   const alt = input.altName?.trim();
   const altName = alt && alt.toLowerCase() !== input.name.trim().toLowerCase() ? alt : null;
   const names = altName ? [input.name, altName] : [input.name];
@@ -244,29 +289,50 @@ export async function findLinkedInProfile(input: {
     names
       .map((n) => nameRelation(n, candidate))
       .reduce((best, r) => (order.indexOf(r) < order.indexOf(best) ? r : best), 'different');
-  const firstWave = await Promise.all(
-    queries.map((q) => settleWithin(input.search(q, { count: 10 }), waveMs)),
-  );
+  const firstSearches = search
+    ? queries.map((q) =>
+        peopleSearch
+          ? searchBefore((options) => search(q, options), firstDeadline)
+          : settleWithin(search(q, { count: 10 }), waveMs),
+      )
+    : [];
+  const ordinaryCount = firstSearches.length;
+  let reportPeopleFailure: ((fallbackUsed: boolean) => void) | undefined;
+  if (peopleSearch) {
+    const person = { name: input.name, altName, company, title: input.title, place: input.place };
+    firstSearches.push(
+      searchBefore(
+        (options) =>
+          peopleSearch(person, {
+            ...options,
+            deferFailureAlert: (report) => {
+              reportPeopleFailure = report;
+            },
+          }),
+        firstDeadline,
+      ),
+    );
+  }
+  const firstWave = await Promise.all(firstSearches);
+  reportPeopleFailure?.(firstWave.slice(0, ordinaryCount).some((r) => r.status === 'fulfilled'));
   if (!firstWave.some((r) => r.status === 'fulfilled')) {
     const failed = firstWave.find((r) => r.status === 'rejected');
     throw failed ? failed.reason : new SearchUnavailableError();
   }
-  let incomplete = firstWave.some((r) => r.status !== 'fulfilled');
+  if (firstWave.some((r) => r.status !== 'fulfilled')) incomplete = true;
   let results = firstWave.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
 
   // No profile with this person's exact name yet (a nickname, a typo, a middle name, a
   // company the profile does not mention, or a different spelling of it): ask looser
-  // questions at once. One drops the company; the other keeps only the surname exact, so Tom
-  // finds Thomas and Zaid finds Zaidh. Skipped when the first wave was already slow: the
-  // route stops at 30s. A slow first wave no longer skips it: it just gets the time left
-  // of TOTAL_MS (a slow vendor is exactly when the loose search finds Zaid -> Zaidh).
+  // questions at once. One drops the company; the other keeps only the surname exact.
   const nameFound = results.some((r) => {
     if (!profileUrl(r.url)) return false;
     const rel = relationTo(splitHeadline(r.title).name);
     return rel === 'same' || rel === 'alias';
   });
-  const looseMs = Math.min(waveMs, TOTAL_MS - (Date.now() - startedAt));
-  if (!nameFound && looseMs > 0) {
+  const looseMs = Math.min(waveMs, deadline - Date.now());
+  if (search && peopleSearch && !nameFound && looseMs < LOOSE_WAVE_MIN_MS) incomplete = true;
+  if (search && !nameFound && (peopleSearch ? looseMs >= LOOSE_WAVE_MIN_MS : looseMs > 0)) {
     const nameTokens = normaliseName(input.name.replace(/'/g, ''));
     const first = nameTokens[0];
     const last = nameTokens.length > 1 ? nameTokens[nameTokens.length - 1] : null;
@@ -291,7 +357,11 @@ export async function findLinkedInProfile(input: {
       }
     }
     const settled = await Promise.all(
-      loose.map((q) => settleWithin(input.search(q, { count: 10 }), looseMs)),
+      loose.map((q) =>
+        peopleSearch
+          ? searchBefore((options) => search(q, options), deadline)
+          : settleWithin(search(q, { count: 10 }), looseMs),
+      ),
     );
     if (settled.some((r) => r.status !== 'fulfilled')) incomplete = true;
     results = [...results, ...settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))];
@@ -341,10 +411,30 @@ export async function findLinkedInProfile(input: {
   // it could be the other half of a tie: no recommendation then (the rep picks).
   if (named.length > POOL) incomplete = true;
 
+  const judge = input.decision;
+  const markIncomplete = () => {
+    incomplete = true;
+  };
+  const judgeBeforeDeadline = async <T>(run: (signal: AbortSignal) => Promise<T>) => {
+    const settled = await settleBefore(async (signal) => run(signal), deadline);
+    if (settled.status === 'fulfilled') return settled.value;
+    incomplete = true;
+    return null;
+  };
+  const decision: DecisionClient | null =
+    peopleSearch && judge
+      ? {
+          pick: (request) =>
+            judgeBeforeDeadline((signal) => judge.pick(request, signal, markIncomplete)),
+          yes: (request) =>
+            judgeBeforeDeadline((signal) => judge.yes(request, signal, markIncomplete)),
+        }
+      : judge;
+
   const candidates = await Promise.all(
     pool.map(async (p): Promise<ProfileCandidate> => {
       const company$ = await companyRelation(
-        input.decision,
+        decision,
         company,
         p.rest,
         p.snippet,
@@ -358,7 +448,7 @@ export async function findLinkedInProfile(input: {
       let score = base.score;
       if (base.label === 'ambiguous') {
         const fit = await industryFit(
-          input.decision,
+          decision,
           input.context,
           redactNames(
             `${p.rest}. ${p.snippet}`,

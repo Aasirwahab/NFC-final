@@ -1,10 +1,17 @@
 import 'server-only';
 import { env } from '@/lib/env';
+import { peopleSearchKey } from '@/lib/env.schema';
 import { withCache } from './cache';
-import { searchFor, withFallback } from './providers';
-import type { SearchFn } from './types';
+import { exaPeopleSearch, searchFor, withFallback } from './providers';
+import type { PeopleSearchFn, SearchFn } from './types';
 
 let cached: SearchFn | null | undefined;
+let cachedPeople: PeopleSearchFn | undefined;
+
+export function peopleSearchClient(): PeopleSearchFn | undefined {
+  const key = peopleSearchKey(env);
+  if (key) return (cachedPeople ??= exaPeopleSearch(key));
+}
 
 export function searchClient(): SearchFn | null {
   if (cached === undefined) {

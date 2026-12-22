@@ -189,6 +189,13 @@ export const serverEnvSchema = z
       z.enum(['brave', 'serper', 'serpapi', 'exa']).optional(),
     ),
     SEARCH_FALLBACK2_API_KEY: blankAsUnset(z.string().optional()),
+    PEOPLE_SEARCH_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+    EXA_API_KEY: blankAsUnset(z.string().optional()),
 
     // Set by Vercel on every deployment. Absent locally.
     VERCEL_ENV: blankAsUnset(z.enum(['production', 'preview', 'development']).optional()),
@@ -373,6 +380,15 @@ export const serverEnvSchema = z
       });
     }
 
+    if (vars.PEOPLE_SEARCH_ENABLED && !peopleSearchKey(vars)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EXA_API_KEY'],
+        message:
+          'PEOPLE_SEARCH_ENABLED=true requires an Exa key here or in a configured Exa search provider',
+      });
+    }
+
     if (vars.VERCEL_ENV === 'production') {
       for (const key of ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN'] as const) {
         if (!vars[key]) {
@@ -442,6 +458,18 @@ export const clientEnvSchema = z.object({
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
 export type ClientEnv = z.infer<typeof clientEnvSchema>;
+
+export function peopleSearchKey(vars: ServerEnv): string | undefined {
+  return (
+    vars.EXA_API_KEY?.trim() ||
+    (vars.SEARCH_PROVIDER === 'exa' ? vars.SEARCH_API_KEY?.trim() : undefined) ||
+    (vars.SEARCH_FALLBACK_PROVIDER === 'exa' ? vars.SEARCH_FALLBACK_API_KEY?.trim() : undefined) ||
+    (vars.SEARCH_FALLBACK2_PROVIDER === 'exa'
+      ? vars.SEARCH_FALLBACK2_API_KEY?.trim()
+      : undefined) ||
+    undefined
+  );
+}
 
 /** Shared formatter so the build-time checker and the runtime report identically. */
 export function formatEnvIssues(error: z.ZodError): string {

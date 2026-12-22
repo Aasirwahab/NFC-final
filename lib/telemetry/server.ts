@@ -8,6 +8,7 @@ const journeys = ['scan', 'save', 'linkedin_lookup'] as const;
 type Journey = (typeof journeys)[number];
 type RequestTimer = Pick<ReturnType<typeof startTimer>, 'step' | 'endStep'> & {
   model(id: string): void;
+  providerCalls(count: number): void;
 };
 
 const requestTimers = new AsyncLocalStorage<RequestTimer>();
@@ -25,6 +26,7 @@ function writeTiming(
         total: number;
         outcome: number | 'error';
         model?: string;
+        providerCalls?: number;
       },
 ) {
   try {
@@ -43,6 +45,7 @@ export async function withTiming(
   if (!enabled || !journeys.includes(journey)) return work();
   const timer = startTimer(clock);
   let model: string | undefined;
+  let providerCalls: number | undefined;
   let response: Response | undefined;
   try {
     response = await work({
@@ -53,6 +56,9 @@ export async function withTiming(
         if (typeof id === 'string' && /^[\w.-]+\/[\w.:-]+$/.test(id) && id.length <= 120)
           model = id;
       },
+      providerCalls(count) {
+        if (Number.isSafeInteger(count) && count >= 0) providerCalls = count;
+      },
     });
     return response;
   } finally {
@@ -60,7 +66,7 @@ export async function withTiming(
       const result = timer.finish();
       const status = response?.status;
       const outcome = status !== undefined && Number.isFinite(status) ? status : 'error';
-      if (result) writeTiming({ journey, ...result, outcome, model });
+      if (result) writeTiming({ journey, ...result, outcome, model, providerCalls });
     } catch {
       // Preserve the response or error even if timing fails.
     }
