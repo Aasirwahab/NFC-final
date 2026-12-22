@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { fail, json, readJson, withRep } from '@/lib/api';
+import { env } from '@/lib/env';
 import { spendDailyBudget } from '@/lib/security/budget';
 import { jevClient } from '@/lib/jev/server';
 import { findLinkedInProfile } from '@/lib/lookup/linkedin';
@@ -7,6 +8,8 @@ import { profileSearchable } from '@/lib/lookup/picker-state';
 import { checkRateLimit } from '@/lib/security/rate-limit';
 import { searchClient } from '@/lib/search/server';
 import { SearchUnavailableError } from '@/lib/search/types';
+import type { RepIdentity } from '@/lib/db/server';
+import { requestTiming, timed } from '@/lib/telemetry/server';
 
 const bodySchema = z
   .object({
@@ -29,23 +32,32 @@ export const maxDuration = 30;
  * search-result text only (LinkedIn is never fetched). Nothing returned here is
  * stored: the rep taps one and only that link is saved with the lead.
  */
-export const POST = withRep(async (rep, request) => {
+export const POST = timed('linkedin_lookup', withRep(lookupLinkedIn));
+
+async function lookupLinkedIn(rep: RepIdentity, request: Request) {
+  const timer = requestTiming();
+  timer?.step('body');
   const parsed = bodySchema.safeParse(await readJson(request));
   if (!parsed.success) return fail('invalid_request', 400);
 
   const search = searchClient();
   if (!search) return fail('search_not_configured', 501);
 
+  timer?.step('rate_limit');
   const limit = await checkRateLimit('lookup', rep.userId);
   if (!limit.allowed) return fail('rate_limited', 429);
 
+  timer?.step('budget');
   const over = await spendDailyBudget(rep.userId, 'lookups');
   if (over) return over;
 
+  timer?.step('lookup');
   try {
+    const jev = jevClient();
+    if (timer && jev) timer.model(env.JEV_MODEL);
     const lookup = await findLinkedInProfile({
       search,
-      jev: jevClient(),
+      jev,
       name: parsed.data.name,
       altName: parsed.data.altName,
       company: parsed.data.company ?? null,
@@ -56,4 +68,4 @@ export const POST = withRep(async (rep, request) => {
     if (error instanceof SearchUnavailableError) return fail('search_unavailable', 502);
     throw error;
   }
-});
+}

@@ -385,6 +385,7 @@ export default async function EditSessionPage({
           cardActivity={card?.code ? cardActivity : undefined}
           events={events.map((e) => ({ id: e.id, name: e.name }))}
           lookupEnabled={Boolean(env.SEARCH_PROVIDER)}
+          timingsEnabled={env.TIMINGS_ENABLED}
           scanEnabled={visionModel() !== null}
           aiEnabled={!chatUsesMock()}
           justRegistered={registered === '1'}

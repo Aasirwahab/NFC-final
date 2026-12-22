@@ -229,6 +229,14 @@ export const serverEnvSchema = z
         .transform((v) => v === 'true'),
     ),
 
+    /** Request and browser timing logs. */
+    TIMINGS_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+
     // Queue tuning, changeable without a code change (§25.3).
     JOB_CONCURRENCY: blankAsUnset(z.coerce.number().int().min(1).max(50).default(4)),
     JOB_BATCH: blankAsUnset(z.coerce.number().int().min(1).max(100).default(10)),

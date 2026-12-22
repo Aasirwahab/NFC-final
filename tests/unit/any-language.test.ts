@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ generateText: vi.fn(), find: vi.fn() }));
+vi.mock('@/lib/env', () => ({ env: { TIMINGS_ENABLED: false } }));
 vi.mock('ai', () => ({
   generateText: mocks.generateText,
   Output: { object: (o: unknown) => o },

@@ -1,5 +1,6 @@
 'use client';
 
+import { browserTiming } from '@/lib/telemetry/client';
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QuickWheel } from './quick-wheel';
 import { ScanRecovery } from './scan-recovery';
@@ -106,6 +107,7 @@ export function DetailsForm({
   events,
   lookupEnabled,
   scanEnabled,
+  timingsEnabled,
   aiEnabled,
   justRegistered,
   reach,
@@ -129,6 +131,7 @@ export function DetailsForm({
   lookupEnabled: boolean;
   /** True when photos without a contact QR can be sent to the card reader. */
   scanEnabled: boolean;
+  timingsEnabled?: boolean;
   aiEnabled: boolean;
   justRegistered: boolean;
   /** The "Reach by" follow-up block; when present it replaces the channel shortcut icons. */
@@ -613,6 +616,8 @@ export function DetailsForm({
     const sentDraft = draftNow;
     // Another tab may write a newer draft to the same key while this save is in flight.
     const storedAtStart = readStoredDraft(draftKey);
+    const timing = browserTiming(timingsEnabled === true, 'save');
+    let outcome: 'ok' | 'error' = 'error';
     setSaving(true);
     setError(null);
 
@@ -635,6 +640,7 @@ export function DetailsForm({
         { timeoutMs: SAVE_TIMEOUT_MS },
       );
 
+      outcome = 'ok';
       // Typed something while it saved? Keep the draft and say so: that part is not saved yet.
       // The server now holds what was sent, so the draft is measured against that: a reload
       // keeps the newer typing instead of reverting to the old baseline.
@@ -698,6 +704,7 @@ export function DetailsForm({
       }
     } finally {
       setSaving(false);
+      timing?.finish(outcome);
     }
   }
 
@@ -991,6 +998,7 @@ export function DetailsForm({
           }}
           sessionId={session.id}
           scanEnabled={scanEnabled}
+          timingsEnabled={timingsEnabled}
           onScan={(card: ScanFields) => {
             // Never overwrite typing: fill what is empty NOW, tick what agrees, ask about the rest.
             const now = latest.current;
@@ -1729,10 +1737,12 @@ function CardScan({
   confirm,
   sessionId,
   scanEnabled,
+  timingsEnabled,
   onScan,
 }: {
   sessionId: string;
   scanEnabled: boolean;
+  timingsEnabled?: boolean;
   linkedin: string;
   onManual: (id: 'email' | 'linkedin' | 'phone') => void;
   confirm: (url: string) => void;
@@ -1761,6 +1771,8 @@ function CardScan({
     if (file) await read(file, event.target === profilePicker.current);
   }
   async function read(file: File, profile: boolean) {
+    const timing = browserTiming(timingsEnabled === true, 'scan');
+    let outcome: 'ok' | 'error' | 'empty' = 'error';
     setIsProfile(profile);
     const mine = ++epoch.current;
     setRetry(file);
@@ -1769,26 +1781,34 @@ function CardScan({
     setMessage(null);
     try {
       // A QR code is read here, free, before any photo is uploaded.
+      timing?.step('qr_read');
       const qr = await readQrFromPhoto(file);
+      timing?.endStep();
       if (stale()) return;
       if (qr.kind === 'linkedin') {
+        outcome = 'ok';
         setRetry(null);
         onScan({ ...NO_CARD, linkedin: qr.url });
         setMessage('From their LinkedIn QR. Check it below.');
         return;
       }
       if (qr.kind === 'vcard') {
+        outcome = 'ok';
         setRetry(null);
         onScan({ ...qr.card, linkedin: qr.linkedin });
         setMessage('From their contact QR. Tap any field below to correct it.');
         return;
       }
       if (!scanEnabled) {
+        outcome = 'empty';
         setMessage('No LinkedIn or contact QR found. Try a clearer photo or type their details.');
         return;
       }
+      timing?.step('shrink');
       const blob = await shrinkToJpeg(file, 1400);
+      timing?.endStep();
       if (stale()) return;
+      timing?.step('upload_wait');
       const read = await apiUpload<ScanFields>(
         profile ? '/api/capture/card?source=profile' : '/api/capture/card',
         blob,
@@ -1796,6 +1816,7 @@ function CardScan({
           timeoutMs: CARD_UPLOAD_TIMEOUT_MS,
         },
       );
+      timing?.endStep();
       if (stale()) return;
       // A plain link in a QR is only a website to offer; the photo may still be a whole card.
       const card =
@@ -1810,6 +1831,7 @@ function CardScan({
         card.phone,
         card.website,
       ].filter(Boolean).length;
+      outcome = found > 0 ? 'ok' : 'empty';
       if (found > 0) {
         setRetry(null);
         onScan(card);
@@ -1839,6 +1861,7 @@ function CardScan({
       );
     } finally {
       if (!stale()) setScanning(false);
+      timing?.finish(stale() ? 'stale' : outcome);
     }
   }
 

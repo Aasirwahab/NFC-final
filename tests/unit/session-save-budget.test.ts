@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   } | null,
   nullChecks: [] as [string, unknown][],
 }));
+vi.mock('@/lib/env', () => ({ env: { TIMINGS_ENABLED: false } }));
 vi.mock('@/lib/ai/models', () => ({ enrichmentDisabled: () => mocks.disabled }));
 vi.mock('@/lib/enrich/person/flag', () => ({ personEnrichOn: () => false }));
 vi.mock('@/lib/auth/approval', () => ({ repMayUseApp: async () => true }));

@@ -15,6 +15,8 @@ import {
 import { CONVERSATION_REQUIRED, hasConversation } from '@/lib/domain/pitch';
 import { isUuid } from '@/lib/domain/ids';
 import { personEnrichOn } from '@/lib/enrich/person/flag';
+import type { RepIdentity } from '@/lib/db/server';
+import { requestTiming, timed } from '@/lib/telemetry/server';
 
 function kickEnrichmentAfterResponse(sessionId: string) {
   // The minute-by-minute cron handles jobs if the after() kick is missed.
@@ -52,6 +54,8 @@ function queueProfileAfterResponse(userId: string, sessionId: string, linkedinUr
   });
 }
 
+type PatchContext = { params: Promise<{ id: string }> };
+
 /**
  * PATCH /api/sessions/[id] — add or edit details (spec §15.2).
  *
@@ -62,9 +66,13 @@ function queueProfileAfterResponse(userId: string, sessionId: string, linkedinUr
  * Editing an already-enriched session re-queues it: the lifecycle explicitly
  * allows edit -> regenerate (§10.2). There is no "locked after save".
  */
-export const PATCH = withRep(async (rep, request, context: { params: Promise<{ id: string }> }) => {
+export const PATCH = timed('save', withRep(saveSession));
+
+async function saveSession(rep: RepIdentity, request: Request, context: PatchContext) {
+  const timer = requestTiming();
   const { id } = await context.params;
 
+  timer?.step('validate');
   const body = await readJson(request);
   const parsed = sessionDetailsSchema.safeParse(body);
   let details = parsed.success ? parsed.data : null;
@@ -92,6 +100,7 @@ export const PATCH = withRep(async (rep, request, context: { params: Promise<{ i
   // A malformed id must not spend the budget.
   if (!isUuid(id)) return fail('invalid_request', 400);
 
+  timer?.step('lookup');
   const conversational = hasConversation(details);
   if (!conversational) {
     const live = await liveRepSession(rep.userId, id);
@@ -146,9 +155,11 @@ export const PATCH = withRep(async (rep, request, context: { params: Promise<{ i
     }
 
     // A denial still saves the details and lets the page fall back to its template.
+    timer?.step('budget');
     enqueue = (await spendDailyBudget(rep.userId, 'enrichment')) === null;
   }
 
+  timer?.step('save');
   const saveDetails = () =>
     db.rpc('save_session_details', {
       p_session_id: id,
@@ -180,7 +191,7 @@ export const PATCH = withRep(async (rep, request, context: { params: Promise<{ i
   // T-068: the LinkedIn facts are fetched off the save's critical path and never block it.
   queueProfileAfterResponse(rep.userId, id, details.linkedin_url);
   return json({ session });
-});
+}
 
 /**
  * DELETE /api/sessions/[id] — remove a lead completely (spec §23, Phase 7).
