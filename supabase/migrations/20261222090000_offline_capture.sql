@@ -2,16 +2,17 @@
 -- Drop the new create_rep_lead, create_card_free_lead and save_session_details signatures.
 -- Restore their prior bodies/grants, lock_session_tree and pick_event(uuid, boolean) from 20261210023358.
 -- Drop pick_event(uuid, boolean, timestamptz). Restore purge_expired_sessions from
--- 20261210050000. Drop sessions.offline_save_id and deleted_session_markers.
+-- 20261210050000 and purge_backlog_exists from 20261209097000.
+-- Drop sessions.offline_save_id and deleted_session_markers.
 
--- Drafts stop sending after 30 days from capture. Keep markers for 60 days
--- from removal to cover that retry horizon with room for clock skew and delays.
+-- New leads accept captures less than 30 days old. Keep owner-scoped removal
+-- markers for 60 days to cover ordinary offline retries.
 create table public.deleted_session_markers (
-  session_id uuid primary key,
+  session_id uuid not null,
   user_id uuid not null references auth.users(id) on delete cascade,
-  deleted_at timestamptz not null default clock_timestamp()
+  deleted_at timestamptz not null default clock_timestamp(),
+  primary key (user_id, session_id)
 );
-create index deleted_session_markers_user_idx on public.deleted_session_markers(user_id);
 create index deleted_session_markers_age_idx on public.deleted_session_markers(deleted_at);
 alter table public.deleted_session_markers enable row level security;
 revoke all on public.deleted_session_markers from public, anon, authenticated, service_role;
@@ -28,9 +29,14 @@ begin
   end if;
   -- Account erasure cascades existing markers. Its session cascade cannot leave
   -- a marker owned by the deleted account, and the creator requires a live account.
+  -- The cascade locks the user before its sessions. This trigger already holds the
+  -- session row, so fail fast (55P03, retry the transaction) if taking key share
+  -- would wait. When called by the cascade itself the user is already absent.
+  perform 1 from auth.users where id = old.user_id for key share nowait;
+  if not found then return null; end if;
   insert into public.deleted_session_markers (session_id, user_id)
-    select old.id, old.user_id from auth.users where id = old.user_id
-  on conflict (session_id) do update set deleted_at = excluded.deleted_at;
+  values (old.id, old.user_id)
+  on conflict (user_id, session_id) do update set deleted_at = excluded.deleted_at;
   return null;
 end $fn$;
 revoke execute on function public.mark_permanent_session_removal() from public, anon, authenticated, service_role;
@@ -143,7 +149,10 @@ begin
   -- An FK cascade or direct delete also serializes on the physical row. Read the
   -- marker under a fresh snapshot after waiting for any such delete to commit.
   select * into v_session from public.sessions where id = p_session_id for update;
-  if exists (select 1 from public.deleted_session_markers where session_id = p_session_id) then
+  if exists (
+    select 1 from public.deleted_session_markers
+     where user_id = v_user and session_id = p_session_id
+  ) then
     raise exception 'lead_deleted' using errcode = 'P5A01';
   end if;
   if v_session.id is not null then
@@ -156,12 +165,13 @@ begin
     if v_session.erasure_requested_at is not null then
       raise exception 'lead_conflict' using errcode = 'P5A02';
     end if;
+    return v_session.id;
   end if;
-  if not isfinite(v_at) or v_at > statement_timestamp()
-     or v_at < statement_timestamp() - interval '720 hours' then
+  if not isfinite(v_at) or v_at <= statement_timestamp() - interval '720 hours' then
     raise exception 'invalid_captured_at' using errcode = 'P5A04';
   end if;
-  if v_session.id is not null then return p_session_id; end if;
+  -- Even a severely mis-set phone clock should not stop a rep recording someone.
+  v_at := least(v_at, statement_timestamp());
 
   v_event := public.pick_event(v_user, true, v_at);
   update public.events
@@ -219,7 +229,10 @@ begin
   select * into v_session from public.sessions
    where id = p_session_id and user_id = p_user_id and status = 'active'
      and erasure_requested_at is null for update;
-  if exists (select 1 from public.deleted_session_markers where session_id = p_session_id) then
+  if exists (
+    select 1 from public.deleted_session_markers
+     where user_id = p_user_id and session_id = p_session_id
+  ) then
     raise exception 'lead_deleted' using errcode = 'P5A01';
   end if;
   if v_session.id is null then
@@ -351,9 +364,6 @@ begin
   -- TRIES the card and session locks, so it never waits on an advisory lock while it holds rows.
   perform public.lock_bookings();
 
-  delete from public.deleted_session_markers
-   where deleted_at < p_now - interval '1440 hours';
-
   -- An approved pilot request is an active access grant.
   delete from public.early_access_requests
    where approved_at is null
@@ -456,5 +466,41 @@ begin
   delete from public.card_leads
    where greatest(created_at, consent_at) < p_now - make_interval(months => p_months);
 
+  -- Take marker row locks last so an account cascade waiting for a marker
+  -- never blocks any further work in this transaction. Preserve markers written
+  -- by this pass even when p_now advances the retention cutoff in a test.
+  with expired as (
+    select user_id, session_id from public.deleted_session_markers
+     where deleted_at < p_now - interval '1440 hours'
+       and deleted_at < statement_timestamp()
+     order by deleted_at, user_id, session_id
+     limit p_limit for update skip locked
+  )
+  delete from public.deleted_session_markers m using expired e
+   where m.user_id = e.user_id and m.session_id = e.session_id;
+
   return v_count;
 end $fn$;
+
+create or replace function public.purge_backlog_exists(p_months int, p_now timestamptz default now())
+returns boolean
+language sql stable security definer
+set search_path = public, pg_temp
+as $fn$
+  select exists (
+    select 1 from public.deleted_session_markers
+     where deleted_at < p_now - interval '1440 hours'
+  ) or exists (
+    select 1 from public.sessions s
+     where s.erasure_requested_at <= p_now - interval '168 hours'
+        or (
+          s.erasure_requested_at is null
+          and greatest(s.updated_at, s.registered_at, coalesce(s.first_viewed_at, s.registered_at))
+              < p_now - make_interval(months => p_months)
+          and not exists (
+            select 1 from public.bookings b
+             where b.session_id = s.id and b.status in ('confirmed', 'rescheduled')
+          )
+        )
+  );
+$fn$;

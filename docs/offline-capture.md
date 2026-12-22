@@ -5,9 +5,12 @@
 - While online, bootstrap the owner from the verified app account. Remember only its ID
   for an offline launch. Clear that binding and the rendered form on sign-out or account
   switch. Open offline only after this phone has opened Capture online while signed in.
-- Mount `startOfflineSync({ onSignInRequired, onSettled: refresh, onError })` from
-  `@/lib/offline/browser` in the app shell. Call `runner.stop()` on unmount or account switch.
-  The runner wakes on start, a local save, reconnect, visibility and its timer.
+- Mount `startOfflineSync({ onSignInRequired, onApprovalRequired, onSettled: refresh, onError })`
+  from `@/lib/offline/browser` in the app shell. Call `runner.stop()` on unmount or account switch.
+  The runner wakes on start, a save in the same tab, reconnect, visibility and its 50–70 second timer.
+  Saves in another tab can be picked up on the next timer, reconnect or visibility change.
+  `onSettled` runs after each started pass completes, including a skipped pass when the lock is busy.
+  Stopping cancels the pass and returns its in-flight draft to waiting without a retry penalty.
 - Import `offlineStore` from `@/lib/offline/store`. Set `id = crypto.randomUUID()` and
   `captured_at = new Date().toISOString()` once when starting a person. Keep both on edit.
 - Await `offlineStore.putDraft({ owner, id, captured_at, fields, photos, revision })`.
@@ -21,15 +24,24 @@
   or discards kept photos, acknowledge that choice with `offlineStore.remove(owner, id, revision)`.
   A false result means the entry changed. Refresh and keep the newer draft.
 - Show “Waiting to sync” for waiting and “Syncing…” for creating or saving.
-  Show “Sign in to sync” for `sign_in` or `onSignInRequired`.
+  Show “Sign in to sync” for `sign_in` or `onSignInRequired`. Show “Your account isn't approved yet”
+  when `onApprovalRequired(true)` fires and clear it when it fires with `false`. The runner backs
+  off while approval is pending and keeps drafts available.
   For attention use “This person was removed” (`lead_deleted`),
   “Review this draft” (`lead_conflict` or `lead_changed`),
-  “Check the details” (`invalid_request`), “Draft too old to sync”
-  (`capture_expired` or `invalid_captured_at`), or “Saved. Photos kept on this phone”
-  (`photos_kept`). For other attention codes show “Sync needs attention”.
+  “Check the details” (`invalid_request`), “Check this draft’s capture date”
+  (`invalid_captured_at`), or “Saved. Photos kept on this phone” (`photos_kept`).
+  The server rejects new captures that are non-finite or at least 30 days old, uses server time
+  for future dates, and acknowledges an existing lead before checking its capture date.
+  For other attention codes show “Sync needs attention”.
 - For a rejected write keep the form and show “Phone storage is full”, “Phone storage
   is blocked”, or “Couldn’t save on this phone”. For `changed` show “Draft changed.
   Reopen it before saving.” Show “Saved” once sync completes or the photo-only state appears.
+
+## Migration
+
+The migration holds a write-conflicting lock on `sessions` while it installs the trigger and
+backfills voided sessions. Measure the backfill against a representative session count before a live apply.
 
 ## Proposed offline shell
 

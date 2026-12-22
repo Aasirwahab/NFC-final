@@ -24,13 +24,14 @@ const offlineSave = z.object({
   save_id: z.uuid(),
 });
 
-async function missingSession(db: ReturnType<typeof serviceClient>, id: string) {
+async function missingSession(db: ReturnType<typeof serviceClient>, id: string, owner: string) {
   // Fast lookups can miss a session before the write RPC is reached. Check the
   // service-only markers so the caller also gets the deletion code in this case.
   const { data, error } = await db
     .from('deleted_session_markers')
     .select('session_id')
     .eq('session_id', id)
+    .eq('user_id', owner)
     .maybeSingle();
   if (error) throw new Error(`session marker lookup failed: ${error.message}`);
   return data ? fail('lead_deleted', 410) : fail('session_not_found', 404);
@@ -129,7 +130,7 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
   const conversational = hasConversation(details);
   if (!conversational && !offline) {
     const live = await liveRepSession(rep.userId, id);
-    if (!live) return missingSession(db, id);
+    if (!live) return missingSession(db, id, rep.userId);
     // A card or tap lead with no topic saves too: research and the pitch just do not start.
   }
 
@@ -146,7 +147,7 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
       .is('erasure_requested_at', null)
       .maybeSingle();
     if (liveError) throw new Error(`session lookup failed: ${liveError.message}`);
-    if (!live) return missingSession(db, id);
+    if (!live) return missingSession(db, id, rep.userId);
 
     // Replays and conflicts go straight to the locked RPC without spending
     // another enrichment allowance. The RPC still validates the live revision.
@@ -194,17 +195,23 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
   }
 
   timer?.step('save');
+  const detailsArgs = {
+    p_session_id: id,
+    p_user_id: rep.userId,
+    p_details: details,
+    p_enqueue: enqueue,
+  };
   const saveDetails = () =>
-    db.rpc('save_session_details', {
-      p_session_id: id,
-      p_user_id: rep.userId,
-      p_details: details,
-      p_enqueue: enqueue,
-      ...(offline && {
-        p_expected_revision: offline.expected_revision,
-        p_offline_save_id: offline.save_id,
-      }),
-    });
+    db.rpc(
+      'save_session_details',
+      offline
+        ? {
+            ...detailsArgs,
+            p_expected_revision: offline.expected_revision,
+            p_offline_save_id: offline.save_id,
+          }
+        : detailsArgs,
+    );
   let result = await saveDetails();
   if (result.error?.code === '40001' && result.error.message === 'session_card_changed') {
     result = await saveDetails();
@@ -220,9 +227,8 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
       });
     }
     if ((error.message ?? '').includes('session_not_found')) {
-      // Also covers a voided session and another rep's session: the RPC scopes
-      // by user_id, so there is nothing to distinguish for the caller.
-      return missingSession(db, id);
+      // An owner may have a removal marker even when the session lookup misses.
+      return missingSession(db, id, rep.userId);
     }
     throw new Error(`save_session_details failed: ${error.message}`);
   }

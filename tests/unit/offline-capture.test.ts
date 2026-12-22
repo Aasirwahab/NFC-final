@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { OfflineIdb } from '../helpers/offline-idb';
 import { createOfflineStore } from '@/lib/offline/store';
 import { runSync, SyncFailure, type SyncTransport } from '@/lib/offline/sync';
@@ -272,41 +272,211 @@ it('requests persistence once across tabs and keeps photos after both requests s
   expect(await store.remove(alice, kept.id, kept.revision)).toBe(true);
 });
 
-it('checks account again after save and leaves the acknowledgement recoverable after sign-out', async () => {
+it('checks ownership once per draft and trusts the owner-scoped save acknowledgement', async () => {
+  const store = createOfflineStore(() => new OfflineIdb().factory);
+  const draft = await store.putDraft(newDraft('one'));
+  let owner = alice;
+  const account = vi.fn(async () => owner);
+  await runSync({
+    store,
+    transport: {
+      account,
+      create: async () => {},
+      save: async () => {
+        owner = bob;
+        return 1;
+      },
+    },
+  });
+  expect(account).toHaveBeenCalledTimes(2);
+  expect(await store.get(alice, draft.id)).toBeUndefined();
+});
+
+function newDraft(id: string) {
+  return { id, owner: alice, captured_at: new Date().toISOString(), fields: {}, photos: [] };
+}
+
+it('releases the IndexedDB transaction while a pass is waiting and skips a held lease', async () => {
+  const idb = new OfflineIdb();
+  const first = createOfflineStore(() => idb.factory);
+  const second = createOfflineStore(() => idb.factory);
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const other = vi.fn(async () => {});
+  const running = first.withSyncLock(async () => {
+    entered.resolve();
+    await release.promise;
+  });
+  await entered.promise;
+  const competing = second.withSyncLock(other);
+  const completed = await Promise.race([
+    competing.then(() => true),
+    new Promise<false>((resolve) => setTimeout(() => resolve(false), 50)),
+  ]);
+  release.resolve();
+  await Promise.all([running, competing]);
+  expect(completed).toBe(true);
+  expect(other).not.toHaveBeenCalled();
+});
+
+it('lets another tab take an expired lease and stops the old pass before PATCH', async () => {
   const idb = new OfflineIdb();
   const store = createOfflineStore(() => idb.factory);
-  const id = crypto.randomUUID();
-  await store.putDraft({
-    id,
-    owner: alice,
-    captured_at: new Date().toISOString(),
-    fields: {},
-    photos: [],
-  });
-  let owner = alice;
-  let acknowledgements = 0;
-  let committed: string | undefined;
-  const transport: SyncTransport = {
-    account: async () => owner,
-    create: async (draft) => {
-      expect(draft.owner).toBe(owner);
+  const second = createOfflineStore(() => idb.factory);
+  await store.putDraft(newDraft('one'));
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const save = vi.fn(async () => 1);
+  const clock = vi.spyOn(Date, 'now');
+  const running = runSync({
+    store,
+    transport: {
+      account: async () => alice,
+      create: async () => {
+        entered.resolve();
+        await release.promise;
+      },
+      save,
     },
-    save: async (draft, pending) => {
-      expect(draft.owner).toBe(owner);
-      if (committed) expect(pending.token).toBe(committed);
-      else {
-        committed = pending.token;
-        acknowledgements++;
-        owner = bob;
-      }
-      return 1;
+  });
+  try {
+    await entered.promise;
+    clock.mockReturnValue(Date.now() + 10 * 60_000);
+    const acquired = vi.fn(async () => {});
+    const competing = second.withSyncLock(acquired);
+    const completed = await Promise.race([
+      competing.then(() => true),
+      new Promise<false>((resolve) => setTimeout(() => resolve(false), 50)),
+    ]);
+    release.resolve();
+    await Promise.all([running, competing]);
+    expect(completed).toBe(true);
+    expect(acquired).toHaveBeenCalledOnce();
+    expect(save).not.toHaveBeenCalled();
+  } finally {
+    release.resolve();
+    clock.mockRestore();
+  }
+});
+
+it('restores an aborted save without an attempt or backoff and leaves the next draft untouched', async () => {
+  const idb = new OfflineIdb();
+  const store = createOfflineStore(() => idb.factory);
+  const first = await store.putDraft(newDraft('first'));
+  const second = await store.putDraft(newDraft('second'));
+  const stop = new AbortController();
+  const options = {
+    store,
+    signal: stop.signal,
+    transport: {
+      account: async () => alice,
+      create: async () => {},
+      save: async () => {
+        stop.abort();
+        throw new SyncFailure(0, 'network');
+      },
     },
   };
-  await runSync({ store, transport });
-  expect(await store.get(bob, id)).toBeUndefined();
-  expect(await store.get(alice, id)).toMatchObject({ lastError: 'sign_in', revision: 1 });
-  owner = alice;
-  await runSync({ store, transport });
-  expect(await store.get(alice, id)).toBeUndefined();
-  expect(acknowledgements).toBe(1);
+  await runSync(options);
+  expect(await store.get(alice, first.id)).toMatchObject({
+    state: 'waiting',
+    attempts: 0,
+    nextTry: 0,
+    lastError: null,
+    pending: { revision: 1 },
+  });
+  expect(await store.get(alice, second.id)).toEqual(second);
+});
+
+it('restores the newer draft to waiting when stopped after an edit during create', async () => {
+  const idb = new OfflineIdb();
+  const store = createOfflineStore(() => idb.factory);
+  const first = await store.putDraft(newDraft('first'));
+  const stop = new AbortController();
+  await runSync({
+    store,
+    signal: stop.signal,
+    transport: {
+      account: async () => alice,
+      create: async () => {
+        await store.putDraft({ ...first, fields: { prospect_name: 'Newer' } });
+      },
+      save: async () => {
+        stop.abort();
+        throw new SyncFailure(0, 'network');
+      },
+    },
+  });
+  expect(await store.get(alice, first.id)).toMatchObject({
+    state: 'waiting',
+    attempts: 0,
+    nextTry: 0,
+    revision: 2,
+    fields: { prospect_name: 'Newer' },
+  });
+});
+
+it.each(['create', 'save'] as const)(
+  'recovers from an unexpected %s error and syncs later drafts',
+  async (phase) => {
+    const idb = new OfflineIdb();
+    const store = createOfflineStore(() => idb.factory);
+    const first = await store.putDraft(newDraft('first'));
+    const second = await store.putDraft(newDraft('second'));
+    const error = new Error('unexpected');
+    const onError = vi.fn();
+    const options = {
+      store,
+      onError,
+      transport: {
+        account: async () => alice,
+        create: async (draft: typeof first) => {
+          if (phase === 'create' && draft.id === first.id) throw error;
+        },
+        save: async (draft: typeof first) => {
+          if (phase === 'save' && draft.id === first.id) throw error;
+          return 1;
+        },
+      },
+    };
+    await runSync(options);
+    expect(await store.get(alice, first.id)).toMatchObject({ state: 'waiting' });
+    expect(await store.get(alice, second.id)).toBeUndefined();
+    expect(onError).toHaveBeenCalledWith(error);
+  },
+);
+
+it('lets the server decide capture age even if the phone clock jumped forward', async () => {
+  const idb = new OfflineIdb();
+  const store = createOfflineStore(() => idb.factory);
+  const draft = await store.putDraft(newDraft('one'));
+  await runSync({
+    store,
+    now: () => Date.parse(draft.captured_at) + 45 * 86_400_000,
+    transport: { account: async () => alice, create: async () => {}, save: async () => 1 },
+  });
+  expect(await store.get(alice, draft.id)).toBeUndefined();
+});
+
+it('rechecks the lease after a stalled draft update before sending POST', async () => {
+  const idb = new OfflineIdb();
+  const store = createOfflineStore(() => idb.factory);
+  await store.putDraft(newDraft('one'));
+  const clock = vi.spyOn(Date, 'now');
+  const update = store.update;
+  const create = vi.fn(async () => {});
+  vi.spyOn(store, 'update').mockImplementationOnce(async (...args) => {
+    const draft = await update(...args);
+    clock.mockReturnValue(Date.now() + 10 * 60_000);
+    return draft;
+  });
+  try {
+    await runSync({
+      store,
+      transport: { account: async () => alice, create, save: async () => 1 },
+    });
+    expect(create).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+  }
 });

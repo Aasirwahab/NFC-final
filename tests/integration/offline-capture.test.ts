@@ -93,22 +93,60 @@ describe('offline lead database contract', () => {
       }
       expect((await marker(id)).rows).toEqual([{ session_id: id, user_id: fixture.userId }]);
       await expect(create(id, fixture.userId)).rejects.toMatchObject({ code: 'P5A01' });
-      await expect(create(id, other)).rejects.toMatchObject({ code: 'P5A01' });
+      await expect(
+        db.query("select public.save_session_details($1,$2,'{}',false,0,$3)", [
+          id,
+          other,
+          crypto.randomUUID(),
+        ]),
+      ).rejects.toMatchObject({ code: 'P0002' });
       await expect(
         db.query("select public.save_session_details($1,$2,'{}',false)", args),
       ).rejects.toMatchObject({ code: 'P5A01' });
     },
   );
 
-  it('rejects future and expired capture times and leaves a populated event protected', async () => {
-    for (const offset of ["interval '1 minute'", "interval '-31 days'"]) {
-      await expect(
-        db.query(`select public.create_rep_lead($1,$2,now() + ${offset})`, [
-          crypto.randomUUID(),
-          rep,
-        ]),
-      ).rejects.toMatchObject({ code: 'P5A04' });
+  it.each(['1 millisecond', '24 hours', '60 days'])(
+    'uses statement time for a phone clock %s ahead',
+    async (offset) => {
+      const id = crypto.randomUUID();
+      await db.exec(`
+        do $$ begin
+          perform public.create_rep_lead('${id}', '${rep}', statement_timestamp() + interval '${offset}');
+          if not exists (
+            select 1 from sessions where id = '${id}' and registered_at = statement_timestamp()
+          ) then raise exception 'capture time was not clamped'; end if;
+        end $$;
+      `);
+      expect((await create(id)).rows).toEqual([{ create_rep_lead: id }]);
+    },
+  );
+
+  it.each(["statement_timestamp() - interval '720 hours'", "'infinity'", "'-infinity'"])(
+    'rejects an invalid timestamp for a new lead but acknowledges a replay (%s)',
+    async (timestamp) => {
+      const attempt = (id: string) =>
+        db.query(`select public.create_rep_lead($1,$2,${timestamp})`, [id, rep]);
+      const id = crypto.randomUUID();
+      await expect(attempt(id)).rejects.toMatchObject({ code: 'P5A04' });
+      await create(id);
+      expect((await attempt(id)).rows).toEqual([{ create_rep_lead: id }]);
+    },
+  );
+
+  it('handles a foreign marker like an unknown id and keeps both owners’ deletions', async () => {
+    const id = crypto.randomUUID();
+    await create(id);
+    await db.query('select public.delete_session($1,$2)', [id, rep]);
+    expect((await create(id, other)).rows).toEqual([{ create_rep_lead: id }]);
+    await db.query('select public.delete_session($1,$2)', [id, other]);
+    for (const owner of [rep, other]) {
+      await expect(create(id, owner)).rejects.toMatchObject({ code: 'P5A01' });
     }
+    expect((await marker(id)).rows).toHaveLength(2);
+  });
+
+  it('keeps a populated event protected', async () => {
     const id = crypto.randomUUID();
     await create(id);
     await expect(
@@ -216,6 +254,29 @@ describe('offline lead database contract', () => {
     expect((await marker(live)).rows).toHaveLength(0);
     expect((await db.query('select id from sessions where id = $1', [live])).rows).toHaveLength(0);
     await expect(create(live, userId)).rejects.toMatchObject({ code: '42501' });
+  });
+
+  it('purges at most the requested batch of expired markers, oldest first', async () => {
+    const ids = [crypto.randomUUID(), crypto.randomUUID()];
+    await db.query(
+      `insert into deleted_session_markers(session_id, user_id, deleted_at)
+       values ($1, $3, now() - interval '62 days'), ($2, $3, now() - interval '61 days')`,
+      [...ids, rep],
+    );
+    await db.exec('select public.purge_expired_sessions(12, now(), 1)');
+    expect((await marker(ids[0]!)).rows).toHaveLength(0);
+    expect((await marker(ids[1]!)).rows).toHaveLength(1);
+    expect((await db.query('select public.purge_backlog_exists(12) as due')).rows).toEqual([
+      { due: true },
+    ]);
+  });
+
+  it('takes the parent key-share lock without waiting inside the session trigger', async () => {
+    // PGlite has one backend. Assert the explicit lock policy alongside the cascade test.
+    const { rows } = await db.query<{ definition: string }>(
+      "select pg_get_functiondef('public.mark_permanent_session_removal()'::regprocedure) as definition",
+    );
+    expect(rows[0]?.definition).toMatch(/for key share nowait/i);
   });
 
   it('contains only the marker fields and grants API access only to service role', async () => {

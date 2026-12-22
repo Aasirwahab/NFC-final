@@ -50,6 +50,8 @@ function storageError(error: unknown) {
 
 const DRAFTS = 'drafts';
 const LOCK = 'runner';
+const SYNC_LEASE_MS = 60_000;
+type SyncLease = { holder: string; expiresAt: number };
 const META = 'metadata';
 
 export function createOfflineStore(
@@ -242,30 +244,38 @@ export function createOfflineStore(
     return { otherOwnersExist, persistent };
   }
 
-  // Used when Web Locks is unavailable. The independent store serializes
-  // runners across tabs. A closing tab releases the transaction automatically.
-  async function withSyncLock(run: () => Promise<void>) {
-    let running: Promise<void> | undefined;
-    try {
-      await transact<void>(LOCK, 'readwrite', (store, finish) => {
-        let done = false;
-        const hold = () => {
-          const request = store.get('runner');
-          request.onsuccess = () => {
-            if (!running) {
-              running = run().finally(() => {
-                done = true;
-              });
-              void running.catch(() => {});
-            }
-            if (done) finish(undefined);
-            else hold();
-          };
+  // The IndexedDB fallback offers best-effort mutual exclusion. Server create
+  // and save IDs make repeats safe if a request outlives its lease.
+  async function withSyncLock(run: (renew: () => Promise<boolean>) => Promise<void>): Promise<void>;
+  async function withSyncLock(run: () => Promise<void>): Promise<void>;
+  async function withSyncLock(run: (renew: () => Promise<boolean>) => Promise<void>) {
+    const holder = crypto.randomUUID();
+    function changeLease(change: (lease: SyncLease | undefined, time: number) => boolean) {
+      return transact<boolean>(LOCK, 'readwrite', (store, finish, fail) => {
+        const request = store.get(LOCK);
+        request.onsuccess = () => {
+          try {
+            const time = Date.now();
+            const lease = request.result as SyncLease | undefined;
+            const keep = change(lease, time);
+            if (keep) store.put({ holder, expiresAt: time + SYNC_LEASE_MS }, LOCK);
+            else if (lease?.holder === holder) store.delete(LOCK);
+            finish(keep);
+          } catch (error) {
+            fail(error);
+          }
         };
-        hold();
       });
+    }
+
+    if (!(await changeLease((lease, time) => !lease || lease.expiresAt <= time))) return;
+    try {
+      await run(() =>
+        changeLease((lease, time) => lease?.holder === holder && lease.expiresAt > time),
+      );
     } finally {
-      await running;
+      // A failed release expires on its own.
+      await changeLease(() => false).catch(() => {});
     }
   }
 
