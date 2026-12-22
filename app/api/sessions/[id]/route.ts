@@ -17,6 +17,24 @@ import { isUuid } from '@/lib/domain/ids';
 import { personEnrichOn } from '@/lib/enrich/person/flag';
 import type { RepIdentity } from '@/lib/db/server';
 import { requestTiming, timed } from '@/lib/telemetry/server';
+import { OFFLINE_OWNER_HEADER } from '@/lib/offline/contract';
+
+const offlineSave = z.object({
+  expected_revision: z.int().min(0).max(2_147_483_646),
+  save_id: z.uuid(),
+});
+
+async function missingSession(db: ReturnType<typeof serviceClient>, id: string) {
+  // Fast lookups can miss a session before the write RPC is reached. Check the
+  // service-only markers so the caller also gets the deletion code in this case.
+  const { data, error } = await db
+    .from('deleted_session_markers')
+    .select('session_id')
+    .eq('session_id', id)
+    .maybeSingle();
+  if (error) throw new Error(`session marker lookup failed: ${error.message}`);
+  return data ? fail('lead_deleted', 410) : fail('session_not_found', 404);
+}
 
 function kickEnrichmentAfterResponse(sessionId: string) {
   // The minute-by-minute cron handles jobs if the after() kick is missed.
@@ -72,15 +90,25 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
   const timer = requestTiming();
   const { id } = await context.params;
 
+  if (!isUuid(id)) return fail('invalid_request', 400);
+  const owner = request.headers.get(OFFLINE_OWNER_HEADER);
+  if (owner !== null && owner !== rep.userId) return fail('sign_in', 401);
+
   timer?.step('validate');
   const body = await readJson(request);
+  const envelope = z.object({ offline: z.unknown().optional() }).safeParse(body);
+  const metadata = envelope.data?.offline;
+  const offline = owner !== null ? offlineSave.safeParse(metadata).data : undefined;
+  if ((owner !== null && !offline) || (owner === null && metadata !== undefined)) {
+    return fail('invalid_request', owner === null ? 400 : 422);
+  }
   const parsed = sessionDetailsSchema.safeParse(body);
   let details = parsed.success ? parsed.data : null;
   const db = serviceClient();
-  if (!parsed.success) {
+  if (!parsed.success && !offline) {
     // A row saved under older rules may hold a LinkedIn link or website that fails today's: an
     // unchanged value is let through so it cannot block an unrelated edit. This rep's own row only.
-    if (failedOnlyOnLinks(parsed.error.issues) && z.string().uuid().safeParse(id).success) {
+    if (failedOnlyOnLinks(parsed.error.issues)) {
       const { data: row, error: rowError } = await db
         .from('sessions')
         .select('linkedin_url, prospect_website')
@@ -92,19 +120,16 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
     }
   }
   if (!details) {
-    return fail('invalid_request', 400, {
+    return fail('invalid_request', offline ? 422 : 400, {
       issues: parsed.error?.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
     });
   }
 
-  // A malformed id must not spend the budget.
-  if (!isUuid(id)) return fail('invalid_request', 400);
-
   timer?.step('lookup');
   const conversational = hasConversation(details);
-  if (!conversational) {
+  if (!conversational && !offline) {
     const live = await liveRepSession(rep.userId, id);
-    if (!live) return fail('session_not_found', 404);
+    if (!live) return missingSession(db, id);
     // A card or tap lead with no topic saves too: research and the pitch just do not start.
   }
 
@@ -114,49 +139,58 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
     // budget is spent; save_session_details refuses it again under the row lock.
     const { data: live, error: liveError } = await db
       .from('sessions')
-      .select('id')
+      .select('id, details_revision, details_completed_at')
       .eq('id', id)
       .eq('user_id', rep.userId)
       .eq('status', 'active')
       .is('erasure_requested_at', null)
       .maybeSingle();
     if (liveError) throw new Error(`session lookup failed: ${liveError.message}`);
-    if (!live) return fail('session_not_found', 404);
+    if (!live) return missingSession(db, id);
 
-    // Read the job and the rep's session in one query. An identical retry of
-    // a paid revision needs no write, so it cannot race an edit into a free revision.
-    const { data: existing, error: existingError } = await db
-      .from('jobs')
-      .select(
-        // Only what the identical-retry check compares, not the row (it carries the research blob).
-        'payload_revision:payload->details_revision, sessions!inner(id, details_completed_at, details_revision, prospect_name, prospect_company, prospect_email, prospect_phone, prospect_website, linkedin_url, niche, problems, custom_problems, memorable_info)',
-      )
-      .eq('session_id', id)
-      .eq('type', 'enrich')
-      .in('status', ['queued', 'running'])
-      .eq('sessions.user_id', rep.userId)
-      .eq('sessions.status', 'active')
-      .is('sessions.erasure_requested_at', null)
-      .limit(1);
-    if (existingError) throw new Error(`enrich job lookup failed: ${existingError.message}`);
+    // Replays and conflicts go straight to the locked RPC without spending
+    // another enrichment allowance. The RPC still validates the live revision.
+    if (!offline) {
+      // Read the job and the rep's session in one query. An identical retry of
+      // a paid revision needs no write, so it cannot race an edit into a free revision.
+      const { data: existing, error: existingError } = await db
+        .from('jobs')
+        .select(
+          // Only what the identical-retry check compares, not the row (it carries the research blob).
+          'payload_revision:payload->details_revision, sessions!inner(id, details_completed_at, details_revision, prospect_name, prospect_company, prospect_email, prospect_phone, prospect_website, linkedin_url, niche, problems, custom_problems, memorable_info)',
+        )
+        .eq('session_id', id)
+        .eq('type', 'enrich')
+        .in('status', ['queued', 'running'])
+        .eq('sessions.user_id', rep.userId)
+        .eq('sessions.status', 'active')
+        .is('sessions.erasure_requested_at', null)
+        .limit(1);
+      if (existingError) throw new Error(`enrich job lookup failed: ${existingError.message}`);
 
-    const liveJob = existing[0];
-    const saved = liveJob?.sessions;
-    if (
-      saved?.details_completed_at &&
-      liveJob?.payload_revision === saved.details_revision &&
-      Object.entries(details).every(
-        ([key, value]) =>
-          JSON.stringify(value) === JSON.stringify(saved[key as keyof SessionDetails]),
-      )
-    ) {
-      kickEnrichmentAfterResponse(id);
-      return json({ session: saved });
+      const liveJob = existing[0];
+      const saved = liveJob?.sessions;
+      if (
+        saved?.details_completed_at &&
+        liveJob?.payload_revision === saved.details_revision &&
+        Object.entries(details).every(
+          ([key, value]) =>
+            JSON.stringify(value) === JSON.stringify(saved[key as keyof SessionDetails]),
+        )
+      ) {
+        kickEnrichmentAfterResponse(id);
+        return json({ session: saved });
+      }
     }
-
-    // A denial still saves the details and lets the page fall back to its template.
-    timer?.step('budget');
-    enqueue = (await spendDailyBudget(rep.userId, 'enrichment')) === null;
+    if (
+      !offline ||
+      (live.details_revision === offline.expected_revision &&
+        (offline.expected_revision !== 0 || !live.details_completed_at))
+    ) {
+      // A denial still saves the details and lets the page fall back to its template.
+      timer?.step('budget');
+      enqueue = (await spendDailyBudget(rep.userId, 'enrichment')) === null;
+    }
   }
 
   timer?.step('save');
@@ -166,6 +200,10 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
       p_user_id: rep.userId,
       p_details: details,
       p_enqueue: enqueue,
+      ...(offline && {
+        p_expected_revision: offline.expected_revision,
+        p_offline_save_id: offline.save_id,
+      }),
     });
   let result = await saveDetails();
   if (result.error?.code === '40001' && result.error.message === 'session_card_changed') {
@@ -174,15 +212,17 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
   const { data: session, error } = result;
 
   if (error) {
+    if (error.code === 'P5A01') return fail('lead_deleted', 410);
+    if (error.code === 'P5A03') return fail('lead_changed', 409);
     if (error.code === 'P0001' && error.message === 'details_missing') {
-      return fail('invalid_request', 400, {
+      return fail('invalid_request', offline ? 422 : 400, {
         issues: [{ path: 'custom_problems', message: CONVERSATION_REQUIRED }],
       });
     }
     if ((error.message ?? '').includes('session_not_found')) {
       // Also covers a voided session and another rep's session: the RPC scopes
       // by user_id, so there is nothing to distinguish for the caller.
-      return fail('session_not_found', 404);
+      return missingSession(db, id);
     }
     throw new Error(`save_session_details failed: ${error.message}`);
   }
@@ -190,6 +230,10 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
   if (enqueue) kickEnrichmentAfterResponse(id);
   // T-068: the LinkedIn facts are fetched off the save's critical path and never block it.
   queueProfileAfterResponse(rep.userId, id, details.linkedin_url);
+  if (offline) {
+    if (!session) throw new Error('save_session_details returned no revision');
+    return json({ revision: session.details_revision });
+  }
   return json({ session });
 }
 

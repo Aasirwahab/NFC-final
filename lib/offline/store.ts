@@ -1,0 +1,301 @@
+import type { SessionDetails } from '@/lib/schemas/sessions';
+
+export type DraftFields = Partial<SessionDetails>;
+export type KeptPhoto = { purpose: string; blob: Blob };
+export type DraftState = 'waiting' | 'creating' | 'saving' | 'needs_attention';
+
+export type DraftInput = {
+  id: string;
+  owner: string;
+  captured_at: string;
+  fields: DraftFields;
+  photos: KeptPhoto[];
+  /** Required when editing a draft. Use the revision returned by get or putDraft. */
+  revision?: number;
+};
+
+export type PendingSave = {
+  revision: number;
+  expected: number;
+  token: string;
+  fields: DraftFields;
+};
+
+export type Draft = Omit<DraftInput, 'revision'> & {
+  revision: number;
+  state: DraftState;
+  attempts: number;
+  nextTry: number;
+  lastError: string | null;
+  serverRevision: number;
+  pending?: PendingSave;
+};
+
+export class OfflineStorageError extends Error {
+  constructor(readonly reason: 'full' | 'blocked' | 'unavailable' | 'failed' | 'changed') {
+    super(reason);
+    this.name = 'OfflineStorageError';
+  }
+}
+
+function storageError(error: unknown) {
+  if (error instanceof OfflineStorageError) return error;
+  const name = (error as DOMException | undefined)?.name;
+  if (name === 'QuotaExceededError') return new OfflineStorageError('full');
+  if (name === 'SecurityError' || name === 'InvalidStateError' || name === 'NotSupportedError') {
+    return new OfflineStorageError('unavailable');
+  }
+  return new OfflineStorageError('failed');
+}
+
+const DRAFTS = 'drafts';
+const LOCK = 'runner';
+const META = 'metadata';
+
+export function createOfflineStore(
+  indexedDb = () => globalThis.indexedDB,
+  storage = () => globalThis.navigator?.storage,
+) {
+  let opening: Promise<IDBDatabase> | undefined;
+  const listeners = new Set<() => void>();
+
+  function open() {
+    if (!opening) {
+      opening = new Promise<IDBDatabase>((resolve, reject) => {
+        const factory = indexedDb();
+        if (!factory) throw new OfflineStorageError('unavailable');
+        const request = factory.open('insignar-capture', 1);
+        let blocked = false;
+        request.onblocked = () => {
+          blocked = true;
+          reject(new OfflineStorageError('blocked'));
+        };
+        request.onerror = () => reject(storageError(request.error));
+        request.onupgradeneeded = () => {
+          request.result
+            .createObjectStore(DRAFTS, { keyPath: ['owner', 'id'] })
+            .createIndex('owner', 'owner');
+          request.result.createObjectStore(LOCK);
+          request.result.createObjectStore(META);
+        };
+        request.onsuccess = () => {
+          const db = request.result;
+          if (blocked) {
+            db.close();
+            return;
+          }
+          db.onversionchange = db.onclose = () => {
+            db.close();
+            opening = undefined;
+          };
+          resolve(db);
+        };
+      }).catch((error) => {
+        opening = undefined;
+        throw storageError(error);
+      });
+    }
+    return opening;
+  }
+
+  async function transact<T>(
+    name: string,
+    mode: IDBTransactionMode,
+    work: (
+      store: IDBObjectStore,
+      finish: (result: T) => void,
+      fail: (error: unknown) => void,
+    ) => void,
+  ): Promise<T> {
+    const db = await open();
+    return new Promise<T>((resolve, reject) => {
+      let tx: IDBTransaction;
+      try {
+        // Strict durability is a browser hint. Older engines use their default.
+        try {
+          tx = db.transaction(name, mode, { durability: 'strict' });
+        } catch (error) {
+          if (!(error instanceof TypeError)) throw error;
+          tx = db.transaction(name, mode);
+        }
+      } catch (error) {
+        reject(storageError(error));
+        return;
+      }
+      let result: T;
+      let failure: unknown;
+      const finish = (value: T) => {
+        result = value;
+      };
+      const fail = (error: unknown) => {
+        failure = error;
+        try {
+          tx.abort();
+        } catch {
+          reject(storageError(error));
+        }
+      };
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(storageError(failure ?? tx.error));
+      try {
+        work(tx.objectStore(name), finish, fail);
+      } catch (error) {
+        fail(error);
+      }
+    });
+  }
+
+  function get(owner: string, id: string) {
+    return transact<Draft | undefined>(DRAFTS, 'readonly', (store, finish) => {
+      const read = store.get([owner, id]);
+      read.onsuccess = () => finish(read.result);
+    });
+  }
+
+  function listMine(owner: string) {
+    return transact<Draft[]>(DRAFTS, 'readonly', (store, finish) => {
+      const read = store.index('owner').getAll(owner);
+      read.onsuccess = () => finish(read.result);
+    });
+  }
+
+  function write<T>(
+    owner: string,
+    id: string,
+    change: (entry: Draft | undefined, store: IDBObjectStore) => T,
+  ) {
+    return transact<T>(DRAFTS, 'readwrite', (store, finish, fail) => {
+      const read = store.get([owner, id]);
+      read.onsuccess = () => {
+        try {
+          finish(change(read.result, store));
+        } catch (error) {
+          fail(error);
+        }
+      };
+    });
+  }
+
+  async function requestPersistence() {
+    const api = storage();
+    if (!api?.persist) return;
+    // Reserve the request across tabs before calling the browser.
+    const first = await transact<boolean>(META, 'readwrite', (store, finish) => {
+      const read = store.get('persistence-requested');
+      read.onsuccess = () => {
+        if (!read.result) store.put(true, 'persistence-requested');
+        finish(!read.result);
+      };
+    });
+    if (first) await api.persist();
+  }
+
+  async function putDraft(input: DraftInput) {
+    const { owner, id, fields, photos, captured_at, revision } = input;
+    const draft = await write(owner, id, (entry, store) => {
+      if (revision !== entry?.revision || (entry && entry.captured_at !== captured_at)) {
+        throw new OfflineStorageError('changed');
+      }
+      const keepAttention =
+        entry?.state === 'needs_attention' &&
+        !['invalid_request', 'photos_kept'].includes(entry.lastError ?? '');
+      const next: Draft = {
+        owner,
+        id,
+        fields,
+        photos,
+        captured_at,
+        revision: (entry?.revision ?? 0) + 1,
+        state: keepAttention ? entry.state : 'waiting',
+        lastError: keepAttention ? entry.lastError : null,
+        attempts: 0,
+        nextTry: 0,
+        serverRevision: entry?.serverRevision ?? 0,
+        pending: entry?.pending,
+      };
+      store.put(next);
+      return next;
+    });
+    void requestPersistence().catch(() => {});
+    for (const notify of listeners) notify();
+    return draft;
+  }
+
+  function remove(owner: string, id: string, revision: number) {
+    return write(owner, id, (entry, store) => {
+      if (!entry || entry.revision !== revision) return false;
+      store.delete([owner, id]);
+      return true;
+    });
+  }
+
+  async function storageStatus(owner: string) {
+    const otherOwnersExist = await transact<boolean>(DRAFTS, 'readonly', (store, finish) => {
+      const count = store.count();
+      const mine = store.index('owner').count(owner);
+      mine.onsuccess = () => finish(count.result > mine.result);
+    });
+    let persistent: boolean | null = null;
+    try {
+      persistent = (await storage()?.persisted?.()) ?? null;
+    } catch {}
+    return { otherOwnersExist, persistent };
+  }
+
+  // Used when Web Locks is unavailable. The independent store serializes
+  // runners across tabs. A closing tab releases the transaction automatically.
+  async function withSyncLock(run: () => Promise<void>) {
+    let running: Promise<void> | undefined;
+    try {
+      await transact<void>(LOCK, 'readwrite', (store, finish) => {
+        let done = false;
+        const hold = () => {
+          const request = store.get('runner');
+          request.onsuccess = () => {
+            if (!running) {
+              running = run().finally(() => {
+                done = true;
+              });
+              void running.catch(() => {});
+            }
+            if (done) finish(undefined);
+            else hold();
+          };
+        };
+        hold();
+      });
+    } finally {
+      await running;
+    }
+  }
+
+  return {
+    putDraft,
+    get,
+    listMine,
+    remove,
+    storageStatus,
+    withSyncLock,
+    async countWaiting(owner: string) {
+      return (await listMine(owner)).filter((entry) => entry.state !== 'needs_attention').length;
+    },
+    onDraftSaved(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    /** Sync metadata updates cannot replace user input or bring a removed draft back. */
+    update(owner: string, id: string, change: (entry: Draft) => Draft) {
+      return write(owner, id, (current, store) => {
+        if (!current) return undefined;
+        const next = change(current);
+        store.put(next);
+        return next;
+      });
+    },
+  };
+}
+
+export type OfflineStore = ReturnType<typeof createOfflineStore>;
+export const offlineStore = createOfflineStore();

@@ -16,6 +16,7 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -152,24 +153,36 @@ export function apiSend<T>(
   path: string,
   method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   body?: unknown,
-  options?: RequestOptions,
+  options?: RequestOptions & { headers?: HeadersInit },
 ): Promise<T> {
   return withDeadline({ timeoutMs: DEFAULT_SEND_TIMEOUT_MS, ...options }, async (signal) => {
+    const headers = new Headers(options?.headers);
+    headers.set('content-type', 'application/json');
     const response = await apiFetch(path, {
       method,
-      headers: { 'content-type': 'application/json' },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
     });
 
     if (!response.ok) {
       let message = `${method} ${path} failed with ${response.status}`;
+      let code: string | undefined;
       try {
-        message = failureMessage(await response.json(), message);
+        const parsed: unknown = await response.json();
+        message = failureMessage(parsed, message);
+        if (
+          parsed &&
+          typeof parsed === 'object' &&
+          'error' in parsed &&
+          typeof parsed.error === 'string'
+        ) {
+          code = parsed.error;
+        }
       } catch {
         // Not JSON. The status-based message above is what the caller gets.
       }
-      throw new ApiError(response.status, message);
+      throw new ApiError(response.status, message, code);
     }
 
     return (await response.json()) as T;

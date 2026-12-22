@@ -58,3 +58,7 @@ In staging, register and return an untouched physical test card. Confirm it can 
 ## Pending follow-up · Explicit profile retry
 
 Apply `20261218154500_profile_retry.sql` before deploying the retry control. Confirm the staff system checks for the LinkedIn switch and provider key on the deployed revision. A green pitch health check does not exercise profile lookup. On an approved test lead, verify one current LinkedIn URL, one queued fetch and the resulting match. A repeated tap must not create another live job. Never copy credentials into logs. To pause lookups, disable the profile switch and redeploy. Keep the service-only RPC while the retry UI is deployed.
+
+## Pending follow-up · Adding people with no signal
+
+Apply `20261222090000_offline_capture.sql` before deploying the build that saves new people on the phone. It adds deletion markers so a late save cannot bring back a deleted lead. On an approved test account, delete a lead and confirm that a late save for it returns `410 lead_deleted`. Keep the markers in place if the app build rolls back.

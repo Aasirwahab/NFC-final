@@ -585,6 +585,7 @@ describe('write guards', () => {
       'cards_guard_screen_issuance',
       'cards_guard_single_use',
       'cards_record_screen_issuance',
+      'mark_permanent_session_removal', // AFTER trigger writes only an ID marker under the session row change
       'jobs_sync_enrichment', // trigger: mirrors a job's status into enrichment_status, no prospect data
       'queue_event_digests',
       'queue_weekly_digests',

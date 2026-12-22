@@ -4,7 +4,7 @@
  * Run `npm run db:types` after changing anything in supabase/migrations/.
  * CI fails if this file is out of date with the migrations.
  *
- * Generated from 32 tables by scripts/gen-types.ts.
+ * Generated from 33 tables by scripts/gen-types.ts.
  */
 
 export type Json = string | number | boolean | null | { [key: string]: Json } | Json[];
@@ -388,6 +388,32 @@ export type Database = {
           },
           {
             foreignKeyName: 'chat_unanswered_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      deleted_session_markers: {
+        Row: {
+          session_id: string;
+          user_id: string;
+          deleted_at: string;
+        };
+        Insert: {
+          session_id: string;
+          user_id: string;
+          deleted_at?: string;
+        };
+        Update: {
+          session_id?: string;
+          user_id?: string;
+          deleted_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'deleted_session_markers_user_id_fkey';
             columns: ['user_id'];
             isOneToOne: false;
             referencedRelation: 'users';
@@ -1300,6 +1326,7 @@ export type Database = {
           prospect_visit_token_hash: string | null;
           erasure_requested_at: string | null;
           preferred_channel: string | null;
+          offline_save_id: string | null;
         };
         Insert: {
           id: string;
@@ -1355,6 +1382,7 @@ export type Database = {
           prospect_visit_token_hash?: string | null;
           erasure_requested_at?: string | null;
           preferred_channel?: string | null;
+          offline_save_id?: string | null;
         };
         Update: {
           id?: string;
@@ -1410,6 +1438,7 @@ export type Database = {
           prospect_visit_token_hash?: string | null;
           erasure_requested_at?: string | null;
           preferred_channel?: string | null;
+          offline_save_id?: string | null;
         };
         Relationships: [
           {
@@ -1610,7 +1639,7 @@ export type Database = {
     Views: Record<never, never>;
     Functions: {
       create_rep_lead: {
-        Args: { p_session_id: string; p_rep_id: string };
+        Args: { p_session_id: string; p_rep_id: string; p_captured_at?: string };
         Returns: string;
       };
       connect_lead_card: {
@@ -1661,7 +1690,14 @@ export type Database = {
         Returns: boolean;
       };
       save_session_details: {
-        Args: { p_session_id: string; p_user_id: string; p_details: Json; p_enqueue?: boolean };
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_details: Json;
+          p_enqueue?: boolean;
+          p_expected_revision?: number;
+          p_offline_save_id?: string;
+        };
         Returns: Database['public']['Tables']['sessions']['Row'];
       };
       queue_no_tap_followups: {
