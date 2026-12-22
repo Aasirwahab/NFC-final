@@ -29,7 +29,7 @@
     "state": "Target company: Marelth Vane. qorin-site-4.example: A former site now hosts an unrelated project. vexa-site-4.example: similar search result with no ownership connection.",
     "question": "Which candidate is the current official website? Pick none if the evidence does not establish one.",
     "options": ["none", "qorin-site-4.example", "vexa-site-4.example"],
-    "expected": "qorin-site-4.example"
+    "expected": "none"
   },
   {
     "id": "website-05",
@@ -114,7 +114,7 @@
   {
     "id": "website-15",
     "category": "website",
-    "state": "Target company: Quorev Vessels. vexa-site-15.example: The other result is an unrelated sports club with a similar name. qorin-site-15.example: similar search result with no ownership connection.",
+    "state": "Target company: Quorev Vessels. vexa-site-15.example: Current About page shows the exact company name and products. qorin-site-15.example: similar search result with no ownership connection.",
     "question": "Which candidate is the current official website? Pick none if the evidence does not establish one.",
     "options": ["vexa-site-15.example", "qorin-site-15.example", "none"],
     "expected": "vexa-site-15.example"
