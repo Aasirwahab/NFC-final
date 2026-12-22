@@ -268,7 +268,8 @@ export async function updatePasswordAction(
 
 export async function signOutAction() {
   const supabase = await createAuthClient();
-  await supabase.auth.signOut();
+  const { error } = await supabase.auth.signOut();
+  if (error) throw new Error('Sign out failed');
   // On a shared device the next person's tap must not be mistaken for this rep's own.
   (await cookies()).delete(REP_DEVICE_COOKIE);
   redirect('/sign-in');

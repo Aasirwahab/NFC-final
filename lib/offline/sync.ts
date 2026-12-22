@@ -132,6 +132,7 @@ export async function runSync({
           if (!latest) break;
           await checkpoint();
           if (latest.revision === savedRevision && latest.photos.length === 0) {
+            await store.acknowledge(owner, latest.id, savedRevision, serverRevision);
             if (await store.remove(owner, latest.id, savedRevision)) break;
           } else if (latest.revision === savedRevision) break;
           // An edit can land after the acknowledgement metadata commits but

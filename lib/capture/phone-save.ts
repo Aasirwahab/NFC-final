@@ -1,3 +1,4 @@
+import { sessionDetailsSchema } from '@/lib/schemas/sessions';
 import { apiSend, NetworkError } from '@/lib/http/client';
 import { OFFLINE_OWNER_HEADER } from '@/lib/offline/contract';
 import {
@@ -7,8 +8,11 @@ import {
   type DraftInput,
 } from '@/lib/offline/store';
 
-export function startPerson(owner: string) {
-  return { owner, id: crypto.randomUUID(), captured_at: new Date().toISOString() };
+export function startPerson(
+  owner: string,
+  eventId?: string,
+): Pick<DraftInput, 'id' | 'owner' | 'captured_at' | 'eventId'> {
+  return { owner, eventId, id: crypto.randomUUID(), captured_at: new Date().toISOString() };
 }
 export function visibleDrafts(owner: string, drafts: Draft[]) {
   return drafts.filter((d) => d.owner === owner);
@@ -51,7 +55,11 @@ export async function saveCapture(
   write: Write | null,
   store = offlineStore,
 ) {
-  const { owner, id, fields } = input;
+  const { owner, id } = input;
+  if (!write) {
+    const parsed = sessionDetailsSchema.safeParse(input.fields);
+    if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'Check the details');
+  }
   const token = crypto.randomUUID();
   if (write) {
     try {
@@ -62,21 +70,11 @@ export async function saveCapture(
     }
   }
   try {
-    const draft = await store.putDraft(input);
-    if (!write && !expected) return draft;
-    // Reuse the exact PATCH operation if the reply was lost. Never replace
-    // a pending operation from a concurrent runner or a newer edit.
-    return (
-      (await store.update(owner, id, (current) =>
-        current.revision !== draft.revision || current.pending
-          ? current
-          : {
-              ...current,
-              serverRevision: expected,
-              pending: { revision: draft.revision, expected, token, fields },
-            },
-      )) ?? draft
-    );
+    return await store.putDraft(input, {
+      expected,
+      token: write ? token : undefined,
+      resume: input.revision !== undefined,
+    });
   } catch (error) {
     throw new Error(storageMessage(error), { cause: error });
   }

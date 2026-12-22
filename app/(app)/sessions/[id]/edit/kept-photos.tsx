@@ -10,7 +10,7 @@ export function KeptPhotos({
   read,
 }: {
   id: string;
-  read: (photo: KeptPhoto) => Promise<void>;
+  read: (photo: KeptPhoto) => Promise<boolean | undefined>;
 }) {
   const phone = usePhone();
   const entry = phone?.drafts.find((d) => d.id === id && d.lastError === 'photos_kept');
@@ -45,7 +45,13 @@ export function KeptPhotos({
             show('');
             wait(true);
             try {
-              await read(photo);
+              if (await read(photo)) {
+                if (!(await offlineStore.consumePhoto(entry.owner, id, entry.revision, i)))
+                  show('Draft changed. Reopen it before saving.');
+                phone.refresh();
+              }
+            } catch (error) {
+              show(storageMessage(error));
             } finally {
               wait(false);
             }

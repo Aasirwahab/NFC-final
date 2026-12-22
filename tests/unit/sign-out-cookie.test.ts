@@ -20,3 +20,7 @@ it('clears the rep-device cookie on sign-out', async () => {
   expect(mocks.signOut).toHaveBeenCalled();
   expect(mocks.del).toHaveBeenCalledWith('taplead_rep_device');
 });
+it('does not claim success when sign out fails', async () => {
+  mocks.signOut.mockResolvedValueOnce({ error: new Error('offline') });
+  await expect(signOutAction()).rejects.toThrow('Sign out failed');
+});

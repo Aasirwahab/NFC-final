@@ -38,14 +38,16 @@ export function useRun() {
 export function CaptureRun({
   owner,
   initial,
+  eventId,
   closePhone,
   loadAction: load,
   children,
 }: {
   owner: string;
   initial: string;
+  eventId?: string;
   closePhone?: () => void;
-  loadAction: (id: string) => Promise<ReactNode>;
+  loadAction?: (id: string) => Promise<ReactNode>;
   children: ReactNode;
 }) {
   const [picture, display] = useState<Picture>('starting');
@@ -60,6 +62,8 @@ export function CaptureRun({
         display,
       ),
   );
+  const paused = useRef(false);
+  const resumeTimer = useRef<() => void>(() => {});
   const [enabled, enable] = useState(false);
   const [person, setPerson] = useState<ReactNode>(null);
   const [notice, notify] = useState<Run['notice']>(null);
@@ -103,9 +107,10 @@ export function CaptureRun({
       ) : saved ? (
         <PhonePerson key={saved.id} person={saved} synced={saved} />
       ) : (
-        await loader.current(notice.id)
+        await loader.current?.(notice.id)
       );
       if (token !== version.current) return;
+      if (!form) throw new Error('Unavailable');
       previousId.current = notice.id;
       revisit(form);
       notify(null);
@@ -121,6 +126,7 @@ export function CaptureRun({
     if (working.current) return;
     const token = ++version.current;
     try {
+      if (!loader.current) return;
       const content = await loader.current(previousId.current || current.current);
       if (token === version.current) {
         if (previousId.current) revisit(content);
@@ -150,7 +156,7 @@ export function CaptureRun({
       const token = ++version.current;
       try {
         notify(null);
-        const person = startPerson(owner);
+        const person = startPerson(owner, eventId);
         if (pending.current) person.id = pending.current;
         pending.current = person.id;
         const remember = (value: string) => {
@@ -163,7 +169,7 @@ export function CaptureRun({
         if (token !== version.current) return;
         const id = created?.id ?? person.id;
         let content: ReactNode;
-        if (created) {
+        if (created && loader.current) {
           remember(id);
           try {
             content = await loader.current(id);
@@ -191,7 +197,7 @@ export function CaptureRun({
         setBusy(false);
       }
     },
-    [key, owner, closePhone],
+    [key, owner, closePhone, eventId],
   );
   const [restoring, setRestoring] = useState(true);
   const [recover, setRecover] = useState(false);
@@ -202,6 +208,7 @@ export function CaptureRun({
     };
     const timer = setTimeout(async () => {
       try {
+        if (closePhone) return;
         const saved = sessionStorage.getItem(key);
         if (!saved) return;
         setRestoring(true);
@@ -224,16 +231,16 @@ export function CaptureRun({
       clearTimeout(timer);
       invalidate();
     };
-  }, [key, next, refresh]);
+  }, [key, next, refresh, closePhone]);
   useEffect(() => {
     if (!enabled) return;
-    let idle = false;
+    resumeTimer.current = reset;
     let timer: ReturnType<typeof setTimeout>;
     function reset() {
-      idle = false;
+      if (paused.current) return;
       clearTimeout(timer);
       timer = setTimeout(() => {
-        idle = true;
+        paused.current = true;
         camera.stop();
         display('paused');
       }, 120000);
@@ -247,7 +254,7 @@ export function CaptureRun({
         hide();
         return;
       }
-      if (!idle) {
+      if (!paused.current) {
         void camera.start();
         reset();
       }
@@ -275,7 +282,11 @@ export function CaptureRun({
         closePhone,
         enable,
         picture,
-        resume: () => camera.resume(),
+        resume: () => {
+          paused.current = false;
+          resumeTimer.current();
+          camera.resume();
+        },
         restart: () => camera.restart(),
         next,
         notice,
@@ -301,7 +312,12 @@ export function CaptureRun({
       {restoring ? (
         'Opening capture…'
       ) : error && !person && recover ? (
-        <button onClick={() => (pending.current ? void next() : void refresh())}>{error}</button>
+        <>
+          <button onClick={() => (pending.current ? void next() : void refresh())}>{error}</button>
+          <a href="/dashboard" onClick={finish}>
+            ‹ Today
+          </a>
+        </>
       ) : (
         <>
           {previous}

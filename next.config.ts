@@ -54,7 +54,16 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: '/:path*', headers: securityHeaders },
-      // Client navigation retains the initial document policy across rep pages.
+      // A client-side sign-in retains the policy of the original document.
+      ...[
+        '/',
+        '/:entry(sign-in|sign-up|update-password|forgot-password|confirm-email|awaiting-approval|ops|insignar|privacy|how-it-works|facts|vs)/:path*',
+      ].map((source) => ({
+        source,
+        headers: [
+          { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=()' },
+        ],
+      })),
       {
         source: '/:rep(dashboard|sessions|people|settings|events|cards)/:path*',
         headers: [

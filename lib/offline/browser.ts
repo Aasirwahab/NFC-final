@@ -6,6 +6,7 @@ import { offlineStore } from './store';
 import { runSync, SyncFailure, type SyncTransport } from './sync';
 
 type SyncCallbacks = {
+  onAccount?: (owner: string) => void;
   onSignInRequired?: () => void;
   onApprovalRequired?: (required: boolean) => void;
   onSettled?: () => void;
@@ -56,12 +57,21 @@ function transport(stop: AbortSignal): SyncTransport {
         throw error;
       }
     },
-    async create({ id, owner, captured_at }) {
+    async create({ id, owner, captured_at, eventId }) {
       const data = await write<{ id?: unknown }>('/api/sessions', 'POST', owner, {
         session_id: id,
         captured_at,
       });
       if (data?.id !== id) throw new SyncFailure(502, 'invalid_response');
+      if (eventId) {
+        await write('/api/sessions/' + encodeURIComponent(id) + '/event', 'POST', owner, {
+          event_id: eventId,
+        }).catch((error: unknown) => {
+          // The event was removed meanwhile. The person still matters: keep the default event.
+          if (!(error instanceof SyncFailure) || error.status !== 404) throw error;
+        });
+        await offlineStore.update(owner, id, (d) => ({ ...d, eventId: undefined }));
+      }
     },
     async save({ id, owner }, { fields, token, expected }) {
       const data = await write<{ revision?: unknown }>(
@@ -112,6 +122,7 @@ export function startOfflineSync(callbacks: SyncCallbacks = {}) {
         ...http,
         async account() {
           const owner = await http.account();
+          if (owner && !stop.signal.aborted) callbacks.onAccount?.(owner);
           checkedAccount = true;
           return owner;
         },

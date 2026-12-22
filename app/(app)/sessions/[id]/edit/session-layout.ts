@@ -13,10 +13,14 @@ export function promote(list: string[], index: number) {
 }
 // An address can start with digits. Only move it between fields while the other is empty.
 export function contactChange(value: string, email: string, phone: string) {
-  if (email && phone) return { email, phone: value };
-  if (email.includes('@') && /^[+\d ()-]{4,}$/.test(value) && !email.startsWith(value))
-    return { email, phone: value };
-  return /[^+\d\s().-]/.test(value) ? { email: value, phone: '' } : { phone: value, email: '' };
+  if (!value) return phone ? { phone: '', email } : { phone, email: '' };
+  if (/[^+\d\s().-]/.test(value))
+    return {
+      email: value,
+      phone: !email && value.startsWith(phone) && phone.length < 7 ? '' : phone,
+    };
+  if (!phone && email && email.startsWith(value)) return { email: value, phone };
+  return { phone: value, email };
 }
 export function tomorrow(now: Date) {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 9);

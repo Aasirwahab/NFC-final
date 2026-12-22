@@ -92,3 +92,23 @@ it('skips search-only and missing targets in rep order', () => {
   expect(firstUsable(channels, (c) => c !== 'linkedin')).toBe('whatsapp');
   expect(firstUsable(channels, () => false)).toBeNull();
 });
+it('preserves a previously supplied channel when adding the other', () => {
+  expect(contactChange('a@example.org', '', '555-1234')).toEqual({
+    email: 'a@example.org',
+    phone: '555-1234',
+  });
+  expect(contactChange('b@example.org', 'a@example.org', '555-1234')).toEqual({
+    email: 'b@example.org',
+    phone: '555-1234',
+  });
+  expect(contactChange('555.123.4567', 'a@example.org', '')).toEqual({
+    email: 'a@example.org',
+    phone: '555.123.4567',
+  });
+});
+it('does not drop a short number on paste', () => {
+  expect(contactChange('jo@example.org', '', '12345')).toEqual({
+    email: 'jo@example.org',
+    phone: '12345',
+  });
+});

@@ -109,3 +109,11 @@ it('fails installation on a missing asset and unregisters when disabled', async 
   expect(w.registration.unregister).toHaveBeenCalledOnce();
   expect(w.request('/dashboard')).toBeUndefined();
 });
+it('passes navigation unchanged and never substitutes an offline page on cancellation', async () => {
+  const w = worker();
+  await w.request('/dashboard');
+  expect(w.fetch.mock.calls[0]).toHaveLength(1);
+  w.fetch.mockRejectedValue(new DOMException('cancelled', 'AbortError'));
+  await expect(w.request('/dashboard')).rejects.toMatchObject({ name: 'AbortError' });
+  expect(w.caches.match).not.toHaveBeenCalled();
+});

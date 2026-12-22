@@ -4,11 +4,21 @@ export class CameraRun {
   private media?: MediaStream;
   private pending = false;
   private retried = false;
+  private muted?: ReturnType<typeof setTimeout>;
+  private healthy?: ReturnType<typeof setTimeout>;
+  private stable() {
+    clearTimeout(this.healthy);
+    this.healthy = setTimeout(() => {
+      this.retried = false;
+    }, 10000);
+  }
   constructor(
     private get: () => Promise<MediaStream>,
     private display: (value: Picture) => void,
   ) {}
   stop() {
+    clearTimeout(this.muted);
+    clearTimeout(this.healthy);
     ++this.generation;
     this.pending = false;
     this.media?.getTracks().forEach((t) => t.stop());
@@ -39,12 +49,26 @@ export class CameraRun {
         return;
       }
       this.media = media;
+      this.stable();
       const interrupted = () => {
         if (token === this.generation) this.restart();
       };
       for (const t of media.getTracks()) {
         t.addEventListener('ended', interrupted);
-        t.addEventListener('mute', interrupted);
+        t.addEventListener('mute', () => {
+          if (token !== this.generation) return;
+          clearTimeout(this.healthy);
+          clearTimeout(this.muted);
+          this.muted = setTimeout(() => {
+            if (t.muted) interrupted();
+          }, 2000);
+        });
+        t.addEventListener('unmute', () => {
+          if (token === this.generation) {
+            clearTimeout(this.muted);
+            this.stable();
+          }
+        });
       }
       this.display(media);
     } catch {

@@ -1,3 +1,4 @@
+import { ApiError } from '@/lib/http/client';
 export const OWNER = 'insignar:capture-owner';
 export const CLOSED = 'insignar:capture-closed';
 export function remembered() {
@@ -49,4 +50,36 @@ export function remember(owner: string) {
       else if (!remembered()) void clearPhone();
     })
     .catch(() => {});
+}
+
+export function watchAccount(target: EventTarget, owner: string, reload: () => void) {
+  const changed = (event: Event) => {
+    const key = (event as StorageEvent).key;
+    if ((!key || key === OWNER) && remembered() !== owner) reload();
+  };
+  const restore = (event: Event) => {
+    if ((event as PageTransitionEvent).persisted) reload();
+  };
+  target.addEventListener('storage', changed);
+  target.addEventListener('pageshow', restore);
+  return () => {
+    target.removeEventListener('storage', changed);
+    target.removeEventListener('pageshow', restore);
+  };
+}
+export function accountDenied(error: unknown) {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403);
+}
+export async function signOutWithDeadline(action: () => Promise<void>) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      action(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Sign out timed out')), 8000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

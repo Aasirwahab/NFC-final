@@ -66,6 +66,7 @@ async function withDeadline<T>(
     timeoutMs === undefined
       ? undefined
       : setTimeout(() => {
+          if (controller.signal.aborted) return;
           timedOut = true;
           controller.abort();
         }, timeoutMs);
@@ -75,6 +76,7 @@ async function withDeadline<T>(
     controller.signal.throwIfAborted();
     return result;
   } catch (caught) {
+    if (outer?.aborted && !timedOut) throw new DOMException('Cancelled', 'AbortError');
     if (controller.signal.aborted) throw new NetworkError(timedOut);
     throw caught;
   } finally {

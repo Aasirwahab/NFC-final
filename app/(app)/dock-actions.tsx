@@ -6,7 +6,7 @@ import { Plus } from 'lucide-react';
 import { usePhone } from './phone-shell';
 import { remember } from '@/lib/capture/phone-owner';
 import { createPerson, startPerson } from '@/lib/capture/phone-save';
-import { apiSend } from '@/lib/http/client';
+import { apiSend, NetworkError } from '@/lib/http/client';
 import styles from './signal.module.css';
 
 export function DockActions({
@@ -35,7 +35,7 @@ export function DockActions({
     try {
       if (!created.current) {
         if (!phone) throw new Error();
-        pending.current ??= startPerson(phone.owner);
+        pending.current ??= startPerson(phone.owner, eventId);
         remember(phone.owner);
         const result = await createPerson(pending.current);
         if (!result) {
@@ -47,11 +47,29 @@ export function DockActions({
         created.current = id;
       }
       if (eventId && !filed.current) {
-        await apiSend(`/api/sessions/${created.current}/event`, 'POST', { event_id: eventId });
+        await apiSend(
+          `/api/sessions/${created.current}/event`,
+          'POST',
+          { event_id: eventId },
+          { timeoutMs: 4000 },
+        );
         filed.current = true;
       }
       router.push(`/sessions/${created.current}/edit`);
-    } catch {
+    } catch (error) {
+      if (
+        error instanceof NetworkError &&
+        phone &&
+        pending.current &&
+        created.current &&
+        eventId &&
+        !filed.current
+      ) {
+        phone.open({ ...pending.current, id: created.current });
+        pending.current = null;
+        created.current = null;
+        return;
+      }
       setError(
         created.current && eventId && !filed.current
           ? 'Lead saved. Tap Capture someone to retry adding it to this event.'

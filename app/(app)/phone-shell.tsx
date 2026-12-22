@@ -13,7 +13,7 @@ import {
 import { useRouter } from 'next/navigation';
 import { startOfflineSync } from '@/lib/offline/browser';
 import { offlineStore, type Draft } from '@/lib/offline/store';
-import { OWNER, CLOSED, remembered, remember } from '@/lib/capture/phone-owner';
+import { OWNER, CLOSED, watchAccount, remembered, remember } from '@/lib/capture/phone-owner';
 import { visibleDrafts, type startPerson } from '@/lib/capture/phone-save';
 import { CaptureRun } from './sessions/[id]/edit/run';
 import { PhonePerson } from './sessions/[id]/edit/phone-person';
@@ -49,16 +49,11 @@ export function PhoneShell({ owner, children }: { owner: string; children: React
         localStorage.removeItem(OWNER);
       } catch {}
     }
-    const stop = () => setActive(false);
-    const changed = (e: StorageEvent) => {
-      if ((e.key === OWNER || !e.key) && remembered() !== owner) stop();
+    const stop = () => {
+      setActive(false);
+      location.reload();
     };
-    const restore = (e: PageTransitionEvent) => {
-      if (e.persisted && (old || remembered()) && remembered() !== owner) stop();
-    };
-    window.addEventListener(CLOSED, stop);
-    window.addEventListener('storage', changed);
-    window.addEventListener('pageshow', restore);
+    const unwatch = watchAccount(window, owner, stop);
     const update = () => refresh((i) => i + 1);
     const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(OWNER) : null;
     if (channel) {
@@ -69,10 +64,21 @@ export function PhoneShell({ owner, children }: { owner: string; children: React
       channel.postMessage(owner);
     }
     const runner = startOfflineSync({
+      onAccount: (id) => {
+        if (id !== owner) stop();
+        else request(false);
+      },
       onSignInRequired: () => request(true),
       onSettled: update,
       onError: update,
     });
+    const closing = () => {
+      runner.stop();
+      unsubscribe();
+      channel?.close();
+      setDrafts([]);
+    };
+    window.addEventListener(CLOSED, closing);
     const unsubscribe = offlineStore.onDraftSaved(() => {
       update();
       channel?.postMessage(owner);
@@ -83,9 +89,8 @@ export function PhoneShell({ owner, children }: { owner: string; children: React
       channel?.close();
       unsubscribe();
       window.removeEventListener('focus', update);
-      window.removeEventListener(CLOSED, stop);
-      window.removeEventListener('storage', changed);
-      window.removeEventListener('pageshow', restore);
+      window.removeEventListener(CLOSED, closing);
+      unwatch();
     };
   }, [owner, active]);
   useEffect(() => {
@@ -123,7 +128,7 @@ export function PhoneShell({ owner, children }: { owner: string; children: React
       clearInterval(timer);
     };
   }, [owner, tick, active, capture, router]);
-  if (!active) return null;
+  if (!active) return <a href="/dashboard">Reload Today</a>;
   return (
     <Phone.Provider
       value={{
@@ -145,8 +150,8 @@ export function PhoneShell({ owner, children }: { owner: string; children: React
           key={capture.person.id}
           owner={owner}
           initial={capture.person.id}
+          eventId={capture.person.eventId}
           closePhone={close}
-          loadAction={async () => null}
         >
           <PhonePerson person={capture.person} draft={capture.draft} />
         </CaptureRun>

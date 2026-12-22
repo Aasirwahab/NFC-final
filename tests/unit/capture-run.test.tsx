@@ -5,11 +5,13 @@ import { apiSend } from '@/lib/http/client';
 // Drive only the owner's commits. Its loader returns distinct keyed forms as the server does.
 const hooks = vi.hoisted(() => ({
   index: 0,
+  run: null as unknown,
   state: [] as unknown[],
   effects: [] as (() => void)[],
 }));
 vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
+  useContext: () => hooks.run,
   useCallback: (fn: unknown) => fn,
   useEffect: (effect: () => void) => hooks.effects.push(effect),
   useRef: (current: unknown) => (hooks.state[hooks.index++] ??= { current }),
@@ -26,6 +28,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   hooks.state = [];
+  hooks.index = 0;
+  hooks.effects = [];
+  hooks.run = null;
 });
 function setup() {
   vi.useFakeTimers();
@@ -104,4 +109,112 @@ it('advances three offline people on a single camera stream', async () => {
   expect(getUserMedia).toHaveBeenCalledOnce();
   expect(apiSend).not.toHaveBeenCalled();
   expect(history.pushState).not.toHaveBeenCalled();
+});
+it('allows only one paid automatic read across Retake, sheet and step changes', () => {
+  const { render } = setup();
+  const paid = vi.fn();
+  for (const action of ['Who', 'Retake', 'sheet open', 'sheet closed', 'Topics', 'Who']) {
+    if (render().value.automatic('A')) paid(action);
+  }
+  expect(paid.mock.calls).toEqual([['Who']]);
+  expect(render().value.automatic('B')).toBe(true);
+});
+it('keeps idle pause through taps and app switches until explicit resume', async () => {
+  const { render } = setup();
+  const getUserMedia = vi.fn(async () => ({ getTracks: () => [] }));
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } });
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }));
+  vi.stubGlobal('window', new EventTarget());
+  render().value.enable(true);
+  render();
+  hooks.effects.forEach((f) => f());
+  await vi.advanceTimersByTimeAsync(120010);
+  document.dispatchEvent(new Event('pointerdown'));
+  window.dispatchEvent(new Event('pageshow'));
+  expect(getUserMedia).toHaveBeenCalledOnce();
+  render().value.resume();
+  expect(getUserMedia).toHaveBeenCalledTimes(2);
+});
+it('offers Today when a recovered id cannot be loaded', async () => {
+  const { render, data, loadAction } = setup();
+  data.set('insignar:run:test:A', 'B');
+  loadAction.mockRejectedValueOnce(new TypeError('offline'));
+  render();
+  hooks.effects.forEach((f) => f());
+  await vi.advanceTimersByTimeAsync(1);
+  expect(render().children.props.children[1]?.props?.href).toBe('/dashboard');
+});
+it('drives steady frames through Who/Topics and a sheet, then requires the shutter after Retake', async () => {
+  const { render } = setup();
+  const run = render().value;
+  hooks.run = { ...run, picture: {} };
+  const { CameraView } = await import('@/app/(app)/sessions/[id]/edit/camera');
+  const data = Uint8ClampedArray.from({ length: 64 * 64 * 4 }, (_, i) => (i % 32 < 16 ? 0 : 255));
+  const context = { drawImage: vi.fn(), getImageData: () => ({ data, width: 64, height: 64 }) };
+  const canvas = {
+    getContext: () => context,
+    isConnected: true,
+    closest: () => null,
+    toBlob: (fn: (b: Blob) => void) => fn(new Blob(['photo'])),
+  };
+  const video = {
+    videoWidth: 64,
+    videoHeight: 64,
+    readyState: 3,
+    play: async () => {},
+    pause: vi.fn(),
+  };
+  vi.stubGlobal('document', {
+    createElement: () => canvas,
+    querySelector: () => null,
+    hidden: false,
+  });
+  const onPhoto = vi.fn();
+  const base = hooks.index;
+  let cleanup: unknown[] = [];
+  function frame(active: boolean) {
+    cleanup.forEach((f) => {
+      if (typeof f === 'function') f();
+    });
+    hooks.index = base;
+    hooks.effects = [];
+    const view = CameraView({
+      id: 'A',
+      active,
+      paid: true,
+      small: false,
+      onPhoto,
+      onCode: vi.fn(),
+      onRetake: vi.fn(),
+    });
+    const children = view.props.children;
+    children[0].props.ref.current = video;
+    children[1].props.ref.current = canvas;
+    cleanup = hooks.effects.map((f) => f());
+    return children.at(-1).props;
+  }
+  for (const active of [true, false, true, false, true]) {
+    frame(active);
+    await vi.advanceTimersByTimeAsync(330);
+  }
+  await vi.advanceTimersByTimeAsync(1800);
+  expect(onPhoto).toHaveBeenCalledExactlyOnceWith(expect.any(File), true);
+  const retake = frame(true);
+  expect(retake.children).toBe('Retake');
+  retake.onClick();
+  for (const active of [false, true, false, true]) {
+    frame(active);
+    await vi.advanceTimersByTimeAsync(2000);
+  }
+  expect(onPhoto).toHaveBeenCalledOnce();
+  frame(true).onClick();
+  expect(onPhoto).toHaveBeenLastCalledWith(expect.any(File), false);
+});
+it('opening a local draft ignores any old server run at the same id', async () => {
+  const { data, loadAction } = setup();
+  data.set('insignar:run:test:A', 'B');
+  CaptureRun({ owner: 'test', initial: 'A', closePhone: vi.fn(), children: <input />, loadAction });
+  hooks.effects.forEach((f) => f());
+  await vi.advanceTimersByTimeAsync(1);
+  expect(loadAction).not.toHaveBeenCalled();
 });

@@ -113,3 +113,34 @@ it('aborts the in-flight fetch on stop and does not start the next draft', async
     runner.stop();
   }
 });
+it.each([false, true])('files an offline event lead first; event deleted: %s', async (gone) => {
+  const { startOfflineSync } = await import('@/lib/offline/browser');
+  const { offlineStore } = await import('@/lib/offline/store');
+  await offlineStore.putDraft({
+    id: 'test',
+    owner: 'rep',
+    eventId: 'expo',
+    photos: [],
+    fields: {},
+    captured_at: new Date().toISOString(),
+  });
+  const writes: string[] = [];
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    if (url.endsWith('offline-account')) return Response.json({ owner: 'rep' });
+    writes.push(url);
+    if (url.endsWith('/event')) {
+      expect(JSON.parse(String(init.body))).toEqual({ event_id: 'expo' });
+      if (gone) return Response.json({ error: 'not_found' }, { status: 404 });
+    }
+    return Response.json({ id: 'test', revision: 1 });
+  });
+  const done = vi.fn();
+  const runner = startOfflineSync({ onSettled: done });
+  try {
+    await vi.waitFor(() => expect(done).toHaveBeenCalledOnce());
+    expect(writes).toEqual(['/api/sessions', '/api/sessions/test/event', '/api/sessions/test']);
+    expect(await offlineStore.get('rep', 'test')).toBeUndefined();
+  } finally {
+    runner.stop();
+  }
+});

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { hasContact, leadSaveError } from '@/lib/capture/lead-validation';
 import { saveCapture, type startPerson } from '@/lib/capture/phone-save';
 import type { Draft, DraftFields, KeptPhoto } from '@/lib/offline/store';
-import { readQrFromPhoto } from '@/lib/browser/qr-photo';
+import { phonePhoto } from '@/lib/browser/phone-photo';
 import type { QrResult } from '@/lib/capture/qr';
 import { CameraView } from './camera';
 import { useRun } from './run';
@@ -41,7 +41,7 @@ export function PhonePerson({
     [prompt, ask] = useState(false),
     [busy, wait] = useState(false),
     [error, show] = useState('');
-  const cameraPhoto = useRef<File | null>(null);
+  const cameraPhoto = useRef<Blob | null>(null);
   const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {
     const changed = () => setOnline(navigator.onLine);
@@ -74,11 +74,13 @@ export function PhonePerson({
       }));
     }
   }
-  async function photo(file: File) {
+  async function photo(file: File, camera = false) {
     wait(true);
-    keep((list) => [...list, { purpose: 'business_card', blob: file }]);
     try {
-      code(await readQrFromPhoto(file));
+      const { blob, qr } = await phonePhoto(file);
+      if (camera) cameraPhoto.current = blob;
+      keep((list) => [...list, { purpose: 'business_card', blob }]);
+      code(qr);
     } finally {
       wait(false);
     }
@@ -103,8 +105,8 @@ export function PhonePerson({
     wait(true);
     try {
       const stored = await saveCapture(
-        { ...person, fields, photos, revision: draft?.revision },
-        synced ? synced.serverRevision + 1 : 0,
+        { ...person, fields, photos, revision: draft?.revision ?? synced?.revision },
+        draft?.serverRevision ?? synced?.serverRevision ?? 0,
         null,
       );
       run.next(person.id, name || company || 'contact', stored);
@@ -114,13 +116,16 @@ export function PhonePerson({
       wait(false);
     }
   }
+  function change(key: Exclude<keyof DraftFields, 'problems'>, value: string) {
+    set((f) => ({ ...f, [key]: value }));
+  }
   function input(key: Exclude<keyof DraftFields, 'problems'>, label: string) {
     return (
       <input
         placeholder={label}
         aria-label={label}
         value={fields[key] ?? ''}
-        onChange={(e) => set({ ...fields, [key]: e.target.value })}
+        onChange={(e) => change(key, e.target.value)}
       />
     );
   }
@@ -159,8 +164,7 @@ export function PhonePerson({
             active={!topics && !busy && !prompt}
             paid={false}
             onPhoto={(file) => {
-              cameraPhoto.current = file;
-              void photo(file);
+              void photo(file, true);
             }}
             onCode={code}
             onRetake={() => {
@@ -196,7 +200,7 @@ export function PhonePerson({
             placeholder="Name"
             aria-label="Name"
             value={name}
-            onChange={(e) => set({ ...fields, prospect_name: e.target.value })}
+            onChange={(e) => change('prospect_name', e.target.value)}
           />
           <div className={s.row}>
             {input('prospect_company', 'Company')}
@@ -205,13 +209,16 @@ export function PhonePerson({
               aria-label="Phone or email"
               value={phone || email}
               onChange={(e) => {
-                const next = contactChange(e.target.value, email, phone);
-                set({ ...fields, prospect_email: next.email, prospect_phone: next.phone });
+                const value = e.target.value;
+                set((f) => {
+                  const next = contactChange(value, f.prospect_email ?? '', f.prospect_phone ?? '');
+                  return { ...f, prospect_email: next.email, prospect_phone: next.phone };
+                });
               }}
             />
           </div>
           {input('linkedin_url', 'LinkedIn link')}
-          <details>
+          <details className={s.panel}>
             <summary>More</summary>
             {input('prospect_phone', 'Phone')}
             {input('prospect_email', 'Email')}
@@ -226,7 +233,7 @@ export function PhonePerson({
             <button
               className={s.pill}
               key={p}
-              onClick={() => set({ ...fields, problems: fields.problems?.filter((x) => x !== p) })}
+              onClick={() => set((f) => ({ ...f, problems: f.problems?.filter((x) => x !== p) }))}
             >
               {p} ×
             </button>
@@ -236,14 +243,14 @@ export function PhonePerson({
             placeholder="What came up?"
             maxLength={1000}
             value={fields.custom_problems ?? ''}
-            onChange={(e) => set({ ...fields, custom_problems: e.target.value })}
+            onChange={(e) => change('custom_problems', e.target.value)}
           />
           <textarea
             aria-label="Private note"
             placeholder="Private note"
             maxLength={500}
             value={fields.memorable_info ?? ''}
-            onChange={(e) => set({ ...fields, memorable_info: e.target.value })}
+            onChange={(e) => change('memorable_info', e.target.value)}
           />
         </div>
         <footer className={s.footer}>

@@ -1,8 +1,8 @@
 'use client';
 
+// Leave the card document so sign-in and Capture get their own camera and mic policy.
+
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import { Wordmark } from '@/components/brand';
 import { Button } from '@/components/ui/button';
 import { COLOUR_HEX, type ColourTag } from '@/lib/domain/colours';
@@ -39,9 +39,9 @@ export function RepView({
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-[34rem] flex-col px-5 pb-10">
       <header className="flex items-center justify-between pt-6">
-        <Link href="/dashboard">
+        <a href="/dashboard">
           <Wordmark />
-        </Link>
+        </a>
         <span className="text-ink-3 font-mono text-[11px] tracking-[0.08em] uppercase">
           Your card
         </span>
@@ -100,16 +100,16 @@ function AlreadyRegistered({ session }: { session: NonNullable<RepResolved['sess
       </p>
 
       <div className="mt-7 flex flex-col gap-2.5">
-        <Link href={`/sessions/${session.id}/edit`} className="contents">
+        <a href={`/sessions/${session.id}/edit`} className="contents">
           <Button size="block">
             {session.details_completed_at ? 'Open session' : 'Add details'}
           </Button>
-        </Link>
-        <Link href="/dashboard" className="contents">
+        </a>
+        <a href="/dashboard" className="contents">
           <Button variant="secondary" size="block">
             Back to today
           </Button>
-        </Link>
+        </a>
       </div>
 
       {session.first_viewed_at ? (
@@ -119,12 +119,12 @@ function AlreadyRegistered({ session }: { session: NonNullable<RepResolved['sess
       ) : null}
 
       {!session.details_completed_at && !session.first_viewed_at ? (
-        <Link
+        <a
           href={`/sessions/${session.id}/edit?tab=details`}
           className="mt-4 inline-flex min-h-11 items-center underline"
         >
           Check if this card can go back in stock
-        </Link>
+        </a>
       ) : null}
     </div>
   );
@@ -140,17 +140,16 @@ function VoidedCard({ code }: { code: string }) {
         Card <span className="font-mono">{code}</span> was marked as damaged, lost or
         mis-registered. Use a fresh card — this one cannot be reused.
       </p>
-      <Link href="/dashboard" className="contents">
+      <a href="/dashboard" className="contents">
         <Button variant="secondary" size="block" className="mt-6">
           Back to today
         </Button>
-      </Link>
+      </a>
     </div>
   );
 }
 
 function RegisterCard({ code, registeredBy }: { code: string; registeredBy: string }) {
-  const router = useRouter();
   const started = useRef(false);
   // One id per visit: a retry after a timeout must land on the same session, not
   // ask the server to claim the card a second time.
@@ -169,13 +168,13 @@ function RegisterCard({ code, registeredBy }: { code: string; registeredBy: stri
         'POST',
         { session_id: sessionId.current, code, registered_by: registeredBy },
       );
-      router.replace(`/sessions/${session.id}/edit?registered=1`);
+      window.location.replace(`/sessions/${session.id}/edit?registered=1`);
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : 'Could not register. Try again in a moment.',
       );
     }
-  }, [code, registeredBy, router]);
+  }, [code, registeredBy]);
 
   // Tapping an unused card IS registering it: no form between the tap and the
   // handover. The ref stops React's dev double-mount from registering twice.
@@ -206,7 +205,7 @@ function RegisterCard({ code, registeredBy }: { code: string; registeredBy: stri
             setError(null);
             try {
               await connectLeadCard(connection.id, code);
-              router.replace(`/sessions/${connection.id}/edit`);
+              window.location.replace(`/sessions/${connection.id}/edit`);
             } catch (caught) {
               setError(caught instanceof Error ? caught.message : 'Could not connect the card.');
             } finally {

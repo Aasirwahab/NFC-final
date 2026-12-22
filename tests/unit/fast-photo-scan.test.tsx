@@ -909,3 +909,110 @@ it('keeps offline Capture intact on quota failure and advances only after the re
     put.mockRestore();
   }
 });
+it('Retake only undoes fills from the latest card', () => {
+  const rep = liveForm({ prospect_name: '' });
+  const choose = () => (rep.scanner().onChoosePhoto as () => void)();
+  const scan = (card: ScanFields) => (rep.scanner().onScan as (c: ScanFields) => void)(card);
+  choose();
+  scan({ ...NO_CARD, name: 'Earlier' });
+  choose();
+  scan({ ...NO_CARD, company: 'Later' });
+  (rep.scanner().onRetake as () => void)();
+  expect(rep.nodes().find((n) => n.props.id === 'name')?.props.value).toBe('Earlier');
+  expect(rep.nodes().find((n) => n.props.id === 'company')?.props.value).toBe('');
+});
+it('opening More never asks for a website', async () => {
+  const rep = liveForm({ prospect_company: 'Example' }, { lookup: true });
+  rep.click('More');
+  const runIfChanged = vi.fn();
+  const lookup = rep.nodes().find((n) => n.props.path === '/api/lookup/company')!;
+  (lookup.props.onReady as (a: unknown) => void)({ runIfChanged });
+  await vi.advanceTimersByTimeAsync(600);
+  expect(runIfChanged).not.toHaveBeenCalled();
+});
+it('uses a replayable automatic PATCH and queues a later manual edit', async () => {
+  account.owner = 'alice';
+  const put = vi.spyOn(offlineStore, 'putDraft').mockImplementation(async (input) => ({
+    ...input,
+    revision: (input.revision ?? 0) + 1,
+    serverRevision: 2,
+    state: 'waiting',
+    attempts: 0,
+    nextTry: 0,
+    lastError: null,
+  }));
+  try {
+    vi.mocked(apiSend).mockRejectedValueOnce(new NetworkError(true));
+    const rep = liveForm({ details_revision: 2 });
+    await rep.scan({ kind: 'linkedin', url: profile });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(apiSend).toHaveBeenCalledWith(
+      expect.any(String),
+      'PATCH',
+      expect.objectContaining({ offline: { expected_revision: 2, save_id: expect.any(String) } }),
+      expect.objectContaining({ timeoutMs: 4000 }),
+    );
+    expect(put).toHaveBeenCalledOnce();
+    rep.edit('company', 'Later');
+    rep.click('Save');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(put.mock.calls[1]?.[0]).toMatchObject({
+      revision: 1,
+      fields: { prospect_company: 'Later' },
+    });
+  } finally {
+    account.owner = '';
+    put.mockRestore();
+  }
+});
+it('shrinks offline photos before queueing and keeps an earlier shot on retake', async () => {
+  account.owner = 'alice';
+  const jpeg = new Blob(['small']);
+  const put = vi.spyOn(offlineStore, 'putDraft').mockRejectedValue(new OfflineStorageError('full'));
+  try {
+    vi.mocked(shrinkToJpeg).mockResolvedValue(jpeg);
+    const rep = liveForm({ prospect_phone: '12345678' }, { online: false });
+    await rep.scan({ kind: 'unknown' });
+    (rep.scanner().onChoosePhoto as () => void)();
+    (rep.scanner().onRetake as () => void)();
+    rep.click('Save');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(shrinkToJpeg).toHaveBeenCalledWith(photo, 1400);
+    expect(put.mock.calls[0]?.[0].photos[0]?.blob).toBe(jpeg);
+  } finally {
+    account.owner = '';
+    put.mockRestore();
+  }
+});
+it('does not reopen an already open sheet when Activity resumes', () => {
+  const sheet = liveForm()
+    .nodes()
+    .find((n) => n.props.title === 'Who is it?')!;
+  const dialog = { open: true, showModal: vi.fn(), close: vi.fn() };
+  const layout = vi.mocked(useLayoutEffect).mockImplementation((f) => {
+    f();
+  });
+  vi.mocked(useRef).mockReturnValue({ current: dialog });
+  try {
+    draw(() => (sheet.type as (p: unknown) => ReactNode)({ ...sheet.props, open: true }));
+    expect(dialog.showModal).not.toHaveBeenCalled();
+  } finally {
+    layout.mockReset();
+    vi.mocked(useRef).mockReset();
+  }
+});
+it('offers a single explicit website search only after company changes', () => {
+  const rep = liveForm({ prospect_company: 'Old' }, { lookup: true });
+  rep.click('More');
+  const offered = () => rep.nodes().some((n) => n.props.children === 'Find website');
+  expect(offered()).toBe(false);
+  rep.edit('company', 'New');
+  expect(offered()).toBe(true);
+  const lookup = rep.nodes().find((n) => n.props.path === '/api/lookup/company')!;
+  const runIfChanged = vi.fn();
+  (lookup.props.onReady as (a: unknown) => void)({ runIfChanged });
+  rep.click('Find website');
+  expect(runIfChanged).toHaveBeenCalledOnce();
+  expect(offered()).toBe(false);
+  expect(lookup.props.retryInline).toBe(false);
+});

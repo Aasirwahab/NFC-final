@@ -108,6 +108,7 @@ export function CameraView({
       0.94,
     );
   }
+  const retaken = useRef(false);
   const capture = useRef(take);
   useEffect(() => {
     capture.current = take;
@@ -144,7 +145,7 @@ export function CameraView({
           capture.current(qr);
         return;
       }
-      if (paid && steady(frame.data, c.width)) capture.current(undefined, true);
+      if (paid && !retaken.current && steady(frame.data, c.width)) capture.current(undefined, true);
     }, 330);
     return () => {
       clearInterval(timer);
@@ -181,6 +182,7 @@ export function CameraView({
         <button
           className={s.pill}
           onClick={() => {
+            retaken.current = true;
             onRetake();
             lock(false);
             expand(true);

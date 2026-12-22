@@ -5,6 +5,7 @@ export type KeptPhoto = { purpose: string; blob: Blob };
 export type DraftState = 'waiting' | 'creating' | 'saving' | 'needs_attention';
 
 export type DraftInput = {
+  eventId?: string;
   id: string;
   owner: string;
   captured_at: string;
@@ -192,31 +193,70 @@ export function createOfflineStore(
     if (first) await api.persist();
   }
 
-  async function putDraft(input: DraftInput) {
+  async function putDraft(
+    input: DraftInput,
+    operation?: { expected: number; token?: string; resume?: boolean },
+  ) {
     const { owner, id, fields, photos, captured_at, revision } = input;
-    const draft = await write(owner, id, (entry, store) => {
-      if (revision !== entry?.revision || (entry && entry.captured_at !== captured_at)) {
-        throw new OfflineStorageError('changed');
-      }
-      const keepAttention =
-        entry?.state === 'needs_attention' &&
-        !['invalid_request', 'photos_kept'].includes(entry.lastError ?? '');
-      const next: Draft = {
-        owner,
-        id,
-        fields,
-        photos,
-        captured_at,
-        revision: (entry?.revision ?? 0) + 1,
-        state: keepAttention ? entry.state : 'waiting',
-        lastError: keepAttention ? entry.lastError : null,
-        attempts: 0,
-        nextTry: 0,
-        serverRevision: entry?.serverRevision ?? 0,
-        pending: entry?.pending,
-      };
-      store.put(next);
-      return next;
+    // The first observer must see the exact operation whose response was lost.
+    const commit = (receipt?: number) =>
+      write(owner, id, (entry, store) => {
+        const nextRevision = (revision ?? 0) + 1;
+        if (
+          (receipt === undefined ? revision !== entry?.revision : !!entry) ||
+          (entry && entry.captured_at !== captured_at)
+        ) {
+          throw new OfflineStorageError('changed');
+        }
+        const keepAttention =
+          entry?.state === 'needs_attention' &&
+          !['invalid_request', 'photos_kept'].includes(entry.lastError ?? '');
+        const next: Draft = {
+          owner,
+          id,
+          fields,
+          photos,
+          captured_at,
+          revision: nextRevision,
+          eventId: entry ? entry.eventId : receipt === undefined ? input.eventId : undefined,
+          state: keepAttention ? entry.state : 'waiting',
+          lastError: keepAttention ? entry.lastError : null,
+          attempts: 0,
+          nextTry: 0,
+          serverRevision: entry?.serverRevision ?? receipt ?? operation?.expected ?? 0,
+          pending:
+            entry?.pending ??
+            (operation?.token
+              ? {
+                  expected: operation.expected,
+                  token: operation.token,
+                  fields,
+                  revision: nextRevision,
+                }
+              : undefined),
+        };
+        store.put(next);
+        return next;
+      });
+    const draft = await commit().catch(async (error) => {
+      if (
+        !operation?.resume ||
+        revision === undefined ||
+        !(error instanceof OfflineStorageError) ||
+        error.reason !== 'changed'
+      )
+        throw error;
+      // A form may outlive the successful sync that removed its draft.
+      const ack = await transact<{ revision: number; serverRevision: number } | undefined>(
+        META,
+        'readonly',
+        (store, finish) => {
+          const read = store.get(['ack', owner, id]);
+          read.onsuccess = () => finish(read.result);
+        },
+      );
+      if (ack?.revision !== revision) throw error;
+      return commit(ack.serverRevision);
     });
     void requestPersistence().catch(() => {});
     for (const notify of listeners) notify();
@@ -281,6 +321,28 @@ export function createOfflineStore(
 
   return {
     putDraft,
+    acknowledge(owner: string, id: string, revision: number, serverRevision: number) {
+      return transact<void>(META, 'readwrite', (store, finish) => {
+        store.put({ revision, serverRevision }, ['ack', owner, id]);
+        finish();
+      });
+    },
+    consumePhoto(owner: string, id: string, revision: number, index: number) {
+      return write(owner, id, (entry, store) => {
+        if (
+          !entry ||
+          entry.revision !== revision ||
+          entry.lastError !== 'photos_kept' ||
+          !entry.photos[index]
+        )
+          return false;
+        const photos = entry.photos.filter((_, i) => index !== i);
+        if (photos.length)
+          store.put({ ...entry, photos, revision: revision + 1, pending: undefined });
+        else store.delete([owner, id]);
+        return true;
+      });
+    },
     get,
     listMine,
     remove,

@@ -46,7 +46,17 @@ it('restarts once after a mute, then waits for the rep', async () => {
   const display = vi.fn();
   const run = new CameraRun(get, display);
   await run.start();
+  vi.useFakeTimers();
+  Object.assign(events[0]!, { muted: true });
   events[0]!.dispatchEvent(new Event('mute'));
+  await vi.advanceTimersByTimeAsync(500);
+  Object.assign(events[0]!, { muted: false });
+  events[0]!.dispatchEvent(new Event('unmute'));
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(get).toHaveBeenCalledOnce();
+  Object.assign(events[0]!, { muted: true });
+  events[0]!.dispatchEvent(new Event('mute'));
+  await vi.advanceTimersByTimeAsync(2001);
   await Promise.resolve();
   expect(get).toHaveBeenCalledTimes(2);
   events[0]!.dispatchEvent(new Event('ended'));
@@ -56,5 +66,21 @@ it('restarts once after a mute, then waits for the rep', async () => {
   run.resume();
   await Promise.resolve();
   expect(get).toHaveBeenCalledTimes(3);
+  vi.useRealTimers();
   run.stop();
+});
+
+it('earns a fresh restart after ten healthy seconds', async () => {
+  vi.useFakeTimers();
+  try {
+    const get = vi.fn(async () => ({ getTracks: () => [] }) as unknown as MediaStream);
+    const camera = new CameraRun(get, vi.fn());
+    await camera.start();
+    camera.restart();
+    await vi.advanceTimersByTimeAsync(10001);
+    camera.restart();
+    expect(get).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
 });

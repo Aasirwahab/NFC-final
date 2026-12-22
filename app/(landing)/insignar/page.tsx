@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
-import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import { Hero } from '@/components/insignar/hero';
 import { LandingReveals } from '@/components/insignar/landing-reveals';
@@ -73,9 +72,9 @@ export default function InsignarPage() {
         />
         <div className="recipient-copy" data-reveal>
           <h2 id="recipient-heading">A tap opens their personal page</h2>
-          <Link className="recipient-link" href="/sample-follow-up" prefetch={false}>
+          <a className="recipient-link" href="/sample-follow-up">
             Open the sample page <ChevronRight size={16} aria-hidden="true" />
-          </Link>
+          </a>
           <p className="recipient-note" id="relevance">
             Good conversations shouldn’t end with a generic follow-up.
           </p>

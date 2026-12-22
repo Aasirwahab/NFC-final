@@ -118,3 +118,120 @@ it('cuts off a slow create at four seconds and sends the same id when it complet
   late();
   expect([...people]).toEqual([input.id]);
 });
+it('wakes sync with the exact lost write, then saves a later edit after sync removed the open draft', async () => {
+  const { store, input } = setup();
+  const person = { ...input, photos: [], eventId: 'expo' };
+  let token = '',
+    pass: Promise<void> | undefined;
+  const writes: number[] = [];
+  const stop = store.onDraftSaved(() => {
+    const first = store.get(person.owner, person.id);
+    pass = runSync({
+      store,
+      withLock: (fn) => fn(),
+      transport: {
+        account: async () => person.owner,
+        create: async () => {},
+        save: async (_, p) => {
+          writes.push(p.expected);
+          return p.expected + 1;
+        },
+      },
+    }).then(async () => {
+      expect(await first).toMatchObject({
+        serverRevision: 2,
+        eventId: 'expo',
+        pending: { expected: 2, token },
+      });
+    });
+  });
+  const draft = await saveCapture(
+    person,
+    2,
+    async (_, op) => {
+      token = op.save_id;
+      throw new NetworkError(true);
+    },
+    store,
+  );
+  stop();
+  await pass;
+  const next = await saveCapture(
+    { ...person, revision: draft!.revision, fields: { prospect_name: 'Later' } },
+    2,
+    null,
+    store,
+  );
+  expect(next).toMatchObject({ serverRevision: 3, fields: { prospect_name: 'Later' } });
+  expect(writes).toEqual([2]);
+});
+it('removes only the read photo and rejects a stale repeat', async () => {
+  const { store, input } = setup();
+  await store.putDraft({
+    ...input,
+    photos: [...input.photos, { purpose: 'business_card', blob: new Blob(['second']) }],
+  });
+  await store.update(input.owner, input.id, (d) => ({
+    ...d,
+    state: 'needs_attention',
+    lastError: 'photos_kept',
+  }));
+  expect(await store.consumePhoto(input.owner, input.id, 1, 0)).toBe(true);
+  expect(await store.consumePhoto(input.owner, input.id, 1, 0)).toBe(false);
+  expect(await (await store.get(input.owner, input.id))?.photos[0]?.blob.text()).toBe('second');
+  expect(await store.consumePhoto(input.owner, input.id, 2, 0)).toBe(true);
+  expect(await store.get(input.owner, input.id)).toBeUndefined();
+});
+it.each([{ prospect_email: 'bad' }, { linkedin_url: 'invalid' }, { prospect_website: 'bad' }])(
+  'validates %o even with a photo',
+  async (fields) => {
+    const { input, store } = setup();
+    await expect(saveCapture({ ...input, fields }, 0, null, store)).rejects.toThrow();
+    expect(await store.listMine(input.owner)).toEqual([]);
+  },
+);
+it('replays a late automatic commit before the subsequent manual Save without overwriting it', async () => {
+  const { store, input } = setup();
+  const person = { ...input, photos: [] };
+  let revision = 2;
+  let committed = '';
+  const names: string[] = [];
+  const commit = (expected: number, token: string, name: string) => {
+    if (committed === token) return revision;
+    if (expected !== revision) throw new Error('conflict');
+    names.push(name);
+    committed = token;
+    return ++revision;
+  };
+  let late = () => {};
+  const saved = await saveCapture(
+    person,
+    2,
+    async (_, op) => {
+      late = () => {
+        commit(op.expected_revision, op.save_id, 'Ada');
+      };
+      throw new NetworkError(true);
+    },
+    store,
+  );
+  late();
+  await saveCapture(
+    { ...person, revision: saved!.revision, fields: { prospect_name: 'Later' } },
+    2,
+    null,
+    store,
+  );
+  await runSync({
+    store,
+    withLock: (run) => run(),
+    transport: {
+      account: async () => person.owner,
+      create: async () => {},
+      save: async (_, p) => commit(p.expected, p.token, p.fields.prospect_name!),
+    },
+  });
+  expect(names).toEqual(['Ada', 'Later']);
+  expect(revision).toBe(4);
+  expect(await store.get(person.owner, person.id)).toBeUndefined();
+});

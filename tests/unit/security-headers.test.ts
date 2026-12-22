@@ -45,7 +45,28 @@ it('scopes the microphone exception to rep pages after the default deny rule', a
   const policies = rules.filter((r) => r.headers.some((h) => h.key === 'Permissions-Policy'));
   expect(policies.map((r) => r.source)).toEqual([
     '/:path*',
+    '/',
+    '/:entry(sign-in|sign-up|update-password|forgot-password|confirm-email|awaiting-approval|ops|insignar|privacy|how-it-works|facts|vs)/:path*',
     '/:rep(dashboard|sessions|people|settings|events|cards)/:path*',
   ]);
   expect(policies[1]?.headers[0]?.value).toContain('microphone=(self)');
+});
+it('crosses the document policy boundary when entering or leaving the prospect sample', async () => {
+  const { readFileSync } = await import('node:fs');
+  for (const file of [
+    'app/(landing)/insignar/page.tsx',
+    'components/insignar/workflow-demo.tsx',
+    'app/sample-follow-up/page.tsx',
+  ]) {
+    expect(readFileSync(file, 'utf8')).not.toMatch(
+      /<Link\b[^>]*href=\{?["`]\/(?:sample-follow-up|#recipient)/,
+    );
+  }
+});
+it('leaves a prospect card document before entering sign-in or Capture', async () => {
+  const { readFileSync } = await import('node:fs');
+  for (const page of ['rep-view', 'rep-sign-in-link']) {
+    const source = readFileSync('app/c/[code]/' + page + '.tsx', 'utf8');
+    expect(source).not.toMatch(/<Link\b|router\.replace/);
+  }
 });

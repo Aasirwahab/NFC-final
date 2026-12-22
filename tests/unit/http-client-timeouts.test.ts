@@ -70,7 +70,7 @@ describe('apiSend and apiUpload deadlines', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('wraps a caller cancel as a NetworkError', async () => {
+  it('preserves caller cancellation', async () => {
     vi.stubGlobal('fetch', hangingFetch());
     const controller = new AbortController();
     const result = apiSend('/api/x', 'POST', {}, { signal: controller.signal }).catch(
@@ -78,8 +78,7 @@ describe('apiSend and apiUpload deadlines', () => {
     );
     controller.abort();
     const error = await result;
-    expect(error).toBeInstanceOf(NetworkError);
-    expect((error as NetworkError).timedOut).toBe(false);
+    expect(error).toMatchObject({ name: 'AbortError' });
   });
 
   it('adds the default deadline signal when none is asked for', async () => {
@@ -114,7 +113,7 @@ describe('apiGet deadline', () => {
     const controller = new AbortController();
     const cancelled = apiGet('/api/x', { signal: controller.signal }).catch((e: unknown) => e);
     controller.abort();
-    expect(await cancelled).toMatchObject({ name: 'NetworkError', timedOut: false });
+    expect(await cancelled).toMatchObject({ name: 'AbortError' });
   });
 
   it('still returns the body, and throws ApiError on a non-2xx', async () => {

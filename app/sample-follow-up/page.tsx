@@ -35,9 +35,9 @@ export default async function SampleFollowUpPage({ searchParams }: PageProps<'/s
         aria-label="Sample page navigation"
         className="text-ink-3 border-line flex min-h-11 flex-wrap items-center justify-between gap-x-4 border-b text-sm"
       >
-        <Link href="/#recipient" className="text-ink underline underline-offset-4">
+        <a href="/#recipient" className="text-ink underline underline-offset-4">
           Back to INSIGNAR
-        </Link>
+        </a>
         <span>{current ? 'Sample workflow' : 'Sample page'}</span>
       </nav>
       <nav
