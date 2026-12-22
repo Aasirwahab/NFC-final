@@ -50,7 +50,7 @@ function rowStatus(lead: PeopleLead) {
   if (lead.stage === 'Closed' || lead.stage === 'Sent' || lead.stage === 'Replied')
     return lead.stage;
   if (lead.status.startsWith('Booked')) return 'Booked';
-  if (lead.stage === 'Ready') {
+  if (lead.stage === 'Ready' && !['Check draft', 'Review note'].includes(lead.status)) {
     if (lead.cardFree) return 'Card-free';
     return lead.group === 'hot' ? 'Viewed' : 'To send';
   }
