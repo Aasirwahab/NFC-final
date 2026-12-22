@@ -14,12 +14,18 @@ import {
   listSessions,
 } from '@/lib/db/rep';
 import { peopleLeads } from '../../../people/people-board';
-import { SearchNextContact } from '../../../people/search-queue';
-import { nextContact, parsePeopleNav, peopleListName } from '../../../people/next-contact';
+import { Neighbours } from './neighbours';
+import { CaptureRun } from './run';
+import { previewForRep, shownPitch } from '@/lib/db/landing';
+import { loadLeadFacts } from '@/lib/enrich/person/store';
+import { eventSections } from '@/lib/rep/people';
+import s from './session.module.css';
+import { matchesPeopleList, parsePeopleNav } from '../../../people/next-contact';
 import { serviceClient } from '@/lib/db/service';
 import { env } from '@/lib/env';
 import { lookupSearchConfigured } from '@/lib/search/server';
-import { chatUsesMock, visionModel } from '@/lib/ai/models';
+import { firstUsable } from './session-layout';
+import { enrichmentDisabled, chatUsesMock, visionModel } from '@/lib/ai/models';
 import { requireRep } from '@/lib/db/server';
 import { PageActivity } from './page-activity';
 import { DetailsForm } from './details-form';
@@ -79,6 +85,23 @@ export default async function EditSessionPage({
 }: PageProps<'/sessions/[id]/edit'>) {
   const rep = await requireRep();
   const { id } = await params;
+  async function loadAction(next: string) {
+    'use server';
+    if (!isUuid(next)) notFound();
+    return renderSession({
+      params: Promise.resolve({ id: next }),
+      searchParams: Promise.resolve({}),
+    });
+  }
+  return (
+    <CaptureRun key={id} owner={rep.userId} initial={id} loadAction={loadAction}>
+      {await renderSession({ params, searchParams })}
+    </CaptureRun>
+  );
+}
+async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]/edit'>) {
+  const rep = await requireRep();
+  const { id } = await params;
   if (!isUuid(id)) notFound();
   const {
     registered,
@@ -135,8 +158,8 @@ export default async function EditSessionPage({
       .in('status', ['confirmed', 'rescheduled'])
       .order('created_at')
       .limit(1),
-    // The People board's own read, only when walking a People list.
-    peopleNav ? listSessions(rep.userId, { board: true }) : null,
+    // Also supply the next actionable name after a confirmed send.
+    peopleNav || session.details_completed_at ? listSessions(rep.userId, { board: true }) : null,
   ]);
 
   // No problems on the event (Unsorted, or none set up): offer the rep's playbook problems instead.
@@ -176,7 +199,7 @@ export default async function EditSessionPage({
   const first = session.prospect_name?.trim().split(/\s+/)[0] || 'They';
   const prefs = parseFollowupPrefs(profile?.followup_prefs);
   const preferred = requestChannels.find((c) => c === session.preferred_channel) ?? null;
-  const channel = effectiveChannel({ asked: ask?.channel ?? null, preferred, prefs });
+  const fallback = effectiveChannel({ asked: ask?.channel ?? null, preferred, prefs });
   const draftInput = {
     prospectName: session.prospect_name,
     repFullName: profile?.full_name?.trim() || 'the team',
@@ -218,12 +241,46 @@ export default async function EditSessionPage({
     composerState?.reminder && reminderParam === composerState.reminder.versionId
       ? await readVersion(id, composerState.reminder.versionId)
       : null;
+  const leads = boardSessions
+    ? peopleLeads(boardSessions, events, {
+        timezone,
+        reviewBeforeLive,
+        phoneOff: prefs.phone_off,
+        now,
+      })
+    : [];
+  const ordered = peopleNav
+    ? eventSections(
+        leads.filter((x) => matchesPeopleList(x, peopleNav)),
+        events.map((e) => ({ id: e.id, name: e.name, eventDate: e.event_date })),
+      ).flatMap((section) => section.leads)
+    : [];
+  const queue = peopleNav ? ordered : leads;
+  const index = queue.findIndex((x) => x.id === id);
+  const nextName = [...queue.slice(index + 1), ...queue.slice(0, Math.max(0, index))].find(
+    (x) => x.stage === 'Ready' || x.stage === 'Requested',
+  )?.name;
+  const targets = reachTargets(
+    session,
+    ask ? { channel: ask.channel, contact: ask.contact } : null,
+    draftInput,
+  );
+  const options = reachOptions(prefs, ask?.channel ?? null, first).filter(
+    (o) => o.channel !== 'call' || targets.call.href,
+  );
+  const order = options.map((o) => o.channel);
+  const channel =
+    ask?.channel ??
+    firstUsable(order, (c) => !!targets[c].href && !targets[c].search) ??
+    (fallback === 'call' && !targets.call.href ? (order[0] ?? null) : fallback);
+  const composerOrder = order.map(toComposerChannel).filter((c): c is ComposerChannel => !!c);
   const reach =
     composerState && composerContactsFor ? (
       <Composer
         key={id}
         sessionId={id}
         first={first}
+        nextName={nextName}
         contacts={composerContactsFor}
         pinned={
           pinned
@@ -239,7 +296,12 @@ export default async function EditSessionPage({
         initialChannel={
           pinned
             ? (pinned.channel as ComposerChannel)
-            : bestChannel(composerContactsFor, toComposerChannel(channel))
+            : bestChannel(
+                composerContactsFor,
+                toComposerChannel(ask?.channel ?? null) ??
+                  firstUsable(composerOrder, (c) => !!composerContactsFor[c]) ??
+                  toComposerChannel(channel),
+              )
         }
         ai={
           Object.fromEntries(
@@ -276,16 +338,13 @@ export default async function EditSessionPage({
         key={id}
         sessionId={id}
         first={first}
+        nextName={nextName}
         initial={channel}
         request={
           ask ? { id: ask.id, channel: ask.channel as RequestChannel, contact: ask.contact } : null
         }
-        options={reachOptions(prefs, ask?.channel ?? null, first)}
-        targets={reachTargets(
-          session,
-          ask ? { channel: ask.channel, contact: ask.contact } : null,
-          draftInput,
-        )}
+        options={options}
+        targets={targets}
         metInPerson={session.followup_outcome === 'met_in_person'}
         movesToWaiting={sentMovesToWaiting(leadState, { cardFree: !session.card_id })}
         chips={session.problems.map((p) => p.trim()).filter(Boolean)}
@@ -318,34 +377,17 @@ export default async function EditSessionPage({
   const formatTimestamp = boardTimestamp(boardDateContext(now, timezone));
   const askAt = ask ? Date.parse(ask.createdAt) : NaN;
   const plan = env.PLAN_PITCH_ENABLED ? readPlan(session.research) : null;
-  const peopleNavigation =
-    peopleNav && boardSessions ? (
-      <SearchNextContact
-        owner={rep.userId}
-        currentId={id}
-        nav={peopleNav}
-        listName={peopleListName(peopleNav, new Map(events.map((e) => [e.id, e.name])))}
-        state={nextContact(
-          peopleLeads(boardSessions, events, {
-            timezone,
-            reviewBeforeLive,
-            phoneOff: prefs.phone_off,
-            now,
-          }),
-          events.map(({ id: eventId, name, event_date }) => ({
-            id: eventId,
-            name,
-            eventDate: event_date,
-          })),
-          id,
-          peopleNav,
-        )}
-      />
-    ) : null;
+  const peopleNavigation = peopleNav ? (
+    <Neighbours owner={rep.userId} id={id} nav={peopleNav} order={ordered.map((x) => x.id)} />
+  ) : null;
+  const [resolved, facts] = session.details_completed_at
+    ? await Promise.all([previewForRep(rep.userId, id), loadLeadFacts(id)])
+    : [null, null];
   const lead = (
     <LeadSummary
-      company={session.prospect_company?.trim() || null}
-      eventName={event?.name ?? null}
+      company={null}
+      eventName={null}
+      bestTime={ask?.bestTime}
       ask={
         ask
           ? {
@@ -363,75 +405,93 @@ export default async function EditSessionPage({
     />
   );
   return (
-    <div>
-      {peopleNavigation}
-      <div>
-        {session.first_viewed_at || session.view_count ? (
-          <PageActivity session={session} userId={rep.userId} timezone={timezone} />
-        ) : null}
-        <DetailsForm
-          lead={lead}
-          booking={showBooking ? <MarkBooked sessionId={id} booked={booked} /> : null}
-          hot={hot}
-          initialTab={initialTab}
-          recoverySearch={recovery === 'linkedin' || recovery === 'searched'}
-          hasFollowUp={
-            Boolean(env.FOLLOWUP_COMPOSER_ENABLED) ||
-            Boolean(session.details_completed_at) ||
-            Boolean(ask)
-          }
-          reach={reach}
-          session={session}
-          niches={event?.niches ?? []}
-          fallbackProblems={fallbackProblems}
-          eventName={event?.name ?? null}
-          cardCode={card?.code ?? ''}
-          cardActivity={card?.code ? cardActivity : undefined}
-          events={events.map((e) => ({ id: e.id, name: e.name }))}
-          lookupEnabled={lookupSearchConfigured()}
-          timingsEnabled={env.TIMINGS_ENABLED}
-          scanEnabled={visionModel() !== null}
-          fastScan={visionModel('fallback') !== null}
-          aiEnabled={!chatUsesMock('note')}
-          justRegistered={registered === '1'}
-        >
-          {/* Keeps polling for changes at any count; the dock handles one ask, the list shows several. */}
-          <ProspectRequestInbox initial={requests} sessionId={id} showAbove={1} />
-          {env.RESEARCH_WEB_SEARCH_ENABLED && session.details_completed_at && (
-            <ResearchCard
-              sessionId={id}
-              company={session.prospect_company}
-              website={session.prospect_website}
-              research={session.research as Partial<Research> | null}
-              writing={
-                session.enrichment_status === 'queued' || session.enrichment_status === 'processing'
-              }
-              edited={Boolean(session.rep_pitch)}
-            />
+    <DetailsForm
+      key={id}
+      navigation={peopleNavigation}
+      canRewrite={!enrichmentDisabled()}
+      callCount={leads.filter((x) => x.group === 'hot').length}
+      photo={facts?.usedForPitch ? facts.facts.photoUrl : null}
+      live={steps[1]?.reached}
+      pitch={resolved ? shownPitch(resolved) : session.rep_pitch || session.generated_pitch}
+      requests={<ProspectRequestInbox initial={requests} sessionId={id} showAbove={1} />}
+      activity={<PageActivity session={session} userId={rep.userId} timezone={timezone} />}
+      folds={
+        <>
+          {plan && (
+            <details className={s.panel} id="plan">
+              <summary>Plan (only you)</summary>
+              <PlanSection plan={plan} />
+            </details>
           )}
-          <AboutThem sessionId={id} linkedinUrl={session.linkedin_url} />
-          {requestStatus?.status === 'done' || requestStatus?.status === 'withdrawn' ? (
-            <p className="text-ink-2 my-3 text-sm">
-              {requestStatus.kind === 'call' ? 'Call request' : 'Details request'}{' '}
-              {requestStatus.status === 'done' ? 'completed' : 'withdrawn'}.
-            </p>
-          ) : null}
-          {plan ? <PlanSection plan={plan} /> : null}
-          {shared.length ? (
-            <section className="border-line bg-surface my-4 rounded-xl border p-4">
-              <h2 className="text-ink font-semibold">Shared by the prospect</h2>
-              <dl className="mt-2 space-y-2 text-sm wrap-anywhere">
-                {shared.map(({ label, value }, index) => (
-                  <div key={index}>
-                    <dt className="text-ink-2 font-medium">{label}</dt>
-                    <dd className="text-ink whitespace-pre-wrap">{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          ) : null}
-        </DetailsForm>
-      </div>
-    </div>
+          {env.RESEARCH_WEB_SEARCH_ENABLED && session.details_completed_at && (
+            <details className={s.panel} id="research">
+              <summary>Research</summary>{' '}
+              <ResearchCard
+                sessionId={id}
+                company={session.prospect_company}
+                website={session.prospect_website}
+                research={session.research as Partial<Research> | null}
+                writing={
+                  session.enrichment_status === 'queued' ||
+                  session.enrichment_status === 'processing'
+                }
+                edited={Boolean(session.rep_pitch)}
+              />
+            </details>
+          )}
+          {session.linkedin_url && (
+            <details className={s.panel} id="about">
+              <summary>About them</summary>
+              <AboutThem sessionId={id} linkedinUrl={session.linkedin_url} />
+            </details>
+          )}
+        </>
+      }
+      lead={lead}
+      booking={showBooking ? <MarkBooked sessionId={id} booked={booked} /> : null}
+      hot={hot}
+      initialTab={initialTab}
+      recoverySearch={recovery === 'linkedin' || recovery === 'searched'}
+      hasFollowUp={
+        Boolean(env.FOLLOWUP_COMPOSER_ENABLED) ||
+        Boolean(session.details_completed_at) ||
+        Boolean(ask)
+      }
+      reach={reach}
+      session={session}
+      niches={event?.niches ?? []}
+      fallbackProblems={fallbackProblems}
+      eventName={event?.name ?? null}
+      cardCode={card?.code ?? ''}
+      cardActivity={card?.code ? cardActivity : undefined}
+      events={events.map((e) => ({ id: e.id, name: e.name }))}
+      lookupEnabled={lookupSearchConfigured()}
+      timingsEnabled={env.TIMINGS_ENABLED}
+      scanEnabled={visionModel() !== null}
+      fastScan={visionModel('fallback') !== null}
+      aiEnabled={!chatUsesMock('note')}
+      justRegistered={registered === '1'}
+    >
+      {requestStatus?.status === 'done' || requestStatus?.status === 'withdrawn' ? (
+        <p className="text-ink-2 my-3 text-sm">
+          {requestStatus.kind === 'call' ? 'Call request' : 'Details request'}{' '}
+          {requestStatus.status === 'done' ? 'completed' : 'withdrawn'}.
+        </p>
+      ) : null}
+
+      {shared.length ? (
+        <section className="border-line bg-surface my-4 rounded-xl border p-4">
+          <h2 className="text-ink font-semibold">Shared by the prospect</h2>
+          <dl className="mt-2 space-y-2 text-sm wrap-anywhere">
+            {shared.map(({ label, value }, index) => (
+              <div key={index}>
+                <dt className="text-ink-2 font-medium">{label}</dt>
+                <dd className="text-ink whitespace-pre-wrap">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ) : null}
+    </DetailsForm>
   );
 }

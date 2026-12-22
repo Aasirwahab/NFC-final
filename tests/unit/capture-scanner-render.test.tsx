@@ -1,20 +1,22 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DetailsForm } from '@/app/(app)/sessions/[id]/edit/details-form';
-import { LeadTabs } from '@/app/(app)/sessions/[id]/lead-tabs';
+import { EditPage } from '@/app/(app)/sessions/[id]/edit/edit-page';
+vi.mock('@/app/(app)/sessions/[id]/edit/edit-page', { spy: true });
 import { sameDraft } from '@/lib/capture/draft';
 import { apiSend } from '@/lib/http/client';
 import type { Row } from '@/lib/db/types';
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
-vi.mock('@/app/(app)/sessions/[id]/lead-tabs', { spy: true });
+
 vi.mock('@/lib/capture/draft', { spy: true });
 vi.mock('@/lib/http/client', { spy: true });
 
 const session: Partial<Row<'sessions'>> = {
   id: 'capture-test',
   card_id: null,
+  details_completed_at: '2026-12-10T09:00:00Z',
   problems: [],
   registered_at: '2026-12-10T09:00:00Z',
   event_sequence_number: 1,
@@ -46,8 +48,7 @@ it('saves a dirty carded lead with a conversation before showing Their page', as
       justRegistered={false}
     />,
   );
-  const preview = vi.mocked(LeadTabs).mock.calls[0]?.[0].onPreview;
-  expect(preview?.()).toBe(true);
+  vi.mocked(EditPage).mock.calls[0]![0].onClick();
   expect(apiSend).toHaveBeenCalledWith(
     '/api/sessions/capture-test',
     'PATCH',
@@ -73,8 +74,7 @@ it('never leaves for Their page with unsaved edits and no conversation to save',
       justRegistered={false}
     />,
   );
-  const preview = vi.mocked(LeadTabs).mock.calls.at(-1)?.[0].onPreview;
-  expect(preview?.()).toBe(true);
+  vi.mocked(EditPage).mock.calls[0]![0].onClick();
   expect(apiSend).not.toHaveBeenCalled();
   expect(push).not.toHaveBeenCalled();
   vi.mocked(sameDraft).mockReset();
@@ -100,15 +100,8 @@ describe('capture scanner', () => {
       />,
     );
     expect(html).toContain(label);
-    // The accessible name is the visible label at each width (label-in-name); display:none hides the other span.
-    if (scanEnabled) {
-      expect(html).not.toContain('aria-label="Scan card');
-      expect(html).toContain('Scan card or QR');
-    }
-    expect(html).toContain('capture="environment"');
-    expect(html).toMatch(
-      /Details<\/a>.*Their page<\/a>.*Connect a card.*Name.*Company.*WhatsApp or phone.*What did they raise\?.*Private note.*Shown to them/,
-    );
-    expect(html).toContain('New lead');
+    expect(html).not.toContain('capture="environment"');
+    expect(html.match(/type="file"/g)).toHaveLength(1);
+    expect(html).toMatch(/video.*Start camera.*Type it.*Photos.*Speak or type.*Only you/s);
   });
 });

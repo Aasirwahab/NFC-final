@@ -163,6 +163,7 @@ describe('the photo never reaches a public surface', () => {
     expect(importers).toEqual([
       'app/(app)/people/page.tsx',
       'app/(app)/sessions/[id]/edit/about-them.tsx',
+      'app/(app)/sessions/[id]/edit/page.tsx',
       'app/api/sessions/[id]/profile/retry/route.ts',
       'app/api/sessions/[id]/profile/route.ts',
       'app/api/sessions/[id]/route.ts',
@@ -185,6 +186,7 @@ describe('the photo never reaches a public surface', () => {
     // The follow-up composer reads only the confirmed profile's URL, for the rep's own hand-off.
     expect(readers).toEqual([
       'app/(app)/sessions/[id]/edit/about-them.tsx',
+      'app/(app)/sessions/[id]/edit/page.tsx',
       'lib/followup/context.ts',
     ]);
   });

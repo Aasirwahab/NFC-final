@@ -204,3 +204,20 @@ it('rejects a past reminder before saving a version', () => {
   expect(m.states).toContain('Pick a time in the future.');
   expect(m.send).not.toHaveBeenCalled();
 });
+
+it('names the next person only after a confirmed handoff succeeds', async () => {
+  const handoff = {
+    handoffId: 'h',
+    versionId: 'v1',
+    channel: 'email' as const,
+    at: '2026-01-01T09:00:00Z',
+  };
+  const current = () => render({ nextName: '下一位', state: { ...props.state, pending: handoff } });
+  const response = Promise.withResolvers<void>();
+  m.send.mockReturnValueOnce(response.promise);
+  button(current(), 'Yes, I sent it')!();
+  expect(JSON.stringify(current())).not.toContain('Sent. Next:');
+  response.resolve();
+  await tick();
+  expect(JSON.stringify(current())).toMatch(/Sent\. Next:.*下一位/);
+});

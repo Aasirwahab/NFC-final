@@ -1,5 +1,6 @@
 'use client';
 
+import s from './session.module.css';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, ChevronDown, Share2, X } from 'lucide-react';
@@ -105,6 +106,7 @@ const actionLabel: Record<RequestChannel, string> = {
 export function ReachBy({
   sessionId,
   first,
+  nextName,
   initial,
   request,
   options,
@@ -116,6 +118,7 @@ export function ReachBy({
 }: {
   sessionId: string;
   first: string;
+  nextName?: string;
   initial: RequestChannel | null;
   /** The prospect's open ask, if any: its id is what the rep's actions are checked against. */
   request: { id: string; channel: RequestChannel; contact: string } | null;
@@ -253,24 +256,8 @@ export function ReachBy({
     setSubjectNote(value);
     writeEdits(sessionId, { notes, subject: value });
   }
-  const bar = useRef<HTMLDivElement>(null);
-  const draftBox = useRef<HTMLTextAreaElement>(null);
 
-  // The bar is fixed to the bottom: tell the page its height so nothing hides behind it and the
-  // Save bar sits just above it.
-  useEffect(() => {
-    const el = bar.current;
-    const host = el?.closest<HTMLElement>('[data-reach-host]');
-    if (!el || !host) return;
-    const observer = new ResizeObserver(() =>
-      host.style.setProperty('--reach-bar-height', `${el.offsetHeight}px`),
-    );
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-      host.style.removeProperty('--reach-bar-height');
-    };
-  }, []);
+  const draftBox = useRef<HTMLTextAreaElement>(null);
 
   const target = channel ? targets[channel] : null;
   const text = channel ? (notes[channel] ?? target?.text ?? '') : '';
@@ -506,14 +493,30 @@ export function ReachBy({
   const idle = metInPerson && !request && !resume;
   const showSent = sent !== null && (sent === requestKey || requestKey === '');
   return (
-    <section aria-label="Follow up" className="my-4 grid gap-3">
+    <section aria-label="Follow up" className={s.stack}>
+      {!idle && (
+        <div className={s.channels}>
+          {options.map((o) => (
+            <button
+              key={o.channel}
+              aria-pressed={channel === o.channel}
+              onClick={() => {
+                void choose(o.channel);
+                if (asked && asked !== o.channel) sheet.current?.showModal();
+              }}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      )}
       {!idle && channel && target?.text ? (
-        <div className="border-line bg-surface rounded-xl border p-4">
+        <div className="min-w-0">
           <label
             htmlFor="reach-draft"
             className="text-ink-2 flex justify-between gap-2 font-mono text-[11px] tracking-wide uppercase"
           >
-            <span>{channelLabels[channel]} draft</span>
+            <span className="sr-only">{channelLabels[channel]} draft</span>
             {channel === 'linkedin' ? (
               <span
                 className={`shrink-0 whitespace-nowrap ${over ? 'text-crit' : ''}`}
@@ -543,7 +546,7 @@ export function ReachBy({
                 ref={draftBox}
                 dir="auto"
                 value={text}
-                rows={3}
+                rows={4}
                 onChange={(event) => editNote(channel, event.target.value)}
                 className="text-ink mt-2 [field-sizing:content] w-full resize-none overflow-hidden bg-transparent p-3 text-base"
               />
@@ -558,17 +561,20 @@ export function ReachBy({
             </p>
           )}
           {chips.length ? (
-            <ul className="mt-3 flex flex-wrap gap-2" aria-label="What they raised">
-              {chips.map((chip) => (
-                <li
-                  key={chip}
-                  dir="auto"
-                  className="bg-surface-2 text-ink rounded-lg px-3 py-2 text-sm wrap-anywhere"
-                >
-                  {chip}
-                </li>
-              ))}
-            </ul>
+            <details>
+              <summary>Topics</summary>
+              <ul className="mt-3 flex flex-wrap gap-2" aria-label="What they raised">
+                {chips.map((chip) => (
+                  <li
+                    key={chip}
+                    dir="auto"
+                    className="bg-surface-2 text-ink rounded-lg px-3 py-2 text-sm wrap-anywhere"
+                  >
+                    {chip}
+                  </li>
+                ))}
+              </ul>
+            </details>
           ) : null}
         </div>
       ) : null}
@@ -579,10 +585,7 @@ export function ReachBy({
         </p>
       ) : null}
 
-      <div
-        ref={bar}
-        className="fixed inset-x-0 bottom-[var(--save-bar-inset,0px)] z-10 grid gap-1.5 border-t border-[var(--signal-hair)] bg-[var(--signal-ground)] px-[var(--signal-gutter)] pt-1.5 pb-[max(0.375rem,var(--save-bar-safe,env(safe-area-inset-bottom)))]"
-      >
+      <div className={s.stack}>
         {idle ? (
           <p role="status" className="text-ink py-2 text-center text-sm">
             {showSent ? 'Marked as sent. Met in person.' : 'Met in person. Nothing to send.'}
@@ -596,7 +599,11 @@ export function ReachBy({
           </p>
         ) : (
           <>
-            {showSent ? (
+            {showSent && nextName ? (
+              <p role="status">
+                Sent. Next: <bdi>{nextName}</bdi>
+              </p>
+            ) : showSent ? (
               <p role="status" className="text-ink text-sm">
                 Marked as sent
                 {request ? (
@@ -711,7 +718,7 @@ export function ReachBy({
             ) : channel ? (
               <p className="text-ink-2 text-sm">
                 There is no {channelLabels[channel]} detail for <bdi dir="auto">{first}</bdi> yet.
-                Pick another way below.
+                Pick another way above.
               </p>
             ) : null}
             <div className="flex gap-2">
@@ -728,6 +735,7 @@ export function ReachBy({
               ) : null}
               <Button
                 ref={reachButton}
+                aria-label={channel ? 'Reach by ' + channelLabels[channel] : 'Reach by'}
                 type="button"
                 variant="secondary"
                 className={`min-h-11 min-w-0 flex-1 ${signal.buttonCaps}`}
@@ -737,8 +745,7 @@ export function ReachBy({
                   sheet.current?.showModal();
                 }}
               >
-                Reach by
-                {done === 'copied' ? '' : ` ${channel ? channelLabels[channel] : 'Choose'}`}
+                More
                 <ChevronDown size={16} aria-hidden="true" />
               </Button>
             </div>

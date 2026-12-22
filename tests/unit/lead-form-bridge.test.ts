@@ -77,5 +77,5 @@ it('"Other" opens the Shown to them box: scrolls to it and focuses it', () => {
   expect(note.scrollIntoView).toHaveBeenCalled();
   expect(note.focus).toHaveBeenCalled();
   expect(() => openNote(null)).not.toThrow();
-  expect(form).toContain('onClick={() => openNote(publicNote.current)}');
+  expect(form).toContain("setSheet('own')");
 });

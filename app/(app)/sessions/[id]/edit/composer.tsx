@@ -1,4 +1,6 @@
 'use client';
+import s from './session.module.css';
+import { tomorrow } from './session-layout';
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -125,6 +127,7 @@ const quiet =
 export function Composer({
   sessionId,
   first,
+  nextName,
   contacts,
   initialChannel,
   ai: initialAi,
@@ -137,6 +140,7 @@ export function Composer({
 }: {
   sessionId: string;
   first: string;
+  nextName?: string;
   contacts: ComposerContacts;
   initialChannel: ComposerChannel;
   /** The app's draft per channel: the latest stored AI version, else the template (not yet stored). */
@@ -162,6 +166,7 @@ export function Composer({
   const api = `/api/sessions/${encodeURIComponent(sessionId)}/followup/compose`;
   const them = first === 'They' ? 'them' : first;
 
+  const [confirmed, confirmSend] = useState(false);
   const [channel, setChannel] = useState(initialChannel);
   const [mode, setMode] = useState<'ai' | 'own'>(
     (pinned?.origin ?? state.latest[initialChannel]?.origin) === 'own' ? 'own' : 'ai',
@@ -402,6 +407,7 @@ export function Composer({
       // An open ask from the prospect is completed by the send, as before.
       if (sent && request)
         await apiSend(followupPath(sessionId, 'sent', request.id), 'POST').catch(() => undefined);
+      confirmSend(sent);
       setPending(null);
       router.refresh();
     });
@@ -449,9 +455,8 @@ export function Composer({
     });
   }
 
-  async function remind() {
-    const when = new Date(due);
-    if (!due || Number.isNaN(when.getTime())) return setMessage('Pick a date and time.');
+  async function remind(when = new Date(due)) {
+    if (Number.isNaN(when.getTime())) return setMessage('Pick a date and time.');
     if (isPast(when)) return setMessage('Pick a time in the future.');
     await run('remind', async () => {
       const id = await version();
@@ -484,7 +489,18 @@ export function Composer({
         : null;
 
   return (
-    <section aria-label="Follow up" className="my-4 grid min-w-0 gap-3">
+    <section aria-label="Follow up" className={s.stack}>
+      {confirmed && !pending && (
+        <p role="status">
+          {nextName ? (
+            <>
+              Sent. Next: <bdi>{nextName}</bdi>
+            </>
+          ) : (
+            'Sent.'
+          )}
+        </p>
+      )}
       {pending && !closed ? (
         <div role="status" className="border-ink bg-surface rounded-xl border-2 p-4">
           <p className="text-ink font-semibold">
@@ -508,45 +524,21 @@ export function Composer({
               disabled={busy !== null}
               onClick={() => void answer(true)}
             >
-              Yes, sent
+              Yes, I sent it
             </button>
           </div>
         </div>
       ) : null}
 
       {!closed ? (
-        <div className="border-line bg-surface min-w-0 rounded-xl border p-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-ink font-semibold">{composerChannelLabels[channel]}</h2>
-            <button
-              type="button"
-              className={quiet}
-              aria-haspopup="dialog"
-              onClick={() => sheet.current?.showModal()}
-            >
-              Change channel
-            </button>
-          </div>
-
-          <div role="radiogroup" aria-label="Who writes it" className="mt-2 grid grid-cols-2 gap-2">
-            {(['ai', 'own'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                role="radio"
-                aria-checked={mode === m}
-                onClick={() => {
-                  // Nothing typed yet: start from the suggested draft rather than a blank box.
-                  if (m === 'own' && mode === 'ai' && !own.trim()) editDraft();
-                  else setMode(m);
-                }}
-                className={`${chip} justify-center ${mode === m ? 'border-ink bg-surface-2 font-semibold' : ''}`}
-              >
-                {m === 'ai' ? 'Suggested draft' : 'My own words'}
+        <div className="min-w-0">
+          <div className={s.channels}>
+            {composerChannels.map((c) => (
+              <button key={c} aria-pressed={c === channel} onClick={() => switchChannel(c)}>
+                {composerChannelLabels[c]}
               </button>
             ))}
-          </div>
-
+          </div>{' '}
           {channel === 'email' ? (
             <label className="mt-3 block">
               <span className="text-ink-2 font-mono text-[11px] tracking-wide uppercase">
@@ -570,7 +562,6 @@ export function Composer({
               )}
             </label>
           ) : null}
-
           <div className="mt-3">
             <div className="text-ink-2 flex justify-between gap-2 font-mono text-[11px] tracking-wide uppercase">
               <label htmlFor="composer-body">Message</label>
@@ -603,64 +594,6 @@ export function Composer({
               </p>
             )}
           </div>
-
-          {mode === 'ai' ? (
-            <div className="mt-3 flex flex-wrap gap-2" aria-label="Refine">
-              <button
-                type="button"
-                className={chip}
-                disabled={busy !== null || !ai[channel].body.trim()}
-                onClick={editDraft}
-              >
-                Edit this draft
-              </button>
-              {(
-                ['shorter', 'friendlier', ...(point ? (['mention'] as const) : [])] as Refine[]
-              ).map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
-                  className={`${chip} max-w-full`}
-                  disabled={busy !== null}
-                  onClick={() => void refine(kind)}
-                >
-                  <span className="min-w-0 truncate">
-                    {busy === kind
-                      ? 'Rewriting…'
-                      : kind === 'shorter'
-                        ? 'Shorter'
-                        : kind === 'friendlier'
-                          ? 'Friendlier'
-                          : `Mention ${point}`}
-                  </span>
-                </button>
-              ))}
-              {previous[channel] ? (
-                <button
-                  type="button"
-                  className={chip}
-                  disabled={busy !== null}
-                  onClick={() =>
-                    void run('undo', async () => {
-                      const old = previous[channel]!;
-                      const restored = await apiSend<{ version: string }>(api, 'POST', {
-                        action: 'restore',
-                        versionId: old.versionId,
-                      });
-                      setAi((now) => ({
-                        ...now,
-                        [channel]: { ...old, versionId: restored.version },
-                      }));
-                      setPrevious((now) => ({ ...now, [channel]: undefined }));
-                    })
-                  }
-                >
-                  Undo rewrite
-                </button>
-              ) : null}
-            </div>
-          ) : null}
-
           {block && (mode === 'own' || body) ? (
             <p className="text-crit mt-3 text-sm">{block}</p>
           ) : null}
@@ -693,7 +626,6 @@ export function Composer({
               </a>
             </p>
           ) : null}
-
           <button
             type="button"
             className={`${signal.primary} mt-3 w-full ${!href ? 'bg-surface-2! text-ink-3! bg-none! shadow-none!' : ''}`}
@@ -763,81 +695,183 @@ export function Composer({
           ) : null}
         </p>
       ) : (
-        <div className="border-line bg-surface min-w-0 rounded-xl border p-4">
-          <h2 className="text-ink font-semibold">Remind me</h2>
-          {state.reminder ? (
-            <div className="mt-1">
-              <p className="text-ink text-sm">
-                Shows in Today when due: {when(state.reminder.dueAt, state.reminder.timezone)} (
-                {state.reminder.timezone}) · {composerChannelLabels[state.reminder.channel]}
-              </p>
-              <p dir="auto" className="text-ink-2 mt-1 truncate text-sm">
-                {state.reminder.preview}
-              </p>
+        <div className="min-w-0">
+          <button
+            className={s.pill}
+            disabled={busy !== null || !body.trim() || Boolean(block)}
+            onClick={() => void remind(tomorrow(new Date()))}
+          >
+            Remind me tomorrow
+          </button>
+          <details>
+            <summary>More</summary>{' '}
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-ink font-semibold">{composerChannelLabels[channel]}</h2>
+              <button
+                type="button"
+                className={quiet}
+                aria-haspopup="dialog"
+                onClick={() => sheet.current?.showModal()}
+              >
+                Change channel
+              </button>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label="Who writes it"
+              className="mt-2 grid grid-cols-2 gap-2"
+            >
+              {(['ai', 'own'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === m}
+                  onClick={() => {
+                    // Nothing typed yet: start from the suggested draft rather than a blank box.
+                    if (m === 'own' && mode === 'ai' && !own.trim()) editDraft();
+                    else setMode(m);
+                  }}
+                  className={`${chip} justify-center ${mode === m ? 'border-ink bg-surface-2 font-semibold' : ''}`}
+                >
+                  {m === 'ai' ? 'Suggested draft' : 'My own words'}
+                </button>
+              ))}
+            </div>
+            {mode === 'ai' ? (
+              <div className="mt-3 flex flex-wrap gap-2" aria-label="Refine">
+                <button
+                  type="button"
+                  className={chip}
+                  disabled={busy !== null || !ai[channel].body.trim()}
+                  onClick={editDraft}
+                >
+                  Edit this draft
+                </button>
+                {(
+                  ['shorter', 'friendlier', ...(point ? (['mention'] as const) : [])] as Refine[]
+                ).map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    className={`${chip} max-w-full`}
+                    disabled={busy !== null}
+                    onClick={() => void refine(kind)}
+                  >
+                    <span className="min-w-0 truncate">
+                      {busy === kind
+                        ? 'Rewriting…'
+                        : kind === 'shorter'
+                          ? 'Shorter'
+                          : kind === 'friendlier'
+                            ? 'Friendlier'
+                            : `Mention ${point}`}
+                    </span>
+                  </button>
+                ))}
+                {previous[channel] ? (
+                  <button
+                    type="button"
+                    className={chip}
+                    disabled={busy !== null}
+                    onClick={() =>
+                      void run('undo', async () => {
+                        const old = previous[channel]!;
+                        const restored = await apiSend<{ version: string }>(api, 'POST', {
+                          action: 'restore',
+                          versionId: old.versionId,
+                        });
+                        setAi((now) => ({
+                          ...now,
+                          [channel]: { ...old, versionId: restored.version },
+                        }));
+                        setPrevious((now) => ({ ...now, [channel]: undefined }));
+                      })
+                    }
+                  >
+                    Undo rewrite
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {state.reminder ? (
+              <div className="mt-1">
+                <p className="text-ink text-sm">
+                  Shows in Today when due: {when(state.reminder.dueAt, state.reminder.timezone)} (
+                  {state.reminder.timezone}) · {composerChannelLabels[state.reminder.channel]}
+                </p>
+                <p dir="auto" className="text-ink-2 mt-1 truncate text-sm">
+                  {state.reminder.preview}
+                </p>
+                <button
+                  type="button"
+                  className={quiet}
+                  disabled={busy !== null}
+                  onClick={() =>
+                    void run('unremind', async () => {
+                      await apiSend(api, 'POST', { action: 'unremind' });
+                      router.refresh();
+                    })
+                  }
+                >
+                  Cancel reminder
+                </button>
+              </div>
+            ) : null}
+            <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+              <label className="min-w-0">
+                <span className="sr-only">Date and time</span>
+                <input
+                  type="datetime-local"
+                  value={due}
+                  onChange={(e) => setDue(e.target.value)}
+                  className="border-line text-ink min-h-11 w-full min-w-0 rounded-lg border bg-transparent px-2 text-base"
+                />
+              </label>
+              <button
+                type="button"
+                className={chip}
+                disabled={busy !== null || !body.trim() || Boolean(block)}
+                onClick={() => void remind()}
+              >
+                {state.reminder ? 'Update' : 'Remind me'}
+              </button>
+            </div>
+            <p className="text-ink-2 mt-2 text-sm">
+              In the app only. Pins this {composerChannelLabels[channel]} message. {REMINDER_COPY}
+            </p>{' '}
+            {!closed ? (
               <button
                 type="button"
                 className={quiet}
                 disabled={busy !== null}
-                onClick={() =>
-                  void run('unremind', async () => {
-                    await apiSend(api, 'POST', { action: 'unremind' });
-                    router.refresh();
-                  })
-                }
+                onClick={() => void outcome('marked_replied')}
               >
-                Cancel reminder
+                Mark replied
               </button>
-            </div>
-          ) : null}
-          <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-            <label className="min-w-0">
-              <span className="sr-only">Date and time</span>
-              <input
-                type="datetime-local"
-                value={due}
-                onChange={(e) => setDue(e.target.value)}
-                className="border-line text-ink min-h-11 w-full min-w-0 rounded-lg border bg-transparent px-2 text-base"
-              />
-            </label>
-            <button
-              type="button"
-              className={chip}
-              disabled={busy !== null || !body.trim() || Boolean(block)}
-              onClick={() => void remind()}
-            >
-              {state.reminder ? 'Update' : 'Remind me'}
-            </button>
-          </div>
-          <p className="text-ink-2 mt-2 text-sm">
-            In the app only. Pins this {composerChannelLabels[channel]} message. {REMINDER_COPY}
-          </p>
+            ) : null}
+            {state.history.length ? (
+              <details>
+                <summary>History</summary>
+                <section aria-label="History">
+                  <h2 className="text-ink-2 font-mono text-[11px] tracking-wide uppercase">
+                    History
+                  </h2>
+                  <ul className="mt-1 grid gap-1">
+                    {state.history.map((item, i) => (
+                      <li key={i} className="text-ink text-sm">
+                        {historyLabel[item.kind]}
+                        {item.channel ? ` · ${composerChannelLabels[item.channel]}` : ''} ·{' '}
+                        {when(item.at)}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              </details>
+            ) : null}
+          </details>
         </div>
       )}
-
-      {!closed ? (
-        <button
-          type="button"
-          className={quiet}
-          disabled={busy !== null}
-          onClick={() => void outcome('marked_replied')}
-        >
-          Mark replied
-        </button>
-      ) : null}
-
-      {state.history.length ? (
-        <section aria-label="History">
-          <h2 className="text-ink-2 font-mono text-[11px] tracking-wide uppercase">History</h2>
-          <ul className="mt-1 grid gap-1">
-            {state.history.map((item, i) => (
-              <li key={i} className="text-ink text-sm">
-                {historyLabel[item.kind]}
-                {item.channel ? ` · ${composerChannelLabels[item.channel]}` : ''} · {when(item.at)}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
 
       <dialog
         ref={sheet}

@@ -1,6 +1,13 @@
 'use client';
 
-import { RepBack } from '../../../rep-header-actions';
+import { EditPage } from './edit-page';
+import Link from 'next/link';
+import s from './session.module.css';
+import { CameraView } from './camera';
+import { useRun } from './run';
+import { LeadPhoto } from './lead-photo';
+import { phoneHref } from '@/lib/landing/contact-links';
+import { contactChange, destinationFor, promote } from './session-layout';
 import { browserTiming } from '@/lib/telemetry/client';
 import {
   startTransition,
@@ -19,12 +26,12 @@ import { VoiceRecap } from './voice-recap';
 import { conversation, nextQuestion } from '@/lib/domain/conversation';
 import { LinkedInScanDesk } from '@/components/scan-desk';
 import { ShowQr } from '@/components/show-qr';
-import { Camera, ChevronDown, CreditCard, Eye, Flame, Lock } from 'lucide-react';
+import { ChevronDown, CreditCard, Lock } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { startPitchRefresh } from './pitch-refresh';
-import { onConfirmedName, openNote } from './lead-form-bridge';
+import { onConfirmedName } from './lead-form-bridge';
 import { hasContact, leadSaveError } from '@/lib/capture/lead-validation';
-import { Button } from '@/components/ui/button';
+
 import { Field, Input, Textarea } from '@/components/ui/field';
 import { COLOUR_HEX, type ColourTag } from '@/lib/domain/colours';
 import type { Niche } from '@/lib/db/rep';
@@ -32,7 +39,7 @@ import type { Row } from '@/lib/db/types';
 import { LookupPicker, type LookupPickerApi } from '@/components/lookup-picker';
 import { shrinkToJpeg } from '@/lib/browser/image';
 import { CONVERSATION_REQUIRED, hasConversation } from '@/lib/domain/pitch';
-import { savedMessage } from '@/lib/capture/saved-message';
+
 import { unusedCard } from '@/lib/domain/unused-card';
 import { readQrFromPhoto } from '@/lib/browser/qr-photo';
 import { isShortLink } from '@/lib/capture/qr';
@@ -76,7 +83,6 @@ import {
   MAX_TICKED_PROBLEMS,
   noteNiches,
   parseNicheList,
-  visibleChips,
 } from '@/lib/capture/chips';
 import type { SiteLookup } from '@/lib/lookup/company';
 import {
@@ -92,7 +98,7 @@ import { linkedinAnswerStillWanted } from '@/lib/capture/reconcile';
 import type { LinkedInProfile } from '@/lib/lookup/linkedin-profile';
 import { printedCode } from '@/lib/cards/issue-batch';
 import { leadTitle } from '@/lib/rep/board';
-import { ActiveTab, LeadTabs, useLeadTab } from '../lead-tabs';
+import { ActiveTab } from '../lead-tabs';
 import { ConnectCard } from '../connect-card';
 import { LeadContactActions } from '../../../lead-contact-actions';
 import signal from '../../../signal.module.css';
@@ -126,7 +132,15 @@ function LeadDetailsForm({
   lead,
   booking,
   hot = false,
-  initialTab = 'details',
+  navigation,
+  activity,
+  requests,
+  folds,
+  pitch,
+  live,
+  photo,
+  canRewrite = false,
+  callCount = 0,
   recoverySearch = false,
   hasFollowUp = false,
   children,
@@ -157,42 +171,117 @@ function LeadDetailsForm({
   /** The lead has been viewed and nothing is asked or booked: the board's Hot group. */
   hot?: boolean;
   /** The tab the server chose: ?tab= if given, else Follow up when there is something to follow up. */
+  navigation?: React.ReactNode;
+  activity?: React.ReactNode;
+  requests?: React.ReactNode;
+  folds?: React.ReactNode;
+  pitch?: string | null;
+  live?: boolean;
+  photo?: string | null;
+  canRewrite?: boolean;
+  callCount?: number;
   initialTab?: 'follow' | 'details';
   recoverySearch?: boolean;
   hasFollowUp?: boolean;
   children?: React.ReactNode;
 }) {
   const router = useRouter();
-  const [tab, selectTab] = useLeadTab(initialTab, hasFollowUp);
-  // A tab change can hide the control that had focus (Back, "Add one in Details", the dock):
-  // focus then goes to the tab now on show, not to the page.
-  const shownTab = useRef(tab);
-  useEffect(() => {
-    if (shownTab.current === tab) return;
-    shownTab.current = tab;
-    const active = document.activeElement;
-    if (!active || active === document.body || active.closest('[hidden]'))
-      document.querySelector<HTMLElement>('nav[aria-label="Lead"] [aria-current="page"]')?.focus();
-  }, [tab]);
 
   const [name, setName] = useState(session.prospect_name ?? '');
   const [company, setCompany] = useState(session.prospect_company ?? '');
+  const profilePhoto = useRef<(() => void) | null>(null);
+  const run = useRun();
+  const [capturing] = useState(!session.details_completed_at || !!run?.revisiting);
+  const [editing, setEditing] = useState(capturing);
+  const [topics, setTopics] = useState(false);
+  const [sheet, setSheet] = useState<'type' | 'link' | 'more' | 'own' | null>(null);
+  const advanced = useRef(!!run?.revisiting);
+  function advance() {
+    if (!capturing || advanced.current || sheet || contactPrompt || run?.busy || saving) return;
+    advanced.current = true;
+    setTopics(true);
+  }
+  const [own, setOwn] = useState('');
+  const [checking, check] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const enable = run?.enable;
+  useEffect(() => {
+    enable?.(editing);
+  }, [editing, enable]);
+  const tab = editing ? 'details' : 'follow';
+  const refresh = capturing && run ? run.refresh : router.refresh;
+  const [extra, setExtra] = useState<string[]>([]);
+  const [target, aim] = useState('');
+  useEffect(() => {
+    function sync() {
+      const url = new URL(window.location.href);
+      if (!url.pathname.includes('/sessions/') || url.pathname.includes('/' + session.id + '/'))
+        aim(destinationFor(url));
+    }
+    sync();
+    window.addEventListener('hashchange', sync);
+    window.addEventListener('popstate', sync);
+    return () => {
+      window.removeEventListener('hashchange', sync);
+      window.removeEventListener('popstate', sync);
+    };
+  }, [session.id]);
+  useEffect(() => {
+    if (!target) return;
+    const timer = setTimeout(() => {
+      if (
+        [
+          'follow',
+          'page',
+          'connect-card',
+          'card',
+          'more',
+          'reach',
+          'visits',
+          'plan',
+          'research',
+          'about',
+        ].includes(target)
+      ) {
+        const node = document.getElementById(target === 'card' ? 'connect-card' : target);
+        const fold = node?.closest?.('details');
+        if (fold) fold.open = true;
+        node?.scrollIntoView({ block: 'start' });
+      } else if (
+        [
+          'name',
+          'company',
+          'email',
+          'phone',
+          'linkedin',
+          'website',
+          'quick-note',
+          'memorable',
+          'event-picker',
+          'details',
+        ].includes(target)
+      ) {
+        setEditing(true);
+        setTopics(['quick-note', 'memorable'].includes(target));
+        check(true);
+        if (
+          target === 'website' ||
+          target === 'event-picker' ||
+          target === 'email' ||
+          target === 'phone'
+        )
+          setSheet('more');
+        if (target === 'linkedin' && !recoverySearch) setSheet('link');
+        requestAnimationFrame(() => document.getElementById(target)?.focus());
+      }
+      aim('');
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [target, recoverySearch]);
   const [website, setWebsite] = useState(session.prospect_website ?? '');
   const [email, setEmail] = useState(session.prospect_email ?? '');
   const [phone, setPhone] = useState(session.prospect_phone ?? '');
   const [linkedin, setLinkedin] = useState(session.linkedin_url ?? '');
-  const moreDetails = useRef<HTMLDetailsElement>(null);
-  useEffect(() => {
-    if (website.trim() && moreDetails.current) moreDetails.current.open = true;
-  }, [website]);
-  // The website check links here with #website: open its field before scrolling.
-  useEffect(() => {
-    if (window.location.hash === '#email') jumpToField('email');
-    if (window.location.hash === '#company') jumpToField('company');
-    if (window.location.hash !== '#website' || !moreDetails.current) return;
-    moreDetails.current.open = true;
-    document.getElementById('website')?.scrollIntoView({ block: 'center' });
-  }, []);
   // Several areas can be ticked: the chips below are everything raised under any of them.
   const [selectedNiches, setSelectedNiches] = useState(() => parseNicheList(session.niche, niches));
   const niche = joinNiches(selectedNiches);
@@ -205,10 +294,6 @@ function LeadDetailsForm({
     const bar = saveBar.current;
     const form = bar?.closest<HTMLElement>('[data-reach-host]');
     if (!bar || !form) return;
-    const resize = new ResizeObserver(() => {
-      form.style.setProperty('--save-bar-height', `${bar.offsetHeight}px`);
-    });
-    resize.observe(bar);
     const viewport = window.visualViewport;
     let restingHeight = window.innerHeight;
     let width = window.innerWidth;
@@ -229,7 +314,6 @@ function LeadDetailsForm({
     viewport?.addEventListener('resize', placeAboveKeyboard);
     viewport?.addEventListener('scroll', placeAboveKeyboard);
     return () => {
-      resize.disconnect();
       viewport?.removeEventListener('resize', placeAboveKeyboard);
       viewport?.removeEventListener('scroll', placeAboveKeyboard);
       form.style.removeProperty('--save-bar-inset');
@@ -238,9 +322,11 @@ function LeadDetailsForm({
   }, []);
 
   // Track edits even when the rep types and then clears the field before the scan returns.
+  const scanFilled = useRef<Partial<Record<ReconciledField, string>>>({});
   const scanEdits = useRef(new Set<ReconciledField | 'memorable'>());
   function markScanEdit(field: ReconciledField | 'memorable') {
     scanEdits.current.add(field);
+    if (field !== 'memorable') delete scanFilled.current[field];
   }
 
   // After a card scan: fields that agree with the card, and ones that differ (the rep decides).
@@ -264,7 +350,7 @@ function LeadDetailsForm({
   const busyRef = useRef(false);
   const qrSave = useRef<{ url: string; sent?: string; waiting?: boolean } | null>(null);
   const [linkedinNotice, setLinkedinNotice] = useState<string | null>(null);
-  const focusContactPrompt = useCallback((node: HTMLDivElement | null) => node?.focus(), []);
+
   const [contactPrompt, setContactPrompt] = useState<{ destination?: SaveDestination } | null>(
     null,
   );
@@ -274,8 +360,6 @@ function LeadDetailsForm({
   const [offline, setOffline] = useState<{ allowNoContact: boolean } | null>(null);
   // The form as it was when last saved. "Saved" holds only while the form still matches it.
   const [savedJson, setSavedJson] = useState<string | null>(null);
-  // What the server did with the pitch job on the last save, for the line under the form.
-  const [savedStatus, setSavedStatus] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   const leavingRef = useRef(false);
 
@@ -369,7 +453,11 @@ function LeadDetailsForm({
   );
   const [restored, setRestored] = useState(false);
   const storageProbed = useRef(false);
+  // Undo suspends this form. On resume the live fields supersede any older disk copy.
+  const restoredOnce = useRef(false);
   useEffect(() => {
+    if (restoredOnce.current) return;
+    restoredOnce.current = true;
     try {
       const storage = window.localStorage;
       if (!storageProbed.current) {
@@ -402,6 +490,11 @@ function LeadDetailsForm({
         setPhone(v.phone);
         setLinkedin(v.linkedin);
         if (v.niche !== baseline.niche) setSelectedNiches(parseNicheList(v.niche, niches));
+        setExtra(
+          v.problems.filter(
+            (x) => !niches.some((n) => n.problems.includes(x)) && !fallbackProblems.includes(x),
+          ),
+        );
         setProblems(v.problems);
         setCustomProblems(v.customProblems);
         setMemorable(v.memorable);
@@ -509,9 +602,14 @@ function LeadDetailsForm({
   const profileLookup = useRef<LookupPickerApi | null>(null);
 
   useEffect(() => {
+    if (sheet !== 'more' || !lookupEnabled || company.trim().length < 2) return;
+    const timer = setTimeout(() => siteLookup.current?.runIfChanged(), 500);
+    return () => clearTimeout(timer);
+  }, [sheet, lookupEnabled, company]);
+  useEffect(() => {
     if (!recoverySearch || tab !== 'details') return;
     return startRecoverySearch(() => {
-      jumpToField('linkedin');
+      check(true);
       if (lookupEnabled) profileLookup.current?.runIfChanged();
     });
   }, [lookupEnabled, recoverySearch, session.id, tab]);
@@ -523,11 +621,25 @@ function LeadDetailsForm({
   const contextRef = useRef<{ niche?: string; problems?: string[] }>({});
   const pickedContext = () => contextRef.current;
   const autoLookup =
-    lookupEnabled && !session.details_completed_at && !savedJson && !recoverySearch;
+    editing && lookupEnabled && !session.details_completed_at && !savedJson && !recoverySearch;
+  const searched = useRef(false);
+  const [askedFor, setAskedFor] = useState<string | null>(null);
+  const findProfile = useCallback(() => {
+    if (
+      !searched.current &&
+      profileLookup.current &&
+      profileSearchable(name, company) &&
+      !linkedin.trim()
+    ) {
+      searched.current = true;
+      setAskedFor(JSON.stringify([name, company]));
+      profileLookup.current.runIfChanged();
+    }
+  }, [name, company, linkedin]);
   const searchOnLeave = (which: 'name' | 'company') => {
     if (!autoLookup) return;
-    if (which === 'company') siteLookup.current?.runIfChanged();
-    if (profileSearchable(name, company)) profileLookup.current?.runIfChanged();
+    if (which === 'name' && !company.trim()) return;
+    findProfile();
   };
 
   // Searches also start on their own after a short pause in typing, so the rep never has
@@ -535,11 +647,10 @@ function LeadDetailsForm({
   useEffect(() => {
     if (!autoLookup) return;
     const timer = setTimeout(() => {
-      if (company.trim().length >= 2) siteLookup.current?.runIfChanged();
-      if (profileSearchable(name, company)) profileLookup.current?.runIfChanged();
+      findProfile();
     }, 1200);
     return () => clearTimeout(timer);
-  }, [name, company, autoLookup]);
+  }, [findProfile, autoLookup]);
 
   const quickSelect = useMemo(() => {
     const suggestions = chipProblemsForAll(niches, selectedNiches, fallbackProblems);
@@ -548,8 +659,8 @@ function LeadDetailsForm({
     const alreadySelected = session.problems.filter(
       (problem) => problems.includes(problem) && !suggestions.includes(problem),
     );
-    return [...suggestions, ...alreadySelected];
-  }, [niches, selectedNiches, fallbackProblems, problems, session.problems]);
+    return [...new Set([...suggestions, ...alreadySelected, ...extra])];
+  }, [niches, selectedNiches, fallbackProblems, problems, session.problems, extra]);
 
   useEffect(() => {
     const ticked = keepVisible(problems, quickSelect).slice(0, MAX_TICKED_PROBLEMS);
@@ -559,10 +670,7 @@ function LeadDetailsForm({
     };
   });
 
-  // Long chip lists stay short on screen: ticked chips first, the rest behind "Show more".
-  const [moreProblems, setMoreProblems] = useState(false);
-  const [areasOpen, setAreasOpen] = useState(false);
-  const problemChips = visibleChips(quickSelect, problems, moreProblems);
+  // The full list is available in More.
   const tickedCount = keepVisible(problems, quickSelect).length;
   const atLimit = tickedCount >= MAX_TICKED_PROBLEMS;
 
@@ -588,7 +696,7 @@ function LeadDetailsForm({
     } catch {
       failed = true;
     }
-    if (linkedinRequest.current !== mine) return; // superseded: the newer request owns the note
+    if (!mounted.current || linkedinRequest.current !== mine) return; // superseded: the newer request owns the note
     const now = latest.current;
     if (
       (edited && edited !== scanEdits.current) ||
@@ -671,7 +779,10 @@ function LeadDetailsForm({
   const profileLink = classifyLink(linkedin);
   const canSearchAgain = Boolean(
     lookupEnabled &&
-    (session.details_completed_at || savedJson || recoverySearch) &&
+    (session.details_completed_at ||
+      savedJson ||
+      recoverySearch ||
+      (askedFor && askedFor !== JSON.stringify([name, company]))) &&
     !linkedin.trim() &&
     profileSearchable(name, company),
   );
@@ -696,20 +807,17 @@ function LeadDetailsForm({
     });
   }
 
-  function jumpToField(id: 'name' | 'company' | 'email' | 'linkedin' | 'phone' | 'quick-note') {
-    if (typeof document === 'undefined') return;
-    const field = document.getElementById(id);
-    field?.focus({ preventScroll: true });
-    field?.scrollIntoView({ block: 'center' });
+  function jumpToField(id: string) {
+    setSheet(null);
+    aim(id);
   }
-
   const submitted = {
     submittedEmail: session.prospect_submitted_email,
     submittedPhone: session.prospect_submitted_phone,
   };
   const reachable = hasContact({ phone, email, linkedin, ...submitted });
   if (reachable && contactPrompt) setContactPrompt(null);
-  const noReach = !reachable && Boolean(dirty || savedJson || session.details_completed_at);
+
   const currentHasTopic = hasConversation({ problems, custom_problems: customProblems });
   const serverHasTopic =
     hasConversation({
@@ -797,12 +905,9 @@ function LeadDetailsForm({
     setError(null);
 
     try {
-      const response = await apiSend<{ session?: { enrichment_status?: string | null } }>(
-        `/api/sessions/${session.id}`,
-        'PATCH',
-        payload,
-        { timeoutMs: SAVE_TIMEOUT_MS },
-      );
+      await apiSend(`/api/sessions/${session.id}`, 'PATCH', payload, {
+        timeoutMs: SAVE_TIMEOUT_MS,
+      });
 
       outcome = 'ok';
       if (
@@ -816,7 +921,7 @@ function LeadDetailsForm({
       setOffline(null);
       setBaseline(sentDraft);
       setSavedJson(sent);
-      setSavedStatus(response?.session?.enrichment_status ?? null);
+
       if (request) request.sent = sent;
       if (formRef.current !== sent || (!automatic && qrSave.current)) {
         if (!automatic || (request && qrSave.current !== request))
@@ -832,6 +937,7 @@ function LeadDetailsForm({
           ? new URL(window.location.href)
           : null;
       if (
+        !capturing &&
         destination !== 'preview' &&
         returnUrl?.searchParams.get('return') === 'follow' &&
         email.trim() &&
@@ -840,15 +946,25 @@ function LeadDetailsForm({
         returnUrl.searchParams.delete('return');
         returnUrl.searchParams.set('tab', 'follow');
         window.history.replaceState(null, '', returnUrl.pathname + returnUrl.search);
-        selectTab('follow');
-        router.refresh();
+        setEditing(false);
+        aim('follow');
+        refresh();
       } else if (destination)
         router.push(destination === 'dashboard' ? '/dashboard' : `/sessions/${session.id}/preview`);
       else {
-        router.refresh();
+        if (!automatic) {
+          if (capturing) {
+            run?.next(session.id, name.trim() || company.trim() || 'contact');
+            return;
+          } else {
+            setEditing(false);
+            aim('follow');
+          }
+        }
+        refresh();
         if (linkedin.trim() && linkedin !== session.linkedin_url)
           setTimeout(() => {
-            if (!departed()) router.refresh();
+            if (!departed()) refresh();
           }, 2000);
       }
     } catch (caught) {
@@ -928,14 +1044,16 @@ function LeadDetailsForm({
   }, [offline]);
   const status = saveStatus({ saving, saved, offline: Boolean(offline) });
 
-  async function regenerate() {
+  async function regenerate(guidance?: string) {
     setError(null);
     try {
-      await apiSend(`/api/sessions/${session.id}/re-enrich`, 'POST');
+      await apiSend(`/api/sessions/${session.id}/re-enrich`, 'POST', guidance ? { guidance } : {});
       // Not a save: edits still unsent stay unsent, and Save stays offered.
-      router.refresh();
+      refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not rewrite the page.');
+    } finally {
+      setWriting(false);
     }
   }
 
@@ -950,6 +1068,7 @@ function LeadDetailsForm({
       await work();
       await forgetScan(session.id).catch(() => {});
       clearDraft();
+      run?.finish();
       router.push('/dashboard');
     } catch (caught) {
       (window as { insignarClosing?: boolean }).insignarClosing = false;
@@ -1017,341 +1136,672 @@ function LeadDetailsForm({
 
   const title = leadTitle(session);
   const hex = COLOUR_HEX[session.colour_tag as ColourTag] ?? '#6F685F';
-  const contactReminder = noReach ? (
-    <p className="rounded-lg px-3 py-2.5 text-sm wrap-anywhere" role="status" dir="auto">
-      No way to reach them yet
-    </p>
-  ) : null;
 
-  return (
-    <div
-      data-reach-host
-      style={{
-        paddingBottom:
-          tab === 'follow'
-            ? 'calc(var(--reach-bar-height, 0px) + var(--save-bar-inset, 0px))'
-            : 'calc(var(--save-bar-height, 90px) + var(--save-bar-inset, 0px) + 1rem)',
-      }}
-      className={`${signal.capture} [&_input]:scroll-mb-64 [&_select]:scroll-mb-64 [&_textarea]:scroll-mb-64`}
-      // The keyboard goes away when the rep scrolls past it, taps a chip, or presses Enter
-      // in a one-line field, so the form is never stuck half-covered.
-      onTouchMove={(e) => {
-        const active = document.activeElement;
-        if (active && !active.contains(e.target as Node)) dismissKeyboard();
-      }}
-      onKeyDown={(e) => {
-        if (
-          e.key === 'Enter' &&
-          e.target instanceof HTMLInputElement &&
-          !e.target.closest('dialog')
-        ) {
-          e.preventDefault();
-          dismissKeyboard();
+  const found = Boolean(name || company || email || phone || linkedin || website || checking);
+  const picked = keepVisible(problems, quickSelect);
+  const suggestions = chipProblemsForAll(niches, selectedNiches, [])
+    .filter((x) => !picked.includes(x))
+    .slice(0, 3);
+  const contact = phone || email;
+  const call = phoneHref(phone) ?? phoneHref(submitted.submittedPhone);
+  const row = (
+    <>
+      <input
+        id="name"
+        aria-label={cardTick('name', 'Name')}
+        placeholder="Name"
+        dir="auto"
+        value={name}
+        onBlur={() => searchOnLeave('name')}
+        onChange={(e) =>
+          changeText(
+            'name',
+            e.target.value,
+            (e.nativeEvent as InputEvent).inputType === 'insertFromPaste',
+          )
         }
-      }}
-    >
-      <header className={signal.captureHeader}>
-        <RepBack href="/dashboard" label="Today" />
-        <h1 className="min-w-0 flex-1 wrap-anywhere" dir="auto">
-          <bdi>{title}</bdi>
-        </h1>
-        {hot ? (
-          <span
-            role="img"
-            aria-label="Hot: they have opened their page"
-            className="grid size-12 place-items-center"
-          >
-            <Flame size={20} aria-hidden="true" />
-          </span>
-        ) : null}
-      </header>
-      <LeadTabs
-        id={session.id}
-        current={tab}
-        onSelect={selectTab}
-        onPreview={() => {
-          if (saving) return true;
-          if (sameDraft(draftNow, baseline)) return false;
-          // Unsaved edits are never dropped by leaving: save first (a missing conversation is said
-          // on Details, with the field focused) and go to Their page only once that has worked.
-          if (tab === 'follow') {
-            selectTab('details');
-            setTimeout(() => void saveRef.current('preview'), 0);
-          } else void save('preview');
-          return true;
-        }}
       />
-      <div className={signal.pane} hidden={tab !== 'follow'}>
-        {lead}
-        {booking}
-        {tab === 'follow' ? contactReminder : null}
-        <section className={signal.noteCard} aria-label="Your private note">
-          <p className={signal.label}>
-            <span>Private note</span>
-            <Lock size={17} aria-hidden="true" />
+      <div className={sheet === 'type' ? s.stack : s.row}>
+        <input
+          id="company"
+          aria-label={cardTick('company', 'Company')}
+          placeholder="Company"
+          dir="auto"
+          value={company}
+          onBlur={() => searchOnLeave('company')}
+          onChange={(e) =>
+            changeText(
+              'company',
+              e.target.value,
+              (e.nativeEvent as InputEvent).inputType === 'insertFromPaste',
+            )
+          }
+        />
+        <input
+          aria-label="Phone or email"
+          autoCapitalize="none"
+          autoComplete="off"
+          placeholder="Phone or email"
+          value={contact}
+          onChange={(e) => {
+            const next = contactChange(e.target.value, email, phone);
+            markScanEdit('email');
+            markScanEdit('phone');
+            setEmail(next.email);
+            setPhone(next.phone);
+          }}
+        />
+      </div>
+    </>
+  );
+  const card = (
+    <>
+      {' '}
+      {cardCode ? (
+        <div className={`${signal.tile} flex items-center gap-2`}>
+          <CreditCard size={20} className="shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <p className={signal.label}>
+              Card {printedCode(cardCode)}
+              {cardActivity ? ` · ${cardActivity.replace(/\s*·\s*$/, '')}` : null}
+            </p>
+            {eventName ? (
+              <p className={`${signal.label} truncate`}>
+                <bdi>{eventName}</bdi>
+              </p>
+            ) : null}
+          </div>
+          <span
+            aria-hidden="true"
+            className="ml-auto h-3 w-3 shrink-0 rounded-full"
+            style={{ backgroundColor: hex }}
+          />
+        </div>
+      ) : !session.card_id ? (
+        <div className="flex items-center justify-between gap-2">
+          <p className={`${signal.label} min-w-0 truncate`}>
+            <bdi>{eventName}</bdi>
           </p>
-          {memorable.trim() ? (
-            <p dir="auto">{memorable}</p>
+          <ConnectCard id={session.id} title={title} />
+        </div>
+      ) : null}
+    </>
+  );
+  const today = (
+    <Link className={s.pill} href="/dashboard" onClick={run?.finish}>
+      ‹ Today
+    </Link>
+  );
+  const close = () => setSheet(null);
+  const preview = () => {
+    if (saving) return;
+    if (dirty) {
+      setEditing(true);
+      void save('preview');
+    } else router.push('/sessions/' + session.id + '/preview');
+  };
+  const titleLine = memorable.match(/^Job title: (.*)$/m);
+  return (
+    <div data-reach-host className={s.root}>
+      {!capturing && (
+        <div hidden={editing} className={s.lead}>
+          <header className={s.top}>{navigation ?? today}</header>
+          <div className={s.identity}>
+            <LeadPhoto url={photo ?? ''} name={session.prospect_name ?? ''} />
+            <div>
+              <h1 dir="auto">{title}</h1>
+              <p className={s.label}>
+                {[session.prospect_company, eventName, hot ? 'Viewed' : null]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            </div>
+          </div>
+          {requests}
+          {lead}
+          <section className={s.panel} id="page">
+            <h2 className={s.label}>
+              {live ? (
+                <>
+                  <i className={s.dot} />
+                  Their page is live
+                </>
+              ) : (
+                'Their page'
+              )}
+            </h2>
+            {pitch && <PageText key={pitch} text={pitch} />}
+            <div className={s.row}>
+              {canRewrite &&
+                hasConversation(session) &&
+                ['Shorter', 'Longer'].map((size) => (
+                  <button
+                    key={size}
+                    className={s.pill}
+                    disabled={
+                      writing ||
+                      dirty ||
+                      session.enrichment_status === 'queued' ||
+                      session.enrichment_status === 'processing'
+                    }
+                    onClick={() => {
+                      setWriting(true);
+                      void regenerate(size);
+                    }}
+                  >
+                    {size}
+                  </button>
+                ))}
+              <EditPage onClick={preview} />
+            </div>
+            {error ||
+              (writing || ['queued', 'processing'].includes(session.enrichment_status) ? (
+                <p role="status">
+                  {session.rep_pitch
+                    ? 'Rewriting. Your edit stays until you restore the original.'
+                    : 'Writing…'}
+                </p>
+              ) : null)}
+          </section>
+          {reach && (
+            <section id="follow" className={s.panel}>
+              <h2 className={s.label}>Follow up</h2>
+              <ActiveTab.Provider value={tab}>{reach}</ActiveTab.Provider>
+            </section>
+          )}
+          {activity}
+          <section className={s.panel}>
+            <h2 className={s.label}>Talked about</h2>
+            <p dir="auto">
+              {[...picked, customProblems].filter(Boolean).join(' · ') || 'Nothing picked yet'}
+            </p>
+            {memorable && (
+              <>
+                <h3 className={s.label}>Only you see this</h3>
+                <p dir="auto" className="whitespace-pre-wrap">
+                  {memorable}
+                </p>
+              </>
+            )}
+          </section>
+          <section id="reach" className={s.panel}>
+            <h2 className={s.label}>How to reach them</h2>
+            <p>
+              {[
+                ...new Set(
+                  [
+                    phone,
+                    email,
+                    submitted.submittedPhone,
+                    submitted.submittedEmail,
+                    linkedin,
+                  ].filter(Boolean),
+                ),
+              ].join(' · ') || 'No contact details yet'}
+            </p>
+            <div className={s.row}>
+              {!linkedin && (
+                <button
+                  className={s.pill}
+                  onClick={() => {
+                    setEditing(true);
+                    setTopics(false);
+                    check(true);
+                    if (lookupEnabled && profileSearchable(name, company))
+                      profileLookup.current?.runIfChanged();
+                    else setSheet('link');
+                  }}
+                >
+                  Find LinkedIn
+                </button>
+              )}
+              {call && (
+                <a className={s.pill} href={call}>
+                  Call
+                </a>
+              )}
+              {booking}
+            </div>
+          </section>
+          {folds}
+          <button
+            id="details"
+            className={s.fold}
+            onClick={() => {
+              check(true);
+              setEditing(true);
+            }}
+          >
+            Edit details
+          </button>
+          <details id="more" className={s.panel}>
+            <summary>More</summary>
+            <div id="connect-card">{!editing && card}</div>
+            {children}
+            <button
+              className={s.pill}
+              onClick={() => {
+                setEditing(true);
+                setSheet('more');
+              }}
+            >
+              More details
+            </button>
+          </details>
+        </div>
+      )}
+      <div hidden={!editing} inert={run?.busy} className={s.capture}>
+        <header className={s.top}>
+          {capturing ? (
+            today
           ) : (
-            <button type="button" className={signal.noteAdd} onClick={() => selectTab('details')}>
-              No note yet. Add one in Details.
+            <button className={s.pill} onClick={() => setEditing(false)}>
+              ‹ Lead
             </button>
           )}
-        </section>
-        <ActiveTab.Provider value={tab}>{reach}</ActiveTab.Provider>
-      </div>
-      <div className={signal.pane} hidden={tab !== 'details'}>
-        {reach ? null : (
-          <LeadContactActions
-            name={name || 'this lead'}
-            phone={phone}
-            email={email}
-            submittedPhone={session.prospect_submitted_phone}
-            submittedEmail={session.prospect_submitted_email}
-          />
-        )}
-        {children}
-        {cardCode ? (
-          <div className={`${signal.tile} flex items-center gap-2`}>
-            <CreditCard size={20} className="shrink-0" aria-hidden="true" />
-            <div className="min-w-0">
-              <p className={signal.label}>
-                Card {printedCode(cardCode)}
-                {cardActivity ? ` · ${cardActivity.replace(/\s*·\s*$/, '')}` : null}
-              </p>
-              {eventName ? (
-                <p className={`${signal.label} truncate`}>
-                  <bdi>{eventName}</bdi>
-                </p>
-              ) : null}
-            </div>
-            <span
-              aria-hidden="true"
-              className="ml-auto h-3 w-3 shrink-0 rounded-full"
-              style={{ backgroundColor: hex }}
-            />
-          </div>
-        ) : !session.card_id ? (
-          <div id="connect-card" className="flex items-center justify-between gap-2">
-            <p className={`${signal.label} min-w-0 truncate`}>
-              <bdi>{eventName}</bdi>
-            </p>
-            <ConnectCard id={session.id} title={title} />
-          </div>
-        ) : null}
-
-        {justRegistered && cardCode ? (
-          <p className="bg-ok-bg text-ok mt-4 rounded-lg px-3 py-2.5 text-sm font-medium">
-            Registered. Save a name and a way to reach them before you part.
-          </p>
-        ) : null}
-
-        {restored ? (
-          <p className="bg-surface-2 text-ink-2 mt-4 rounded-lg px-3 py-2.5 text-sm font-medium">
-            Restored your unsaved draft.
-          </p>
-        ) : null}
-
-        {cardCode && canReturn ? (
-          <button
-            type="button"
-            onClick={() => void undoRegistration()}
-            disabled={leaving}
-            className="text-ink-3 [@media(hover:hover)_and_(pointer:fine)]:hover:text-ink-2 mt-2 min-h-11 text-sm underline underline-offset-2"
-          >
-            Put this card back in stock
-          </button>
-        ) : cardCode ? (
-          <p className="text-ink-2 my-2 text-sm">
-            {seen
-              ? 'Page opened. Use a fresh card for the next person.'
-              : dirty || saving || offline
-                ? 'Finish this contact before switching cards.'
-                : 'This card is linked to a contact. Use a fresh card for the next person.'}
-          </p>
-        ) : null}
-
-        <div role="group" aria-label="Enter details manually" className={signal.manualJumps}>
-          {(
-            [
-              ['name', 'Name'],
-              ['email', 'Email'],
-              ['linkedin', 'LinkedIn'],
-              ['quick-note', 'Topic'],
-            ] as const
-          ).map(([id, label]) => (
+          {cardCode ? (
+            <button className={s.pill} onClick={() => setSheet('more')}>
+              Card {printedCode(cardCode)}
+            </button>
+          ) : !session.card_id ? (
+            <span id={capturing ? 'connect-card' : undefined}>
+              <ConnectCard id={session.id} title={title} label="+ Card" />
+            </span>
+          ) : null}
+          {callCount > 0 && (
+            <Link href="/people?filter=hot" className={s.pill}>
+              Call now · {callCount}
+            </Link>
+          )}
+        </header>
+        <nav className={s.steps}>
+          {['Who', 'Topics'].map((label, i) => (
             <button
-              key={id}
-              type="button"
-              className="border-field-line min-h-11 rounded-lg border"
-              onClick={() => jumpToField(id)}
+              key={label}
+              aria-current={Boolean(i) === topics ? 'step' : undefined}
+              onClick={() => {
+                if (!i && topics) advanced.current = true;
+                setTopics(Boolean(i));
+              }}
             >
               {label}
             </button>
           ))}
-        </div>
-        <CardScan
-          onManual={jumpToField}
-          key={session.id}
-          linkedin={linkedin}
-          linkedinSaved={Boolean(linkedin.trim() && linkedin === baseline.linkedin)}
-          linkedinNotice={linkedinNotice}
-          confirm={(url) => {
-            editLinkedin(url);
-            void fillFromLinkedin(url);
-          }}
-          sessionId={session.id}
-          scanEnabled={scanEnabled}
-          fastScan={fastScan}
-          onChoosePhoto={() => {
-            scanEdits.current = new Set();
-          }}
-          timingsEnabled={timingsEnabled}
-          onScan={(card, fromQr) => {
-            // Never overwrite typing: fill what is empty NOW, tick what agrees, ask about the rest.
-            const now = latest.current;
-            const result = reconcileCard(
-              {
-                name: now.name,
-                company: now.company,
-                email: now.email,
-                phone: now.phone,
-                website: now.website,
-                linkedin: now.linkedin,
-              },
-              card,
-            );
-            const f = result.fill;
-            const edited = fromQr || fastScan ? scanEdits.current : undefined;
-            if (edited) {
-              for (const field of edited) {
-                if (field !== 'memorable') delete f[field];
+        </nav>
+        <div hidden={topics} className={s.body}>
+          <h1>
+            <i>01</i>Who?
+          </h1>
+          <CardScan
+            profilePhoto={profilePhoto}
+            active={editing && !topics && !sheet && !contactPrompt && !saving && !run?.busy}
+            small={found}
+            onRetake={() => {
+              const fields = scanFilled.current;
+              for (const key of Object.keys(fields) as ReconciledField[]) {
+                if (latest.current[key] === fields[key] && !baseline[key]) applyField(key, '');
               }
+              scanFilled.current = {};
+              setCardConflicts([]);
+              setCardSnap({});
+              check(false);
+            }}
+            onType={() => setSheet('type')}
+            onLink={() => setSheet('link')}
+            fields={
+              <>
+                {sheet !== 'type' && (
+                  <>
+                    <div hidden={!found} className={s.stack}>
+                      <h2 className={s.label}>Check the details</h2>
+                      {row}
+                    </div>
+                  </>
+                )}
+                {liveConflicts.length > 0 ? (
+                  <div className="border-accent bg-accent-soft flex flex-col gap-3 rounded-xl border p-3">
+                    <p className="text-ink text-[13px] font-medium">
+                      {liveConflicts.every((c) => c.from === 'linkedin')
+                        ? 'Their LinkedIn says something different'
+                        : 'The card says something different'}
+                    </p>
+                    {liveConflicts.map((c) => (
+                      <div key={c.field} className="flex flex-col gap-2">
+                        <p className="text-ink-2 text-[14px] leading-snug">
+                          {c.from === 'linkedin' ? 'Their LinkedIn says' : 'The card says'}{' '}
+                          <strong className="text-ink">{c.card}</strong>. You typed{' '}
+                          <strong className="text-ink">{c.typed}</strong>.
+                        </p>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            aria-label={`Use ${c.from === 'linkedin' ? 'LinkedIn’s' : 'the card’s'} ${c.field}: ${c.card}`}
+                            onClick={() => {
+                              applyField(c.field, c.card);
+                              if (c.field === 'name') setLatinName(latinNameFor(c.card, cardNames));
+                              setCardConflicts((list) => list.filter((x) => x.field !== c.field));
+                            }}
+                            className="border-accent bg-accent h-11 rounded-lg border px-3 text-[13px] font-medium text-white"
+                          >
+                            {c.from === 'linkedin' ? 'Use LinkedIn’s' : 'Use the card’s'}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Keep my ${c.field}: ${c.typed}`}
+                            onClick={() =>
+                              setCardConflicts((list) => list.filter((x) => x.field !== c.field))
+                            }
+                            className="border-field-line bg-surface text-ink h-11 rounded-lg border px-3 text-[13px] font-medium"
+                          >
+                            Keep mine
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+
+                {fromLinkedin && profileLink?.kind === 'linkedin' ? (
+                  <p className="text-ink-3 -mt-2 text-[13px]" role="status">
+                    {fromLinkedin === 'busy'
+                      ? 'Reading their LinkedIn…'
+                      : fromLinkedin === 'filled'
+                        ? 'From their LinkedIn (search result). Check it.'
+                        : fromLinkedin === 'missing'
+                          ? 'No profile details found. Check the link, enter their name and save.'
+                          : 'Lookup unavailable. The link is still in the form. Enter their name and save.'}
+                  </p>
+                ) : null}
+                {lookupEnabled ? (
+                  <LookupPicker
+                    failureLabel="LinkedIn search"
+                    busyText="Looking for their LinkedIn…"
+                    foundText="Is this them?"
+                    emptyMessage="No match found. Paste their LinkedIn link or scan their QR."
+                    filled={linkedin.trim() !== ''}
+                    disabled={!profileSearchable(name, company)}
+                    queryText={(b) => `${b.name}${b.company ? ` at ${b.company}` : ''}`}
+                    path="/api/lookup/linkedin"
+                    body={() => ({
+                      name: name.trim(),
+                      altName: altNameFor(name),
+                      company: company.trim() || undefined,
+                      ...pickedContext(),
+                    })}
+                    toItems={(response: ProfileLookup) =>
+                      response.candidates.slice(0, 3).map((c) => ({
+                        key: c.url,
+                        checkUrl: c.url,
+                        primary: c.headline.replace(/\s*\|\s*LinkedIn.*$/i, ''),
+                        secondary: c.snippet || undefined,
+                        badge: profileBadge(c.url === response.likelyUrl, c.label),
+                        likely: c.url === response.likelyUrl,
+                        value: c.url,
+                      }))
+                    }
+                    timeoutMs={LINKEDIN_LOOKUP_TIMEOUT_MS}
+                    retryInline={!canSearchAgain}
+                    onPick={(url) => {
+                      editLinkedin(url);
+                      advance();
+                    }}
+                    onReady={setProfileApi}
+                  />
+                ) : null}
+              </>
             }
-            if (card.linkedin) {
-              const matched = result.matched.includes('linkedin');
-              if (fromQr && !edited?.has('linkedin') && (f.linkedin || matched)) {
-                // A differently written copy of the same saved profile is unchanged.
-                if (f.linkedin) setLinkedinNotice(null);
-                qrSave.current = { url: f.linkedin ?? now.linkedin };
-              } else if (!matched) {
-                qrSave.current = null;
+            onManual={jumpToField}
+            key={session.id}
+            linkedin={linkedin}
+            linkedinSaved={Boolean(linkedin.trim() && linkedin === baseline.linkedin)}
+            linkedinNotice={linkedinNotice}
+            confirm={(url) => {
+              editLinkedin(url);
+              void fillFromLinkedin(url);
+            }}
+            sessionId={session.id}
+            scanEnabled={scanEnabled}
+            fastScan={fastScan}
+            onChoosePhoto={() => {
+              scanEdits.current = new Set();
+            }}
+            timingsEnabled={timingsEnabled}
+            onScan={(card, fromQr) => {
+              // Never overwrite typing: fill what is empty NOW, tick what agrees, ask about the rest.
+              if (!mounted.current) return;
+              const now = latest.current;
+              const result = reconcileCard(
+                {
+                  name: now.name,
+                  company: now.company,
+                  email: now.email,
+                  phone: now.phone,
+                  website: now.website,
+                  linkedin: now.linkedin,
+                },
+                card,
+              );
+              const f = result.fill;
+              const edited = scanEdits.current;
+              if (edited) {
+                for (const field of edited) {
+                  if (field !== 'memorable') delete f[field];
+                }
               }
-            }
-            // Another scan can finish before React commits these fills.
-            latest.current = { ...now, ...f };
-            if (f.name) setName(f.name);
-            if (f.company) setCompany(f.company);
-            if (f.email) setEmail(f.email);
-            if (f.phone) setPhone(f.phone);
-            if (f.website) setWebsite(f.website);
-            if (f.linkedin) setLinkedin(f.linkedin);
-            if (card.title && !edited?.has('memorable')) {
-              setMemorable((m) => withJobTitle(m, card.title));
-            }
-            setCardSnap(card);
-            setCardNames({ name: card.name, name_latin: card.name_latin });
-            // The romanisation belongs to the card's name, so keep it only when that name went in.
-            const scanned =
-              f.name ?? (card.name && now.name.trim() === card.name ? card.name : null);
-            setLatinName(
-              card.name_latin && scanned ? { forName: scanned, alt: card.name_latin } : null,
-            );
-            setCardConflicts(result.conflicts);
-            // The scan starts the lookups: the rep only taps the right answers below.
-            const fullName = f.name ?? now.name.trim();
-            const companyName = f.company ?? now.company.trim();
-            // A LinkedIn QR gave the link: one search for it fills name, job title and company.
-            const scannedLinkedin =
-              f.linkedin ?? (result.matched.includes('linkedin') ? card.linkedin : null);
-            if (card.linkedin && scannedLinkedin) void fillFromLinkedin(scannedLinkedin, edited);
-            if (lookupEnabled) {
-              if (!card.website && !now.website.trim() && companyName.length >= 2) {
-                siteLookup.current?.run({ name: companyName });
+              if (card.linkedin) {
+                const matched = result.matched.includes('linkedin');
+                if (fromQr && !edited?.has('linkedin') && (f.linkedin || matched)) {
+                  // A differently written copy of the same saved profile is unchanged.
+                  if (f.linkedin) setLinkedinNotice(null);
+                  qrSave.current = { url: f.linkedin ?? now.linkedin };
+                } else if (!matched) {
+                  qrSave.current = null;
+                }
               }
-              // A QR code already gave us the link, so there is nothing to search for.
+              scanFilled.current = { ...scanFilled.current, ...f };
+              // Another scan can finish before React commits these fills.
+              latest.current = { ...now, ...f };
+              if (f.name) setName(f.name);
+              if (f.company) setCompany(f.company);
+              if (f.email) setEmail(f.email);
+              if (f.phone) setPhone(f.phone);
+              if (f.website) setWebsite(f.website);
+              if (f.linkedin) setLinkedin(f.linkedin);
+              if (card.title && !edited?.has('memorable')) {
+                setMemorable((m) => withJobTitle(m, card.title));
+              }
+              setCardSnap(card);
+              setCardNames({ name: card.name, name_latin: card.name_latin });
+              // The romanisation belongs to the card's name, so keep it only when that name went in.
+              const scanned =
+                f.name ?? (card.name && now.name.trim() === card.name ? card.name : null);
+              setLatinName(
+                card.name_latin && scanned ? { forName: scanned, alt: card.name_latin } : null,
+              );
+              setCardConflicts(result.conflicts);
               if (
-                autoLookup &&
-                !card.linkedin &&
-                !now.linkedin.trim() &&
-                profileSearchable(fullName, companyName)
-              ) {
-                profileLookup.current?.run({
-                  name: fullName,
-                  altName: card.name_latin && scanned ? card.name_latin : undefined,
-                  company: companyName || undefined,
-                });
+                !result.conflicts.length &&
+                !edited?.size &&
+                (f.name || f.email || f.phone || f.linkedin)
+              )
+                advance();
+              // The scan starts the lookups: the rep only taps the right answers below.
+              const fullName = f.name ?? now.name.trim();
+              const companyName = f.company ?? now.company.trim();
+              // A LinkedIn QR gave the link: one search for it fills name, job title and company.
+              const scannedLinkedin =
+                f.linkedin ?? (result.matched.includes('linkedin') ? card.linkedin : null);
+              if (card.linkedin && scannedLinkedin) void fillFromLinkedin(scannedLinkedin, edited);
+              if (lookupEnabled) {
+                // A QR code already gave us the link, so there is nothing to search for.
+                if (
+                  autoLookup &&
+                  !searched.current &&
+                  !card.linkedin &&
+                  !now.linkedin.trim() &&
+                  profileSearchable(fullName, companyName)
+                ) {
+                  searched.current = true;
+                  setAskedFor(JSON.stringify([fullName, companyName]));
+                  profileLookup.current?.run({
+                    name: fullName,
+                    altName: card.name_latin && scanned ? card.name_latin : undefined,
+                    company: companyName || undefined,
+                  });
+                }
               }
-            }
-          }}
-        />
-
-        <div className={signal.captureFields}>
-          <Field label={cardTick('name', 'Name')} htmlFor="name">
-            <Input
-              id="name"
+            }}
+          />
+        </div>
+        <div hidden={!topics} className={s.body}>
+          <h1>
+            <i>02</i>What did you talk about?
+          </h1>
+          <div className={s.say}>
+            <textarea
+              ref={publicNote}
+              id="quick-note"
+              rows={1}
+              maxLength={1000}
+              value={customProblems}
+              onChange={(e) => setCustomProblems(e.target.value)}
+              aria-label="Speak or type, shown to them"
+              placeholder="Speak or type"
               dir="auto"
-              value={name}
-              onBlur={() => searchOnLeave('name')}
-              onChange={(e) =>
-                changeText(
-                  'name',
-                  e.target.value,
-                  (e.nativeEvent as InputEvent).inputType === 'insertFromPaste',
-                )
-              }
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
             />
-          </Field>
-
-          <Field label={cardTick('company', 'Company')} htmlFor="company">
-            <Input
-              id="company"
+            <VoiceRecap
+              visible={topics && editing}
+              note={customProblems}
+              append={setCustomProblems}
+            />
+          </div>
+          {picked.length ? (
+            picked.map((x, i) => (
+              <div className={s.pick} key={x}>
+                <b>{i + 1}</b>
+                <span>
+                  {x}
+                  {!i && <small>Leads their page</small>}
+                </span>
+                {i > 0 && (
+                  <button
+                    aria-label={'Move up ' + x}
+                    onClick={() => setProblems(promote(picked, i))}
+                  >
+                    ↑
+                  </button>
+                )}
+                <button aria-label={'Remove ' + x} onClick={() => toggleProblem(x)}>
+                  ×
+                </button>
+              </div>
+            ))
+          ) : (
+            <p className={s.empty}>Say what you talked about, or tap one below.</p>
+          )}
+          <label className={s.mine}>
+            <Lock size={16} />
+            <Textarea
+              id="memorable"
+              placeholder="Only you"
+              aria-label="Only you"
               dir="auto"
-              value={company}
-              onBlur={() => searchOnLeave('company')}
-              onChange={(e) =>
-                changeText(
-                  'company',
-                  e.target.value,
-                  (e.nativeEvent as InputEvent).inputType === 'insertFromPaste',
-                )
-              }
-              placeholder="Their company"
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-            />
-          </Field>
-
-          <Field label="WhatsApp or phone" htmlFor="phone">
-            <Input
-              id="phone"
-              type="tel"
-              inputMode="tel"
-              value={phone}
+              rows={1}
+              value={memorable}
               onChange={(e) => {
-                markScanEdit('phone');
-                setPhone(e.target.value);
+                markScanEdit('memorable');
+                setMemorable(e.target.value);
               }}
+              maxLength={500}
+              aria-describedby="private-hint"
             />
-          </Field>
+            <p className="sr-only" id="private-hint">
+              Private. Never shown on their page and never sent to AI.
+              <br />
+              Business details only. No health, religion or politics.
+            </p>
+          </label>
+          {atLimit ? (
+            'Five is the most. Remove one first.'
+          ) : (
+            <>
+              <h2 className={s.label}>Did this come up too?</h2>
+              <div className={s.suggestions}>
+                {suggestions.map((x) => (
+                  <button key={x} onClick={() => toggleProblem(x)}>
+                    + {x}
+                  </button>
+                ))}
+                <button onClick={() => setSheet('own')}>+ Your own</button>
+              </div>
+            </>
+          )}
+          <button className={s.link} onClick={() => setSheet('more')}>
+            More
+          </button>
+        </div>
+        <footer ref={saveBar} className={s.footer}>
+          {!reachable && savedJson && dirty && (
+            <p role="status">{'No way to reach ' + (name || 'them') + ' yet.'}</p>
+          )}
+          {run?.notice && (
+            <div className={s.notice} role="status">
+              <span>
+                Saved <bdi>{run.notice.name}</bdi>
+              </span>{' '}
+              ·{' '}
+              <button disabled={run.busy || saving} onClick={run.undo}>
+                Undo
+              </button>{' '}
+              ·{' '}
+              <a href={'/sessions/' + run.notice.id + '/edit'} onClick={run.finish}>
+                Open
+              </a>
+            </div>
+          )}
+          {run?.error && <p role="alert">{run.error}</p>}
+          {restored && dirty && <small>Restored your unsaved draft.</small>}
+          {storageUnavailable ? (
+            <p className="bg-warn-bg text-warn rounded-lg px-3 py-2.5 text-sm" role="alert">
+              {"This phone can't keep a copy. Save before you leave."}
+            </p>
+          ) : null}
+          {offline && !saving ? (
+            <p
+              className="bg-warn-bg text-warn rounded-lg px-3 py-2.5 text-sm font-medium"
+              role="status"
+            >
+              {status.label}
+            </p>
+          ) : null}
+          {error ? (
+            <p
+              className="bg-crit-bg text-crit rounded-lg px-3 py-2.5 text-sm font-medium"
+              role="alert"
+            >
+              {error}
+            </p>
+          ) : null}
 
-          <Field label="Email" htmlFor="email">
-            <Input
-              id="email"
-              type="email"
-              inputMode="email"
-              value={email}
-              onChange={(e) => {
-                markScanEdit('email');
-                setEmail(e.target.value);
-              }}
-            />
-          </Field>
-
+          <div className={s.row}>
+            <button
+              className={s.primary}
+              disabled={saving || leaving || run?.busy}
+              onClick={() => void save()}
+            >
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+            {!topics && (
+              <button className={s.next} onClick={() => setTopics(true)}>
+                {name || linkedin ? 'Looks right ›' : 'Next ›'}
+              </button>
+            )}
+          </div>
+        </footer>
+        <Sheet open={sheet === 'type'} close={close} title="Who is it?">
+          {sheet === 'type' && row}
+        </Sheet>
+        <Sheet open={sheet === 'link'} close={close} title="Their LinkedIn link">
           <Field
             label={linkedin.trim() ? 'LinkedIn ✓' : 'LinkedIn'}
             htmlFor="linkedin"
@@ -1397,43 +1847,172 @@ function LeadDetailsForm({
               placeholder="https://linkedin.com/in/…"
             />
           </Field>
+        </Sheet>
+        <Sheet
+          open={sheet === 'own'}
+          close={close}
+          title="In your words"
+          done={() => {
+            const x = own.trim();
+            if (x && !picked.includes(x) && !atLimit) {
+              setExtra((prev) => [...prev, x]);
+              toggleProblem(x);
+            }
+            setOwn('');
+            close();
+          }}
+        >
+          <input
+            aria-label="Topic"
+            maxLength={200}
+            value={own}
+            onChange={(e) => setOwn(e.target.value)}
+          />
+        </Sheet>
+        <Sheet open={sheet === 'more'} close={close} title="More">
+          <Field label="WhatsApp or phone" htmlFor="phone">
+            <Input
+              id="phone"
+              type="tel"
+              inputMode="tel"
+              value={phone}
+              onChange={(e) => {
+                markScanEdit('phone');
+                setPhone(e.target.value);
+              }}
+            />
+          </Field>
+
+          <Field label="Email" htmlFor="email">
+            <Input
+              id="email"
+              type="email"
+              inputMode="email"
+              value={email}
+              onChange={(e) => {
+                markScanEdit('email');
+                setEmail(e.target.value);
+              }}
+            />
+          </Field>
+
+          <Field label={website.trim() ? 'Website ✓' : 'Website'} htmlFor="website">
+            <Input
+              id="website"
+              value={website}
+              onChange={(e) => {
+                markScanEdit('website');
+                setWebsite(e.target.value);
+              }}
+              placeholder="e.g. theircompany.co.uk"
+              inputMode="url"
+              autoCapitalize="none"
+              autoComplete="off"
+            />
+          </Field>
           {lookupEnabled ? (
             <LookupPicker
-              failureLabel="LinkedIn search"
-              busyText="Looking for their LinkedIn…"
-              foundText="Is this them?"
-              emptyMessage="No match found. Paste their LinkedIn link or scan their QR."
-              filled={linkedin.trim() !== ''}
-              disabled={!profileSearchable(name, company)}
-              queryText={(b) => `${b.name}${b.company ? ` at ${b.company}` : ''}`}
-              path="/api/lookup/linkedin"
-              body={() => ({
-                name: name.trim(),
-                altName: altNameFor(name),
-                company: company.trim() || undefined,
-                ...pickedContext(),
-              })}
-              toItems={(response: ProfileLookup) =>
-                response.candidates.map((c) => ({
-                  key: c.url,
-                  checkUrl: c.url,
-                  primary: c.headline.replace(/\s*\|\s*LinkedIn.*$/i, ''),
-                  secondary: c.snippet || undefined,
-                  badge: profileBadge(c.url === response.likelyUrl, c.label),
-                  likely: c.url === response.likelyUrl,
-                  value: c.url,
-                }))
+              failureLabel="Website search"
+              busyText="Looking for their website…"
+              foundText="Is this their site?"
+              filled={website.trim() !== ''}
+              disabled={company.trim().length < 2}
+              queryText={(b) => String(b.name)}
+              path="/api/lookup/company"
+              body={() => ({ name: company.trim() })}
+              toItems={(response: SiteLookup) =>
+                response.candidates
+                  .filter((c) => c.url === response.likelyUrl)
+                  .map((c) => ({
+                    key: c.url,
+                    primary: c.domain,
+                    secondary: c.title,
+                    badge: c.url === response.likelyUrl ? 'Best match' : undefined,
+                    likely: c.url === response.likelyUrl,
+                    value: c.domain,
+                  }))
               }
-              timeoutMs={LINKEDIN_LOOKUP_TIMEOUT_MS}
-              retryInline={!canSearchAgain}
-              onPick={editLinkedin}
-              onReady={setProfileApi}
+              onPick={setWebsite}
+              onReady={setSiteApi}
             />
           ) : null}
-        </div>
 
-        <div className="mt-4 flex flex-col gap-4">
-          {niches.length > 1 && areasOpen ? (
+          <EventPicker sessionId={session.id} eventId={session.event_id} events={events} />
+
+          <label>
+            Job title (only you)
+            <input
+              value={titleLine?.[1] ?? ''}
+              onChange={(e) => {
+                const title = e.target.value;
+                const line = title ? 'Job title: ' + title : '';
+                const next = titleLine
+                  ? memorable.replace(/^Job title: .*$/m, () => line)
+                  : [memorable, line].filter(Boolean).join('\n');
+                if (next.length <= 500) {
+                  markScanEdit('memorable');
+                  setMemorable(next);
+                }
+              }}
+            />
+          </label>
+          <label className="block text-sm">
+            Conversation type
+            <select
+              className="block min-h-11 w-full rounded-lg border px-3"
+              value={conversation(customProblems)?.intent ?? ''}
+              onChange={(e) => {
+                const mode = conversation(customProblems);
+                const topic = mode ? (mode.topic ?? '') : customProblems;
+                const key = e.target.value;
+                setCustomProblems(
+                  key ? key[0]!.toUpperCase() + key.slice(1) + ': ' + topic : topic,
+                );
+              }}
+            >
+              <option value="">Sales / general</option>
+              {Object.keys(nextQuestion).map((key) => (
+                <option
+                  key={key}
+                  value={key}
+                  disabled={
+                    (conversation(customProblems)?.topic ?? customProblems).length +
+                      key.length +
+                      2 >
+                    1000
+                  }
+                >
+                  {key[0]!.toUpperCase() + key.slice(1)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <AudioMemo visible={sheet === 'more'} key={`memo-${session.id}`} />
+          <NoteBox
+            enabled={aiEnabled}
+            value={customProblems}
+            niches={noteNiches(niches, fallbackProblems)}
+            onFill={(fill): number => {
+              const fillIfEmpty = (value: string) => (current: string) =>
+                current.trim() ? current : value;
+              if (fill.name) setName(fillIfEmpty(fill.name));
+              if (fill.company) setCompany(fillIfEmpty(fill.company));
+              // Never swap a niche the rep already worked in.
+              const swap =
+                fill.niche && fill.niche !== FALLBACK_NICHE && latest.current.problemCount === 0;
+              if (swap) setSelectedNiches([fill.niche!]);
+              // Only problems whose chip will be on screen may be ticked, five at most.
+              const visible = chipProblemsForAll(
+                niches,
+                swap ? [fill.niche!] : latest.current.selectedNiches,
+                fallbackProblems,
+              );
+              const merged = mergeNoteProblems(latest.current.problems, fill.problems, visible);
+              if (fill.problems.length > 0) setProblems(merged.problems);
+              return merged.added;
+            }}
+          />
+          {niches.length > 1 ? (
             <fieldset>
               <legend className="text-ink-2 text-sm font-medium">
                 Their area (tick any that fit)
@@ -1474,275 +2053,67 @@ function LeadDetailsForm({
             </fieldset>
           ) : null}
 
-          <fieldset>
-            <legend className="sr-only">What did they raise?</legend>
-            <div className="flex items-center justify-between gap-3">
-              <span className={`${signal.label} min-w-0`}>
-                Topics
-                {niches.length > 1 ? (
-                  <>
-                    {' · '}
-                    <bdi>{selectedNiches.join(', ') || 'Any area'}</bdi>
-                  </>
-                ) : null}
-              </span>
-              {/* No quota on screen; the limit is said only once it is reached. */}
-              <span className="flex items-center gap-3">
-                {atLimit ? (
-                  <span className={`${signal.label} text-accent`} aria-live="polite">
-                    {MAX_TICKED_PROBLEMS} is the most
-                  </span>
-                ) : null}
-                {niches.length > 1 && !areasOpen ? (
-                  <button
-                    type="button"
-                    onClick={() => setAreasOpen(true)}
-                    className={`${signal.label} ${signal.textAction}`}
-                  >
-                    Change
-                    <span className="sr-only"> area</span>
-                  </button>
-                ) : null}
-              </span>
-            </div>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {problemChips.shown.map((problem) => {
-                const selected = problems.includes(problem);
-                return (
-                  <button
-                    key={problem}
-                    type="button"
-                    onClick={() => {
-                      dismissKeyboard();
-                      toggleProblem(problem);
-                    }}
-                    aria-pressed={selected}
-                    aria-disabled={!selected && atLimit}
-                    className={`rounded-full border px-3 py-1.5 text-left text-[13px] font-medium ${
-                      selected
-                        ? 'border-accent bg-accent-soft text-accent'
-                        : 'border-line bg-surface text-ink-2'
-                    }`}
-                  >
-                    {problem}
-                  </button>
-                );
-              })}
-              {problemChips.hiddenCount > 0 || moreProblems ? (
-                <button
-                  type="button"
-                  onClick={() => setMoreProblems((v) => !v)}
-                  className="text-ink-2 px-2 py-2 text-[13px] font-medium underline underline-offset-2"
-                >
-                  {moreProblems ? 'Show fewer' : `${problemChips.hiddenCount} more`}
-                </button>
-              ) : null}
+          {quickSelect.length > 0 && (
+            <QuickWheel
+              options={quickSelect}
+              disabled={saving || leaving}
+              onJump={jumpToField}
+              selected={picked}
+              onToggle={toggleProblem}
+            />
+          )}
+          {scanEnabled && (
+            <>
               <button
-                type="button"
-                className="border-field-line bg-surface text-ink-2 rounded-full border px-3 py-1.5 text-left text-base font-medium"
-                onClick={() => openNote(publicNote.current)}
-              >
-                Other
-              </button>
-            </div>
-          </fieldset>
-        </div>
-
-        <section className={`${signal.noteBox} ${signal.private}`}>
-          <label className={`${signal.label} ${signal.noteLabel}`} htmlFor="memorable">
-            Private note <Lock size={17} aria-hidden="true" />
-          </label>
-          <Textarea
-            id="memorable"
-            dir="auto"
-            rows={1}
-            value={memorable}
-            onChange={(e) => {
-              markScanEdit('memorable');
-              setMemorable(e.target.value);
-            }}
-            maxLength={500}
-            aria-describedby="private-hint"
-          />
-          <p className={signal.noteHint} id="private-hint">
-            Private. Never shown on their page and never sent to AI.
-            <br />
-            Business details only. No health, religion or politics.
-          </p>
-        </section>
-
-        <label className="block text-sm">
-          Conversation type
-          <select
-            className="block min-h-11 w-full rounded-lg border px-3"
-            value={conversation(customProblems)?.intent ?? ''}
-            onChange={(e) => {
-              const mode = conversation(customProblems);
-              const topic = mode ? (mode.topic ?? '') : customProblems;
-              const key = e.target.value;
-              setCustomProblems(key ? key[0]!.toUpperCase() + key.slice(1) + ': ' + topic : topic);
-            }}
-          >
-            <option value="">Sales / general</option>
-            {Object.keys(nextQuestion).map((key) => (
-              <option
-                key={key}
-                value={key}
-                disabled={
-                  (conversation(customProblems)?.topic ?? customProblems).length + key.length + 2 >
-                  1000
-                }
-              >
-                {key[0]!.toUpperCase() + key.slice(1)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <AudioMemo visible={tab === 'details'} key={`memo-${session.id}`} />
-        <VoiceRecap
-          visible={tab === 'details'}
-          key={`recap-${session.id}`}
-          note={customProblems}
-          append={setCustomProblems}
-        />
-        <NoteBox
-          enabled={aiEnabled}
-          inputRef={publicNote}
-          value={customProblems}
-          setValue={setCustomProblems}
-          niches={noteNiches(niches, fallbackProblems)}
-          onFill={(fill): number => {
-            const fillIfEmpty = (value: string) => (current: string) =>
-              current.trim() ? current : value;
-            if (fill.name) setName(fillIfEmpty(fill.name));
-            if (fill.company) setCompany(fillIfEmpty(fill.company));
-            // Never swap a niche the rep already worked in.
-            const swap =
-              fill.niche && fill.niche !== FALLBACK_NICHE && latest.current.problemCount === 0;
-            if (swap) setSelectedNiches([fill.niche!]);
-            // Only problems whose chip will be on screen may be ticked, five at most.
-            const visible = chipProblemsForAll(
-              niches,
-              swap ? [fill.niche!] : latest.current.selectedNiches,
-              fallbackProblems,
-            );
-            const merged = mergeNoteProblems(latest.current.problems, fill.problems, visible);
-            if (fill.problems.length > 0) setProblems(merged.problems);
-            return merged.added;
-          }}
-        />
-        <details
-          className={signal.moreDetails}
-          ref={moreDetails}
-          open={Boolean(session.prospect_website?.trim())}
-        >
-          <summary>
-            <span>Website</span>
-            <ChevronDown size={16} aria-hidden="true" />
-          </summary>
-          <div className={signal.captureFields}>
-            <Field label={website.trim() ? 'Website ✓' : 'Website'} htmlFor="website">
-              <Input
-                id="website"
-                value={website}
-                onChange={(e) => {
-                  markScanEdit('website');
-                  setWebsite(e.target.value);
+                className={s.pill}
+                onClick={() => {
+                  close();
+                  profilePhoto.current?.();
                 }}
-                placeholder="e.g. theircompany.co.uk"
-                inputMode="url"
-                autoCapitalize="none"
-                autoComplete="off"
-              />
-            </Field>
-          </div>
-        </details>
-
-        <div className="mt-4 flex flex-col gap-4">
-          {liveConflicts.length > 0 ? (
-            <div className="border-accent bg-accent-soft flex flex-col gap-3 rounded-xl border p-3">
-              <p className="text-ink text-[13px] font-medium">
-                {liveConflicts.every((c) => c.from === 'linkedin')
-                  ? 'Their LinkedIn says something different'
-                  : 'The card says something different'}
-              </p>
-              {liveConflicts.map((c) => (
-                <div key={c.field} className="flex flex-col gap-2">
-                  <p className="text-ink-2 text-[14px] leading-snug">
-                    {c.from === 'linkedin' ? 'Their LinkedIn says' : 'The card says'}{' '}
-                    <strong className="text-ink">{c.card}</strong>. You typed{' '}
-                    <strong className="text-ink">{c.typed}</strong>.
-                  </p>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      aria-label={`Use ${c.from === 'linkedin' ? 'LinkedIn’s' : 'the card’s'} ${c.field}: ${c.card}`}
-                      onClick={() => {
-                        applyField(c.field, c.card);
-                        if (c.field === 'name') setLatinName(latinNameFor(c.card, cardNames));
-                        setCardConflicts((list) => list.filter((x) => x.field !== c.field));
-                      }}
-                      className="border-accent bg-accent h-11 rounded-lg border px-3 text-[13px] font-medium text-white"
-                    >
-                      {c.from === 'linkedin' ? 'Use LinkedIn’s' : 'Use the card’s'}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Keep my ${c.field}: ${c.typed}`}
-                      onClick={() =>
-                        setCardConflicts((list) => list.filter((x) => x.field !== c.field))
-                      }
-                      className="border-field-line bg-surface text-ink h-11 rounded-lg border px-3 text-[13px] font-medium"
-                    >
-                      Keep mine
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : null}
-
-          {fromLinkedin && profileLink?.kind === 'linkedin' ? (
-            <p className="text-ink-3 -mt-2 text-[13px]" role="status">
-              {fromLinkedin === 'busy'
-                ? 'Reading their LinkedIn…'
-                : fromLinkedin === 'filled'
-                  ? 'From their LinkedIn (search result). Check it.'
-                  : fromLinkedin === 'missing'
-                    ? 'No profile details found. Check the link, enter their name and save.'
-                    : 'Lookup unavailable. The link is still in the form. Enter their name and save.'}
+              >
+                Read LinkedIn screenshot
+              </button>
+              <p>Ask permission first. Images without a contact QR go to the AI reader.</p>
+            </>
+          )}
+          {editing && card}
+          {justRegistered && cardCode ? (
+            <p className="bg-ok-bg text-ok mt-4 rounded-lg px-3 py-2.5 text-sm font-medium">
+              Registered. Save a name and a way to reach them before you part.
             </p>
           ) : null}
 
-          {lookupEnabled ? (
-            <LookupPicker
-              failureLabel="Website search"
-              busyText="Looking for their website…"
-              foundText="Is this their site?"
-              filled={website.trim() !== ''}
-              disabled={company.trim().length < 2}
-              queryText={(b) => String(b.name)}
-              path="/api/lookup/company"
-              body={() => ({ name: company.trim() })}
-              toItems={(response: SiteLookup) =>
-                response.candidates
-                  .filter((c) => c.url === response.likelyUrl)
-                  .map((c) => ({
-                    key: c.url,
-                    primary: c.domain,
-                    secondary: c.title,
-                    badge: c.url === response.likelyUrl ? 'Best match' : undefined,
-                    likely: c.url === response.likelyUrl,
-                    value: c.domain,
-                  }))
-              }
-              onPick={setWebsite}
-              onReady={setSiteApi}
-            />
+          {restored ? (
+            <p className="bg-surface-2 text-ink-2 mt-4 rounded-lg px-3 py-2.5 text-sm font-medium">
+              Restored your unsaved draft.
+            </p>
           ) : null}
 
-          <EventPicker sessionId={session.id} eventId={session.event_id} events={events} />
-
+          {cardCode && canReturn ? (
+            <button
+              type="button"
+              onClick={() => void undoRegistration()}
+              disabled={leaving}
+              className="text-ink-3 [@media(hover:hover)_and_(pointer:fine)]:hover:text-ink-2 mt-2 min-h-11 text-sm underline underline-offset-2"
+            >
+              Put this card back in stock
+            </button>
+          ) : cardCode ? (
+            <p className="text-ink-2 my-2 text-sm">
+              {seen
+                ? 'Page opened. Use a fresh card for the next person.'
+                : dirty || saving || offline
+                  ? 'Finish this contact before switching cards.'
+                  : 'This card is linked to a contact. Use a fresh card for the next person.'}
+            </p>
+          ) : null}
+          <LeadContactActions
+            name={name || 'this lead'}
+            phone={phone}
+            email={email}
+            submittedPhone={session.prospect_submitted_phone}
+            submittedEmail={session.prospect_submitted_email}
+          />
           {hasConversation(session) ? (
             <EnrichmentStatus
               status={session.enrichment_status}
@@ -1792,109 +2163,101 @@ function LeadDetailsForm({
               </details>
             </>
           ) : null}
-        </div>
 
-        {/* Always in reach: pinned to the bottom (the tab bar is hidden while capturing), with the result of Saving beside it,
-          so a long form never hides the button or its feedback. */}
-        <div className={signal.saveBar} ref={saveBar}>
-          {contactPrompt && !reachable ? (
-            <div
-              ref={focusContactPrompt}
-              role="group"
-              tabIndex={-1}
-              aria-labelledby="reach-prompt-heading"
-              className="text-sm"
-            >
-              <h2 id="reach-prompt-heading">How can you reach them?</h2>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <button
-                  type="button"
-                  className="min-h-11 underline"
-                  onClick={() => {
-                    setContactPrompt(null);
-                    jumpToField('phone');
-                  }}
-                >
-                  Add phone or email
-                </button>
-                <ShowQr label="Show my QR" variant="secondary" />
-                <button
-                  type="button"
-                  className="min-h-11 underline"
-                  onClick={() => void save(contactPrompt.destination, true)}
-                >
-                  Save anyway
-                </button>
-              </div>
-            </div>
-          ) : null}
-          {storageUnavailable ? (
-            <p className="bg-warn-bg text-warn rounded-lg px-3 py-2.5 text-sm" role="alert">
-              {"This phone can't keep a copy. Save before you leave."}
-            </p>
-          ) : null}
-          {tab === 'details' ? contactReminder : null}
-          {offline && !saving ? (
-            <p
-              className="bg-warn-bg text-warn rounded-lg px-3 py-2.5 text-sm font-medium"
-              role="status"
-            >
-              {status.label}
-            </p>
-          ) : null}
-          {error ? (
-            <p
-              className="bg-crit-bg text-crit rounded-lg px-3 py-2.5 text-sm font-medium"
-              role="alert"
-            >
-              {error}
-            </p>
-          ) : null}
-          {saved && !error && !noReach ? (
-            <p
-              className="bg-ok-bg text-ok rounded-lg px-3 py-2.5 text-sm font-medium"
-              role="status"
-            >
-              {savedMessage({
-                isCardLead: Boolean(session.card_id),
-                hasTopic: hasConversation({ problems, custom_problems: customProblems }),
-                status: savedStatus,
-              })}
-            </p>
-          ) : null}
-          <div className={signal.captureActions}>
-            {quickSelect.length > 0 && (
-              <QuickWheel
-                options={quickSelect}
-                disabled={saving || leaving}
-                onJump={jumpToField}
-                selected={keepVisible(problems, quickSelect)}
-                onToggle={toggleProblem}
-              />
-            )}
-            <Button
-              variant="secondary"
-              className={signal.saveSecondary}
-              onClick={() => void save()}
-              disabled={saving}
-            >
-              Save
-            </Button>
-            <button
-              type="button"
-              className={signal.primary}
-              onClick={() => void save('dashboard')}
-              disabled={saving}
-            >
-              {saving ? 'Saving…' : 'Save & done'}
-            </button>
-          </div>
-        </div>
+          {error && <p role="alert">{error}</p>}
+        </Sheet>
+        <Sheet
+          open={!!contactPrompt && !reachable}
+          close={() => setContactPrompt(null)}
+          title="How can you reach them?"
+          plain
+        >
+          <button
+            className={s.pill}
+            onClick={() => {
+              setContactPrompt(null);
+              setSheet('type');
+            }}
+          >
+            Add phone or email
+          </button>
+          <ShowQr label="Show my QR" variant="secondary" />
+          <button className={s.pill} onClick={() => void save(contactPrompt?.destination, true)}>
+            Save anyway
+          </button>
+        </Sheet>
       </div>
     </div>
   );
 }
-
+function PageText({ text }: { text: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [expanded, expand] = useState(false);
+  const [long, measure] = useState(false);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || expanded) return;
+    const update = () => measure(node.scrollHeight > node.clientHeight + 1);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [expanded]);
+  return (
+    <>
+      <p dir="auto" className={expanded ? undefined : s.clamped} ref={ref}>
+        {text}
+      </p>
+      {long && (
+        <button className={s.link} aria-expanded={expanded} onClick={() => expand(!expanded)}>
+          {expanded ? 'Show less' : 'Read all'}
+        </button>
+      )}
+    </>
+  );
+}
+function Sheet({
+  open,
+  title,
+  children,
+  close,
+  done,
+  plain,
+}: {
+  open: boolean;
+  title: string;
+  children: React.ReactNode;
+  close: () => void;
+  done?: () => void;
+  plain?: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    if (open) ref.current?.showModal();
+    else ref.current?.close();
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      className={s.sheet}
+      aria-label={title}
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
+    >
+      <div className={s.stack}>
+        <b>{title}</b>
+        {children}
+        {!plain && (
+          <button className={s.primary} onClick={done ?? close}>
+            Done
+          </button>
+        )}
+      </div>
+    </dialog>
+  );
+}
 /**
  * What the prospect will see right now, in the rep's terms, and a way to try
  * again (§15.2 re-enrich). A `failed` session is not an emergency — the prospect
@@ -1930,7 +2293,7 @@ function EnrichmentStatus({
       {status === 'completed' || status === 'failed' ? (
         <button
           type="button"
-          onClick={onRegenerate}
+          onClick={() => onRegenerate()}
           className={`${signal.label} ${signal.textAction} ${signal.textAccent} shrink-0`}
         >
           Rewrite
@@ -1954,15 +2317,16 @@ function EventPicker({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const run = useRun();
   if (events.length < 2) return null;
-
   async function change(next: string) {
     if (next === eventId) return;
     setBusy(true);
     setError(null);
     try {
       await apiSend(`/api/sessions/${sessionId}/event`, 'POST', { event_id: next });
-      router.refresh();
+      if (run) run.refresh();
+      else router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not move this contact.');
     } finally {
@@ -2001,6 +2365,13 @@ function dismissKeyboard() {
 
 /** A photo of their business card fills what is still empty. The photo is read, not stored. */
 function CardScan({
+  onRetake,
+  profilePhoto,
+  active,
+  small,
+  fields,
+  onType,
+  onLink,
   onManual,
   linkedin,
   linkedinSaved,
@@ -2015,6 +2386,13 @@ function CardScan({
 }: {
   sessionId: string;
   scanEnabled: boolean;
+  profilePhoto: React.RefObject<(() => void) | null>;
+  active: boolean;
+  small: boolean;
+  fields: React.ReactNode;
+  onRetake: () => void;
+  onType: () => void;
+  onLink: () => void;
   fastScan: boolean;
   onChoosePhoto: () => void;
   timingsEnabled?: boolean;
@@ -2027,9 +2405,23 @@ function CardScan({
 }) {
   const [retry, setRetry] = useState<File | null>(null);
   const [isProfile, setIsProfile] = useState(false);
-  const profilePicker = useRef<HTMLInputElement>(null);
+
+  const visible = useRef(active);
+  useLayoutEffect(() => {
+    visible.current = active;
+  }, [active]);
+  const profileMode = useRef(false);
   const gallery = useRef<HTMLInputElement>(null);
-  const camera = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    profilePhoto.current = () => {
+      profileMode.current = true;
+      gallery.current?.click();
+    };
+    return () => {
+      profilePhoto.current = null;
+    };
+  }, [profilePhoto]);
   const [scanning, setScanning] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [checkLink, setCheckLink] = useState<string | null>(null);
@@ -2039,6 +2431,8 @@ function CardScan({
   useEffect(() => {
     epoch.current += 1;
     return () => {
+      // Undo may suspend this scanner and later resume it with the same retry file.
+      setScanning(false);
       epoch.current += 1;
     };
   }, [sessionId]);
@@ -2048,9 +2442,9 @@ function CardScan({
     event.target.value = '';
     if (!file) return;
     onChoosePhoto();
-    await read(file, event.target === profilePicker.current);
+    await read(file, profileMode.current);
   }
-  async function read(file: File, profile: boolean) {
+  async function read(file: File, profile: boolean, automatic = false) {
     const timing = browserTiming(timingsEnabled === true, 'scan');
     let outcome: 'ok' | 'error' | 'empty' = 'error';
     setIsProfile(profile);
@@ -2095,6 +2489,13 @@ function CardScan({
       const blob = await shrinkToJpeg(file, 1400);
       timing?.endStep();
       if (stale()) return;
+      if (
+        automatic &&
+        (!visible.current || document.hidden || document.querySelector('dialog[open]'))
+      ) {
+        setMessage('Scan paused. Tap Try again to read the photo.');
+        return;
+      }
       timing?.step('upload_wait');
       const read = await apiUpload<ScanFields>(
         profile ? '/api/capture/card?source=profile' : '/api/capture/card',
@@ -2127,7 +2528,7 @@ function CardScan({
         found > 0
           ? profile
             ? 'Check the profile details before saving. Only visible information was requested.'
-            : 'Read their card. Tap any field below to correct it, and tap the right website and LinkedIn when they appear.'
+            : null
           : 'Could not read that card. Try again in better light, or type it.',
       );
     } catch (error) {
@@ -2153,66 +2554,57 @@ function CardScan({
   }
 
   return (
-    <div>
-      <div className={signal.scanControls}>
-        <button
-          type="button"
-          disabled={scanning}
-          onClick={() => camera.current?.click()}
-          className={signal.scanButton}
-        >
-          <Camera className="h-5 w-5" aria-hidden="true" />
-          {scanning ? (
-            'Reading photo…'
-          ) : scanEnabled ? (
-            <>
-              <span className="min-[360px]:hidden">Scan card or QR</span>
-              <span className="hidden min-[360px]:inline">Scan card, badge or LinkedIn QR</span>
-            </>
-          ) : (
-            'Scan LinkedIn or contact QR'
-          )}
+    <>
+      <CameraView
+        onRetake={() => {
+          epoch.current++;
+          setScanning(false);
+          setRetry(null);
+          setCheckLink(null);
+          setMessage(null);
+          onRetake();
+        }}
+        id={sessionId}
+        small={small}
+        paid={scanEnabled}
+        active={active && !scanning}
+        onPhoto={(f, automatic) => {
+          onChoosePhoto();
+          void read(f, false, automatic);
+        }}
+        onCode={(qr) => {
+          onChoosePhoto();
+          setMessage(null);
+          setCheckLink(null);
+          if (qr.kind === 'linkedin') onScan({ ...NO_CARD, linkedin: qr.url }, true);
+          if (qr.kind === 'vcard') {
+            onScan({ ...qr.card, linkedin: qr.linkedin }, true);
+            setCheckLink(qr.checkLink ?? null);
+          }
+          if (qr.kind === 'link') setCheckLink(qr.url);
+        }}
+      />
+      {scanning && <p role="status">Reading photo…</p>}
+      {fields}
+      <div className={s.row}>
+        <button className={s.pill} onClick={onLink}>
+          LinkedIn link
+        </button>
+        <button className={s.pill} onClick={onType}>
+          Type it
         </button>
         <button
-          type="button"
-          className={signal.cardControl}
-          aria-label="Choose an image"
+          className={s.pill}
           disabled={scanning}
-          onClick={() => gallery.current?.click()}
+          onClick={() => {
+            profileMode.current = false;
+            gallery.current?.click();
+          }}
         >
-          Gallery
+          Photos
         </button>
       </div>
-      {scanEnabled && (
-        <>
-          <input ref={profilePicker} type="file" hidden accept="image/*" onChange={scan} />
-          <button
-            type="button"
-            disabled={scanning}
-            className="mr-4 min-h-11 text-sm underline"
-            onClick={() => profilePicker.current?.click()}
-          >
-            Read LinkedIn screenshot
-          </button>
-          <details className={signal.compactHelp}>
-            <summary>How it works</summary>
-            <p>
-              Ask permission first. Images without a contact QR go to the AI reader. Check
-              suggestions before saving.
-            </p>
-          </details>
-        </>
-      )}
       <input ref={gallery} hidden type="file" accept="image/*" onChange={scan} />
-      <input
-        ref={camera}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="sr-only"
-        tabIndex={-1}
-        onChange={scan}
-      />
       <ScanRecovery
         sessionId={sessionId}
         file={scanning ? null : retry}
@@ -2304,27 +2696,21 @@ function CardScan({
           {message}
         </p>
       ) : null}
-    </div>
+    </>
   );
 }
-
-/**
- * The rep's own words about what came up, under the chips. They are saved with the lead as
- * it stands. "Sort it for me" is optional: it ticks chips that already exist and fills a
- * blank name or company, and never changes the words. Dictation is a separate rep-reviewed step.
- */
 function NoteBox({
   enabled,
-  inputRef,
+
   value,
-  setValue,
+
   niches,
   onFill,
 }: {
   enabled: boolean;
-  inputRef: React.Ref<HTMLTextAreaElement>;
+
   value: string;
-  setValue: (value: string) => void;
+
   niches: { name: string; problems: string[] }[];
   /** Applies the fill; returns how many problems were really ticked. */
   onFill: (fill: NoteFill) => number;
@@ -2387,20 +2773,8 @@ function NoteBox({
   }
 
   return (
-    <section className={signal.noteBox}>
-      <label htmlFor="quick-note" className={`${signal.label} ${signal.noteLabel}`}>
-        Shown to them <Eye size={17} aria-hidden="true" />
-      </label>
-      <Textarea
-        ref={inputRef}
-        id="quick-note"
-        dir="auto"
-        rows={1}
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        placeholder="What they brought up"
-        maxLength={1000}
-      />
+    <section>
+      {' '}
       {enabled && value.trim().length >= 3 ? (
         <button
           type="button"

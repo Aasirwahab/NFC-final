@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
-import signal from '../../../signal.module.css';
+
 import { Button } from '@/components/ui/button';
 import { apiSend } from '@/lib/http/client';
 import { instantFromLocalInput } from '@/lib/booking/local-time';
@@ -19,6 +19,7 @@ export function MarkBooked({
   /** The server's view: null = not booked; manual says whether Undo is allowed. */
   booked: { id: string; label: string; manual: boolean } | null;
 }) {
+  const dialog = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   const [when, setWhen] = useState('');
   const [timeOpen, setTimeOpen] = useState(false);
@@ -44,6 +45,7 @@ export function MarkBooked({
       }
       setWhen('');
       setTimeOpen(false);
+      dialog.current?.close();
       router.refresh();
     } catch {
       setError('Could not save. Try again.');
@@ -74,35 +76,37 @@ export function MarkBooked({
         </div>
       ) : (
         <>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              className={`min-h-11 flex-1 ${signal.buttonCaps}`}
-              disabled={busy}
-              onClick={() => run('POST')}
-            >
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setTimeOpen(true);
+              dialog.current?.showModal();
+            }}
+          >
+            Mark booked
+          </Button>
+          <dialog
+            ref={dialog}
+            aria-label="Mark as booked"
+            className="bg-surface text-ink m-auto w-full max-w-sm rounded-2xl p-4 backdrop:bg-black/60"
+          >
+            <label className={timeOpen ? 'text-ink-2 grid gap-1 text-sm' : 'hidden'}>
+              {zone ? `When (optional) · Your time (${zone})` : 'When (optional)'}
+              <input
+                type="datetime-local"
+                value={when}
+                onChange={(event) => setWhen(event.target.value)}
+                className="border-line bg-surface text-ink h-11 rounded-lg border px-3 text-base"
+              />
+            </label>
+            {error && <p role="alert">{error}</p>}
+            <Button disabled={busy} onClick={() => run('POST')}>
               Mark as booked
             </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              className={`min-h-11 flex-1 ${signal.buttonCaps}`}
-              aria-expanded={timeOpen}
-              onClick={() => setTimeOpen((open) => !open)}
-            >
-              Add a time
+            <Button variant="secondary" onClick={() => dialog.current?.close()}>
+              Cancel
             </Button>
-          </div>
-          <label className={timeOpen ? 'text-ink-2 grid gap-1 text-sm' : 'hidden'}>
-            {zone ? `When (optional) · Your time (${zone})` : 'When (optional)'}
-            <input
-              type="datetime-local"
-              value={when}
-              onChange={(event) => setWhen(event.target.value)}
-              className="border-line bg-surface text-ink h-11 rounded-lg border px-3 text-base"
-            />
-          </label>
+          </dialog>
         </>
       )}
       {error ? (
