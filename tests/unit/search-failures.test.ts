@@ -137,7 +137,7 @@ describe('LinkedIn lookup with one failing query', () => {
     throw new SearchUnavailableError();
   };
   const run = (search: SearchFn) =>
-    findLinkedInProfile({ search, jev: null, name: 'Sam Patel', company: 'Brightpath Web' });
+    findLinkedInProfile({ search, decision: null, name: 'Sam Patel', company: 'Brightpath Web' });
 
   it('uses the scoped query when the plain one fails', async () => {
     const search: SearchFn = async (q) => (q.startsWith('site:') ? [profile] : down(q));

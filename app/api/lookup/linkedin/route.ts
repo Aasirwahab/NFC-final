@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { fail, json, readJson, withRep } from '@/lib/api';
-import { env } from '@/lib/env';
 import { spendDailyBudget } from '@/lib/security/budget';
-import { jevClient } from '@/lib/jev/server';
+import { env } from '@/lib/env';
+import { modelSettings } from '@/lib/ai/registry';
+import { decisionClient } from '@/lib/decisions/server';
 import { findLinkedInProfile } from '@/lib/lookup/linkedin';
 import { profileSearchable } from '@/lib/lookup/picker-state';
 import { checkRateLimit } from '@/lib/security/rate-limit';
@@ -53,11 +54,12 @@ async function lookupLinkedIn(rep: RepIdentity, request: Request) {
 
   timer?.step('lookup');
   try {
-    const jev = jevClient();
-    if (timer && jev) timer.model(env.JEV_MODEL);
+    const decision = decisionClient();
+    if (timer && decision) timer.model(modelSettings('decision').version);
     const lookup = await findLinkedInProfile({
       search,
-      jev,
+      decision,
+      likelyMin: env.DECISION_LIKELY_MIN,
       name: parsed.data.name,
       altName: parsed.data.altName,
       company: parsed.data.company ?? null,

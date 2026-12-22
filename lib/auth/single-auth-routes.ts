@@ -9,7 +9,7 @@ const SINGLE_AUTH_API: [methods: string[], path: RegExp][] = [
   [['DELETE'], /^\/api\/card-leads\/[^/]+$/],
   [
     ['POST'],
-    /^\/api\/(?:capture\/(?:card|note)|cards\/(?:batch|lost|screen)|lookup\/(?:company|linkedin-profile|linkedin)|playbook\/draft|prospect-removals\/[^/]+\/restore)$/,
+    /^\/api\/(?:capture\/(?:card|note)|cards\/(?:batch|lost|screen)|lookup\/(?:company|linkedin-profile|linkedin)|playbook\/draft|prospect-removals\/[^/]+\/restore|telemetry\/timing)$/,
   ],
   [['POST'], /^\/api\/sessions\/(?:register|tap-register)$/],
   // The two static registration routes take precedence over [id].

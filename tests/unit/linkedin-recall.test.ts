@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { JevClient } from '@/lib/jev/client';
+import type { DecisionClient } from '@/lib/decisions/client';
 import { findLinkedInProfile, nameRelation, searchCompany } from '@/lib/lookup/linkedin';
 import type { SearchFn, SearchResult } from '@/lib/search/types';
 
@@ -80,7 +80,7 @@ const search: SearchFn = async (query) => {
 };
 
 // A stand-in for Jev: same company when the employer text contains the typed company's first word.
-const jev: JevClient = {
+const decision: DecisionClient = {
   yes: async () => null,
   pick: async ({ state }) => {
     const m = state.match(/Target company: (.+?)\. Text from/);
@@ -95,7 +95,7 @@ const jev: JevClient = {
 };
 
 const run = (name: string, company: string | null) =>
-  findLinkedInProfile({ search, jev, name, company });
+  findLinkedInProfile({ search, decision, name, company });
 
 describe('LinkedIn lookup recall', () => {
   const cases: [string, string, string | null, string][] = [
@@ -173,7 +173,7 @@ describe('LinkedIn lookup with a romanised name', () => {
         queries.push(q);
         return /Wang Xiaoming/.test(q) ? corpus : [];
       },
-      jev: {
+      decision: {
         yes: async () => null,
         pick: async ({ state }) => {
           seen.push(state);
@@ -195,7 +195,7 @@ describe('LinkedIn lookup with a romanised name', () => {
     const queries: string[] = [];
     await findLinkedInProfile({
       search: async (q) => (queries.push(q), []),
-      jev: null,
+      decision: null,
       name: '王小明',
       company: 'Huawei',
     });

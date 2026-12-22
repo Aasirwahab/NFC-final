@@ -1,4 +1,4 @@
-import type { JevClient } from '@/lib/jev/client';
+import type { DecisionClient } from '@/lib/decisions/client';
 import { SearchUnavailableError, type SearchFn } from '@/lib/search/types';
 import { decisionText, RESULT_RULE } from './decision';
 
@@ -208,7 +208,8 @@ export type LeadContext = { niche?: string | null; problems?: string[] };
 
 export async function findLinkedInProfile(input: {
   search: SearchFn;
-  jev: JevClient | null;
+  decision: DecisionClient | null;
+  likelyMin?: number;
   name: string;
   /** The standard romanisation of a non-Latin name from a card scan: profiles are often in Latin. */
   altName?: string | null;
@@ -218,6 +219,7 @@ export async function findLinkedInProfile(input: {
   /** Per search wave; tests shorten it. */
   waveMs?: number;
 }): Promise<ProfileLookup> {
+  const likelyMin = input.decision ? (input.likelyMin ?? LIKELY_MIN) : LIKELY_MIN;
   const waveMs = input.waveMs ?? WAVE_MS;
   const startedAt = Date.now();
   const company = input.company?.trim() ? searchCompany(input.company.trim()) : null;
@@ -342,12 +344,13 @@ export async function findLinkedInProfile(input: {
   const candidates = await Promise.all(
     pool.map(async (p): Promise<ProfileCandidate> => {
       const company$ = await companyRelation(
-        input.jev,
+        input.decision,
         company,
         p.rest,
         p.snippet,
         [...names, p.candidateName],
         altName ? [altName] : [],
+        likelyMin,
       );
       const base = classify(p.relation, company$);
       // Only a nudge for ordering: when the company text settles nothing, a headline that
@@ -355,7 +358,7 @@ export async function findLinkedInProfile(input: {
       let score = base.score;
       if (base.label === 'ambiguous') {
         const fit = await industryFit(
-          input.jev,
+          input.decision,
           input.context,
           redactNames(
             `${p.rest}. ${p.snippet}`,
@@ -363,7 +366,7 @@ export async function findLinkedInProfile(input: {
             altName ? [altName] : [],
           ),
         );
-        if (fit !== null) score = Math.min(LIKELY_MIN - 0.01, score + 0.25 * fit);
+        if (fit !== null) score = Math.min(likelyMin - 0.01, score + 0.25 * fit);
       }
       return { url: p.url, headline: p.headline, snippet: p.snippet, label: base.label, score };
     }),
@@ -372,7 +375,7 @@ export async function findLinkedInProfile(input: {
   candidates.sort((a, b) => b.score - a.score);
 
   // Ties are judged across the whole pool, not just the five shown.
-  const exact = candidates.filter((c) => c.label === 'exact_match' && c.score >= LIKELY_MIN);
+  const exact = candidates.filter((c) => c.label === 'exact_match' && c.score >= likelyMin);
   // Two strong matches (a big company with two people of that name) is a tie: recommend nothing.
   // A search that was cut off may have held the other half of a tie: no recommendation then.
   const likely =
@@ -460,12 +463,13 @@ export function redactNames(
 }
 
 async function companyRelation(
-  jev: JevClient | null,
+  decision: DecisionClient | null,
   company: string | null,
   employerText: string,
   snippet: string,
   names: string[],
-  everyWord: string[] = [],
+  everyWord: string[],
+  likelyMin: number,
 ): Promise<{ relation: CompanyRelation; sameProbability: number | null }> {
   if (!company) return { relation: 'not_stated', sameProbability: null };
   const text = redactNames(`${employerText}. ${snippet}`.trim(), names, everyWord);
@@ -475,15 +479,15 @@ async function companyRelation(
   // longer blanks the text: Jev is asked about the CURRENT employer, and a match that
   // sits beside past-role words is capped below "Likely" so the rep confirms it.
   const pastRole = PAST_ROLE.test(text);
-  if (pastRole && !jev) return { relation: 'not_stated', sameProbability: null };
-  if (!jev) {
+  if (pastRole && !decision) return { relation: 'not_stated', sameProbability: null };
+  if (!decision) {
     // No judge: a plain substring test is the only evidence, and it can only say "same".
     return text.toLowerCase().includes(company.toLowerCase())
       ? { relation: 'same_company', sameProbability: 0.6 }
       : { relation: 'not_stated', sameProbability: null };
   }
 
-  const pick = await jev.pick({
+  const pick = await decision.pick({
     // The person's name is blanked out here on purpose: Jev judges the employer text only.
     state: `Target company: ${decisionText(company)}. Text from a search result about a person (name removed): <result>${decisionText(text || '(nothing)')}</result>`,
     question:
@@ -502,21 +506,21 @@ async function companyRelation(
   const p = pick.probabilities['same_company'] ?? null;
   if (pastRole && relation === 'same_company') {
     // Past-role words in the text: a current match still counts, but never as "Likely" alone.
-    return { relation, sameProbability: Math.min(p ?? 0.6, (LIKELY_MIN - 0.01) / 0.95) };
+    return { relation, sameProbability: Math.min(p ?? 0.6, (likelyMin - 0.01) / 0.95) };
   }
   return { relation, sameProbability: p };
 }
 
 /** Does the (name-free) headline text fit the industry or problems the rep picked? 0 to 1, or null. */
 export async function industryFit(
-  jev: JevClient | null,
+  decision: DecisionClient | null,
   context: LeadContext | undefined,
   text: string,
 ): Promise<number | null> {
   const niche = context?.niche?.trim();
   const problems = (context?.problems ?? []).filter(Boolean).slice(0, 5);
-  if (!jev || (!niche && problems.length === 0) || !text.trim()) return null;
-  return jev.yes({
+  if (!decision || (!niche && problems.length === 0) || !text.trim()) return null;
+  return decision.yes({
     state: `Industry: ${decisionText(niche || 'not stated')}. Problems raised: ${decisionText(problems.join('; ') || 'none')}. Text from a search result about a person (name removed): <result>${decisionText(text)}</result>`,
     question:
       RESULT_RULE +

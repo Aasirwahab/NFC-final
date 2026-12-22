@@ -94,13 +94,21 @@ describe('rep API proxy', () => {
           node.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword),
         )
         .flatMap((node) => [...node.declarationList.declarations])
-        .filter(
-          ({ initializer }) =>
+        .filter(({ initializer }) => {
+          // timed('journey', withRep(handler)) is still protected by withRep.
+          const call =
             initializer &&
             ts.isCallExpression(initializer) &&
-            ts.isIdentifier(initializer.expression) &&
-            initializer.expression.text === wrapper,
-        )
+            initializer.expression.getText(source) === 'timed'
+              ? initializer.arguments[1]
+              : initializer;
+          return (
+            call &&
+            ts.isCallExpression(call) &&
+            ts.isIdentifier(call.expression) &&
+            call.expression.text === wrapper
+          );
+        })
         .map(({ name }) => name.getText(source));
       // Next serves HEAD through GET unless the route provides a HEAD handler.
       const explicitHead = source.statements.some((node) =>
