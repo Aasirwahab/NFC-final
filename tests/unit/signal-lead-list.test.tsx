@@ -84,7 +84,7 @@ function view(leads: PeopleLead[], state: Partial<PeopleViewState> = {}) {
     <PeopleView
       leads={leads}
       events={events.map(({ id, name, event_date }) => ({ id, name, eventDate: event_date }))}
-      state={{ search: '', chip: 'all', open: {}, expanded: {}, ...state }}
+      state={{ search: '', chip: 'all', ...state }}
       onChange={() => {}}
     />,
   );
@@ -112,13 +112,15 @@ const lead = (id: string, over: Partial<PeopleLead> = {}): PeopleLead => ({
   ...over,
 });
 
-it('renders the header, the search box and a chip per group and per event, newest event first', () => {
+it('renders the header, the search box and counted chips and an event selector', () => {
   const html = people([{ ...complete, id: 'a' }]);
   expect(html).toContain('<h1');
   expect(html).toContain('placeholder="Search people or notes"');
   expect(html).toMatch(
-    /aria-pressed="true"[^>]*><bdi>All<\/bdi>.*Hot.*Waiting.*Card-free.*Fleet Summit.*Port Forum.*Side Meet/,
+    /aria-pressed="true"[^>]*>All 1.*Needs you.*No contact.*Hot.*Waiting.*Card-free/,
   );
+  expect(html).toMatch(/aria-label="Event".*Fleet Summit.*Port Forum.*Side Meet/);
+  expect(html).toContain('Next action first');
   expect(html).not.toContain('Clear search');
 });
 
@@ -127,11 +129,10 @@ it('shows a clear button and the match count while searching', () => {
     search: 'customs',
   });
   expect(html).toContain('aria-label="Clear search"');
-  expect(html).toMatch(/1 match<\/h2>.*Name, note, problem/);
-  expect(html).toContain('No other matches. Browse everyone by event.');
+  expect(html).toContain('1 match');
   expect(html).not.toContain(', by event');
   expect(view([lead('a'), lead('b')], { search: 'person' })).toContain('2 matches');
-  expect(view([lead('a')], { search: 'zzz' })).toMatch(/0 matches.*No matches\. Browse everyone/);
+  expect(view([lead('a')], { search: 'zzz' })).toMatch(/0 matches.*No matches\./);
 });
 
 it('searches name, company, private note and problems and marks the matched word', () => {
@@ -147,16 +148,16 @@ it('searches name, company, private note and problems and marks the matched word
   ];
   const html = view(leads, { search: 'CUSTOMS' });
   expect(html).toContain('4 matches');
-  expect(html.match(/<article/g)).toHaveLength(4);
+  expect(html.match(/<li id="lead-/g)).toHaveLength(4);
   expect(html).toMatch(/<mark[^>]*>Customs<\/mark> Carl/);
   expect(html).toMatch(/<mark[^>]*>Customs<\/mark> Co/);
   expect(html).toMatch(/Port bottleneck: <mark[^>]*>customs<\/mark> delays at Jebel Ali\./);
-  expect(html).toMatch(/<li[^>]*><mark[^>]*>Customs<\/mark> delays<\/li>/);
+  expect(html).toMatch(/<mark[^>]*>Customs<\/mark> delays/);
   expect(html).toContain('Private note: ');
-  expect(html).toContain('Waiting · 6d');
+  expect(html).toContain('Waiting');
 });
 
-it('searches typed problems and shows them as a chip when they match', () => {
+it('searches typed problems and shows them in the matching row', () => {
   const html = view(
     [
       lead('a', {
@@ -217,8 +218,8 @@ it('narrows by chip: Hot and Waiting map to lead groups, Card-free to leads with
   const html = view(leads, { chip: 'hot' });
   expect(html).toContain('Person h');
   expect(html).not.toContain('Person w');
-  expect(html).toMatch(/aria-pressed="true"[^>]*><bdi>Hot<\/bdi>/);
-  expect(view(leads, { chip: 'event:undated' })).toContain('Nobody here yet.');
+  expect(html).toMatch(/aria-pressed="true"[^>]*>Hot 1/);
+  expect(view(leads, { chip: 'event:undated' })).toContain('No matches.');
 });
 
 it('combines a chip with the search', () => {
@@ -228,21 +229,20 @@ it('combines a chip with the search', () => {
   ];
   const html = view(leads, { chip: 'hot', search: 'customs' });
   expect(html).toContain('1 match');
-  expect(html.match(/<article/g)).toHaveLength(1);
+  expect(html.match(/<li id="lead-/g)).toHaveLength(1);
 });
 
-it('preselects the event chip from ?event= and ignores an unknown event', () => {
+it('preselects the event from ?event= and ignores an unknown event', () => {
   const sessions = [
     { ...complete, id: 'a', event_id: 'event' },
     { ...complete, id: 'b', event_id: 'older', prospect_name: 'Older Person' },
   ];
   const picked = people(sessions, 'older');
-  expect(picked).toMatch(/aria-pressed="true"[^>]*><bdi>Port Forum<\/bdi>/);
-  expect(picked).not.toMatch(/aria-pressed="true"[^>]*><bdi>All<\/bdi>/);
+  expect(picked).toContain('value="older" selected=""');
   expect(picked).toContain('Older Person');
   expect(picked).not.toContain('Missing Details');
   expect(people(sessions, '00000000-0000-4000-8000-000000000000')).toMatch(
-    /aria-pressed="true"[^>]*><bdi>All<\/bdi>/,
+    /aria-pressed="true"[^>]*>All 2/,
   );
 });
 
@@ -266,51 +266,44 @@ it('orders event sections newest first, dated before undated, with No event last
   expect(sections[0]?.date).toBe('8 Dec');
   expect(sections[1]?.date).toBe('2 Dec');
   expect(sections[2]?.date).toBeNull();
-  const html = view(leads);
-  expect(html).toMatch(
-    /Fleet Summit<\/bdi><span[^>]*> · 8 Dec.*Port Forum<\/bdi><span[^>]*> · 2 Dec.*Side Meet.*No event/,
-  );
   expect(eventSections([lead('x', { eventId: 'older' })], []).map(({ name }) => name)).toEqual([
     'No event',
   ]);
 });
 
-it('opens the newest section, shows two rows then Show N more, and collapses the rest', () => {
+it('shows one flat list and lets the event selector scope it', () => {
   const leads = [
-    ...Array.from({ length: 8 }, (_, i) =>
-      lead(`s${i}`, { registeredAt: now.getTime() - i * day, group: null, status: 'Met' }),
-    ),
-    lead('old', { eventId: 'older', name: 'Old Person', registeredAt: now.getTime() - 30 * day }),
+    lead('new', { eventId: 'event', name: 'Newest person' }),
+    lead('old', { eventId: 'older', name: 'Older person', registeredAt: now.getTime() - day }),
   ];
   const html = view(leads);
-  expect(html).toMatch(
-    /aria-expanded="true".*Fleet Summit<\/bdi><span[^>]*> · 8 Dec<\/span><\/span><span[^>]*>8</,
-  );
-  expect(html).toContain('Person s0');
-  expect(html).toContain('Person s1');
-  expect(html).not.toContain('Person s2');
-  expect(html).toContain('Show 6 more');
-  expect(html).toMatch(/aria-expanded="false".*Port Forum/);
-  expect(html).not.toContain('Old Person');
-  const more = view(leads, { expanded: { event: true } });
-  expect(more).toContain('Person s7');
-  expect(more).toContain('Show fewer');
-  const opened = view(leads, { open: { older: true, event: false } });
-  expect(opened).toContain('Old Person');
-  expect(opened).not.toContain('Person s0');
+  expect(html.match(/<ul>/g)).toHaveLength(1);
+  expect(html).toMatch(/Newest person.*Older person/);
+  const scoped = view(leads, { chip: 'event:older' });
+  expect(scoped).toContain('Older person');
+  expect(scoped).not.toContain('Newest person');
 });
 
 it('shows the specific state as the row status, not the group', () => {
   const rows = (sessions: BoardSession[]) => people(sessions as BoardSession[]);
   const first = rows([
     { ...complete, id: 'ask', openRequest: { channel: 'call', created_at: now.toISOString() } },
-    { ...base, id: 'needs', cards: { code: 'STRS0002' } },
+    { ...base, id: 'needs', prospect_name: null, cards: { code: 'STRS0002' } },
+    { ...base, id: 'notes', prospect_name: 'Ana Fiction', prospect_email: 'ana@example.test' },
+    { ...base, id: 'reach', prospect_name: 'Bo Fiction' },
   ] as BoardSession[]);
-  expect(first).toContain('>Reply now<');
+  expect(first).toContain('>Call now<');
+  expect(first).toContain('>Add name<');
   expect(first).toContain('>Add notes<');
+  expect(first).toContain('>Add contact<');
   const second = rows([
-    { ...complete, id: 'viewed', first_viewed_at: now.toISOString() },
-    { ...complete, id: 'free', cards: null },
+    {
+      ...complete,
+      id: 'viewed',
+      first_viewed_at: now.toISOString(),
+      prospect_email: 'viewed@example.test',
+    },
+    { ...complete, id: 'free', cards: null, prospect_email: 'free@example.test' },
   ] as BoardSession[]);
   expect(second).toContain('>Viewed<');
   expect(second).toContain('>Card-free<');
@@ -328,12 +321,24 @@ it('shows the specific state as the row status, not the group', () => {
       openRequest: { channel: 'email', created_at: now.toISOString() },
     },
   ] as BoardSession[]);
-  expect(booked).toContain('Booked · Today 15:00');
-  expect(booked).toContain('>Reply now<');
-  expect(booked).toMatch(/>Reply now<\/p><p[^>]*>Meeting · Today 15:00/);
+  expect(booked).toContain('>Booked<');
+  expect(booked).toContain('>Reply<');
+  expect(booked).toContain('Meeting · Today 15:00');
   const review = rows([
-    { ...complete, id: 'r', enrichment_status: 'completed', pitch_approved_revision: null },
-    { ...complete, id: 'f', enrichment_status: 'failed', pitch_approved_revision: null },
+    {
+      ...complete,
+      id: 'r',
+      prospect_email: 'r@example.test',
+      enrichment_status: 'completed',
+      pitch_approved_revision: null,
+    },
+    {
+      ...complete,
+      id: 'f',
+      prospect_email: 'f@example.test',
+      enrichment_status: 'failed',
+      pitch_approved_revision: null,
+    },
   ] as BoardSession[]);
   expect(review).toContain('Check draft');
   expect(
@@ -356,10 +361,10 @@ it('has a Needs you chip with the same rule as the to-fix badge, scoped to an ev
   ];
   expect(leads.filter((l) => chipMatches(l, 'needs-you')).map((l) => l.id)).toEqual(['a', 'b']);
   const scoped = view(leads, { chip: 'needs-you', scope: 'older' });
-  expect(scoped).toMatch(/aria-pressed="true"[^>]*><bdi>Needs you<\/bdi>/);
+  expect(scoped).toMatch(/aria-pressed="true"[^>]*>Needs you 1/);
   expect(scoped).toContain('Person b');
   expect(scoped).not.toContain('Person a');
-  expect(view(leads, { chip: 'needs-you', open: { event: true } })).toContain('Person a');
+  expect(view(leads, { chip: 'needs-you' })).toContain('Person a');
   const page = renderToStaticMarkup(
     <People
       sessions={[{ ...base, id: 'x', cards: { code: 'STRS0009' } } as BoardSession]}
@@ -371,7 +376,7 @@ it('has a Needs you chip with the same rule as the to-fix badge, scoped to an ev
       now={now}
     />,
   );
-  expect(page).toMatch(/aria-pressed="true"[^>]*><bdi>Needs you<\/bdi>/);
+  expect(page).toMatch(/aria-pressed="true"[^>]*>Needs you 1/);
   expect(page).toContain('Missing Details');
 });
 
@@ -388,12 +393,12 @@ it('draws 20 search results with Show more, and keeps the full count', () => {
   const many = Array.from({ length: 45 }, (_, i) => lead(`m${i}`));
   const html = view(many, { search: 'person' });
   expect(html).toContain('45 matches');
-  expect(html.match(/<article/g)).toHaveLength(20);
+  expect(html.match(/<li id="lead-/g)).toHaveLength(20);
   expect(html).toContain('Show more (25 left)');
-  expect(view(many, { search: 'person', limit: 40 }).match(/<article/g)).toHaveLength(40);
+  expect(view(many, { search: 'person', limit: 40 }).match(/<li id="lead-/g)).toHaveLength(40);
 });
 
-it('shows the event, not the first problem, under an unnamed lead in search', () => {
+it('shows a matching topic once under an unnamed lead', () => {
   const html = view(
     [
       lead('u', {
@@ -406,17 +411,16 @@ it('shows the event, not the first problem, under an unnamed lead in search', ()
     ],
     { search: 'idle' },
   );
-  expect(html).toMatch(/<p class="wrap-anywhere"><bdi>Fleet Summit<\/bdi><\/p>/);
-  const card = /<article.*<\/article>/s.exec(html)?.[0] ?? '';
-  expect(card.match(/machine tracking/g)).toHaveLength(1);
+  expect(html.match(/machine tracking/g)).toHaveLength(1);
+  expect(html).toContain('Unnamed lead');
 });
 
-it('lists people whose event is missing under No event, and handles an empty list', () => {
+it('lists people whose event is missing, and handles an empty list', () => {
   const html = people([{ ...complete, id: 'p', event_id: 'nowhere' }]);
-  expect(html).toContain('No event');
+  expect(html).toContain('lead-p');
   expect(people([])).toContain('No people yet.');
   expect(people([])).not.toContain('<article');
-  expect(people([])).not.toContain('Hot');
+  expect(people([])).toContain('Hot 0');
 });
 
 it('clamps negative attention counts before displaying the badge and breakdown', () => {
@@ -456,7 +460,7 @@ it('orders events and chips by the latest person met, then date, with Unsorted l
     <PeopleView
       leads={leads}
       events={evs}
-      state={{ search: '', chip: 'all', open: {}, expanded: {} }}
+      state={{ search: '', chip: 'all' }}
       onChange={() => {}}
     />,
   );
@@ -496,9 +500,9 @@ it('opens No contact by URL and combines it with search, event and status', asyn
     ],
     { ...scoped!, search: 'match' },
   );
-  expect(html).toMatch(/aria-pressed="true"[^>]*>No contact · 1/);
+  expect(html).toMatch(/aria-pressed="true"[^>]*>No contact 1/);
   expect(html).toContain('lead-match');
-  expect(html.split('No other matches.')[0]).not.toContain('lead-unreachable');
+  expect(html).not.toContain('lead-unreachable');
   for (const id of ['contacted', 'other-event', 'other-status'])
     expect(html).not.toContain('lead-' + id);
 });

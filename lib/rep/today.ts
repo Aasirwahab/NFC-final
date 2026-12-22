@@ -15,25 +15,11 @@ export type TodayLead = {
   registeredAt: number;
   /** The prospect has tapped the card (first_viewed_at is set). */
   opened?: boolean;
+  dropped?: boolean;
 };
 
-/**
- * Splits leads for the Today sub-tabs. Unopened means the prospect never tapped the card and has
- * not asked for the rep, so a lead with an open ask always stays in Active.
- */
-export function splitOpened<T extends TodayLead>(leads: T[]): { active: T[]; unopened: T[] } {
-  const unopened = leads.filter((lead) => !lead.opened && !lead.asked);
-  const hidden = new Set(unopened);
-  return { active: leads.filter((lead) => !hidden.has(lead)), unopened };
-}
-
-/** Opens on Not opened when Active is empty but fresh leads wait there, so Today never looks empty. */
-export function defaultTodayTab(activeCount: number, unopenedCount: number): 'active' | 'unopened' {
-  return activeCount === 0 && unopenedCount > 0 ? 'unopened' : 'active';
-}
-
 export const JUST_MET_LIMIT = 3;
-export const THIS_WEEK_LIMIT = 5;
+export const THIS_WEEK_LIMIT = 3;
 const WEEK_MS = 7 * 86_400_000;
 
 export function todayMode<T extends { name: string; event_date: string | null }>(
@@ -65,11 +51,11 @@ export function todaySections<T extends TodayLead>(
 ) {
   const latest = [...leads].sort((a, b) => b.registeredAt - a.registeredAt);
   const replyNow = leads
-    .filter((lead) => lead.asked || lead.group === 'reply-now')
+    .filter((lead) => lead.asked || (!lead.dropped && lead.group === 'reply-now'))
     .sort((a, b) => (a.askedAt === b.askedAt ? 0 : a.askedAt < b.askedAt ? -1 : 1));
   const needsYou = leads
-    .filter((lead) => lead.group === 'needs-you' && !lead.asked)
-    .sort((a, b) => a.registeredAt - b.registeredAt);
+    .filter((lead) => lead.group === 'needs-you' && !lead.asked && !lead.dropped)
+    .sort(todayWorkOrder);
   const shownAbove = new Set([...replyNow, ...needsYou].map((lead) => lead.id));
   const eventLeads = mode === 'quiet' ? [] : latest.filter((lead) => lead.eventId === eventId);
   const justMet =
@@ -124,4 +110,29 @@ export function dueFollowups(
     .filter((r) => names.has(r.sessionId) && Number.isFinite(r.dueAt) && r.dueAt <= now)
     .sort((a, b) => a.dueAt - b.dueAt)
     .map((r) => ({ ...r, name: names.get(r.sessionId)! }));
+}
+
+export function todayWorkOrder(a: Pick<TodayLead, 'opened' | 'registeredAt' | 'id'>, b: typeof a) {
+  const timestamp = (lead: typeof a) =>
+    Number.isFinite(lead.registeredAt) ? lead.registeredAt : -Infinity;
+  return (
+    Number(Boolean(b.opened)) - Number(Boolean(a.opened)) ||
+    timestamp(b) - timestamp(a) ||
+    a.id.localeCompare(b.id)
+  );
+}
+
+type QueueReason = 'reply' | 'due' | 'needs' | 'recovery' | 'send';
+const queuePriority: QueueReason[] = ['reply', 'due', 'recovery', 'needs', 'send'];
+
+export function todayQueue(groups: Record<QueueReason, readonly { id: string }[]>) {
+  const assigned = new Map<string, QueueReason>();
+  let next: { id: string; reason: QueueReason } | undefined;
+  for (const reason of queuePriority) {
+    for (const { id } of groups[reason]) {
+      next ??= { id, reason };
+      if (!assigned.has(id)) assigned.set(id, reason);
+    }
+  }
+  return { count: assigned.size, next, assigned };
 }

@@ -28,7 +28,7 @@ export function phoneDrafts(leads: DraftLead[], read: (key: string) => string | 
   });
 }
 
-export function PhoneDrafts({ leads }: { leads: DraftLead[] }) {
+export function PhoneDrafts({ leads, inline = false }: { leads: DraftLead[]; inline?: boolean }) {
   const [drafts, setDrafts] = useState<ReturnType<typeof phoneDrafts>>([]);
   useEffect(() => {
     const read = () =>
@@ -43,22 +43,34 @@ export function PhoneDrafts({ leads }: { leads: DraftLead[] }) {
   }, [leads]);
 
   if (!drafts.length) return null;
+  if (inline) {
+    return drafts.map(({ id, name }) => (
+      <Link key={id} href={tabHref(id, 'details')}>
+        Draft still on this phone
+        {leads[0]?.name?.trim() && name !== leads[0].name.trim() ? (
+          <>
+            {' '}
+            · <bdi>{name}</bdi>
+          </>
+        ) : null}
+      </Link>
+    ));
+  }
   return (
-    <section className={styles.leadGroup} aria-labelledby="today-phone-drafts">
-      <div className={styles.sectionHead}>
-        <h2 id="today-phone-drafts" className={styles.label}>
-          Drafts still on this phone
-        </h2>
+    <details className={styles.folded}>
+      <summary>Drafts still on this phone · {drafts.length}</summary>
+      <div className={styles.foldedBody}>
+        {drafts.map(({ id, name }) => (
+          <Link key={id} href={tabHref(id, 'details')} className={styles.todayRow}>
+            <span className={styles.todayIdentity}>
+              <strong>
+                <bdi>{name}</bdi>
+              </strong>
+              <span>Not saved yet</span>
+            </span>
+          </Link>
+        ))}
       </div>
-      {drafts.map(({ id, name }) => (
-        <Link
-          key={id}
-          href={tabHref(id, 'details')}
-          className={`${styles.tile} block min-h-11 wrap-anywhere`}
-        >
-          Not saved yet: <bdi>{name}</bdi>
-        </Link>
-      ))}
-    </section>
+    </details>
   );
 }

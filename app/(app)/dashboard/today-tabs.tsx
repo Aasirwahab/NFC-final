@@ -1,42 +1,61 @@
 'use client';
 
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { defaultTodayTab } from '@/lib/rep/today';
 import styles from '../signal.module.css';
 
-/** Active | Not opened. Plain client state; both panels are rendered on the server. */
+/** To do | Done. Plain client state; both panels are rendered on the server. */
 export function TodayTabs({
-  activeCount,
-  unopenedCount,
-  active,
-  unopened,
+  replies,
+  hero,
+  todoCount,
+  doneCount,
+  todo,
+  done,
 }: {
-  activeCount: number;
-  unopenedCount: number;
-  active: ReactNode;
-  unopened: ReactNode;
+  replies: number;
+  hero: ReactNode;
+  todoCount: number;
+  doneCount: number;
+  todo: ReactNode;
+  done: ReactNode;
 }) {
-  const [tab, setTab] = useState<'active' | 'unopened'>(() =>
-    defaultTodayTab(activeCount, unopenedCount),
-  );
+  const [tab, setTab] = useState<'todo' | 'done'>('todo');
   const base = useId();
+  function openReplies() {
+    setTab('todo');
+    requestAnimationFrame(() => {
+      const firstReply = document
+        .getElementById(`${base}-panel`)
+        ?.querySelector<HTMLElement>('[data-reply]');
+      (firstReply ?? document.getElementById(`${base}-todo`))?.focus();
+    });
+  }
   const items = [
-    { key: 'active', label: `Active (${activeCount})` },
-    { key: 'unopened', label: `Not opened (${unopenedCount})` },
+    { key: 'todo', label: `To do (${todoCount})` },
+    { key: 'done', label: `Done (${doneCount})` },
   ] as const;
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
     const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
     if (!keys.includes(event.key)) return;
     event.preventDefault();
-    const next = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : tab === 'active' ? 1 : 0;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : tab === 'todo' ? 1 : 0;
     setTab(items[next]!.key);
     document.getElementById(`${base}-${items[next]!.key}`)?.focus();
   }
 
   return (
     <>
-      <div role="tablist" aria-label="Leads" className={styles.todayTabs}>
+      {replies ? (
+        <button type="button" className={styles.repliesWaiting} onClick={openReplies}>
+          <strong>
+            {replies} {replies === 1 ? 'reply' : 'replies'} waiting
+          </strong>
+          <span>Open</span>
+        </button>
+      ) : null}
+      {hero}
+      <div role="tablist" aria-label="Leads" className={styles.todayTabs} data-selected={tab}>
         {items.map(({ key, label }) => (
           <button
             key={key}
@@ -60,7 +79,7 @@ export function TodayTabs({
         aria-labelledby={`${base}-${tab}`}
         className={styles.todayPanel}
       >
-        {tab === 'active' ? active : unopened}
+        {tab === 'todo' ? todo : done}
       </div>
     </>
   );

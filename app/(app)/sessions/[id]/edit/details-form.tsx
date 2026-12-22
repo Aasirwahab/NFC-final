@@ -1,5 +1,6 @@
 'use client';
 
+import { RepBack } from '../../../rep-header-actions';
 import { browserTiming } from '@/lib/telemetry/client';
 import {
   startTransition,
@@ -18,8 +19,7 @@ import { VoiceRecap } from './voice-recap';
 import { conversation, nextQuestion } from '@/lib/domain/conversation';
 import { LinkedInScanDesk } from '@/components/scan-desk';
 import { ShowQr } from '@/components/show-qr';
-import Link from 'next/link';
-import { ArrowLeft, Camera, ChevronDown, CreditCard, Eye, Flame, Lock } from 'lucide-react';
+import { Camera, ChevronDown, CreditCard, Eye, Flame, Lock } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { startPitchRefresh } from './pitch-refresh';
 import { onConfirmedName, openNote } from './lead-form-bridge';
@@ -209,7 +209,32 @@ function LeadDetailsForm({
       form.style.setProperty('--save-bar-height', `${bar.offsetHeight}px`);
     });
     resize.observe(bar);
-    return () => resize.disconnect();
+    const viewport = window.visualViewport;
+    let restingHeight = window.innerHeight;
+    let width = window.innerWidth;
+    function placeAboveKeyboard() {
+      if (width !== window.innerWidth || !form?.matches(':focus-within')) {
+        width = window.innerWidth;
+        restingHeight = window.innerHeight;
+      }
+      const covered =
+        viewport?.scale === 1
+          ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+          : 0;
+      form?.style.setProperty('--save-bar-inset', `${covered}px`);
+      const keyboard = covered > 0 || restingHeight - window.innerHeight > 100;
+      form?.style.setProperty('--save-bar-safe', keyboard ? '0px' : 'env(safe-area-inset-bottom)');
+    }
+    placeAboveKeyboard();
+    viewport?.addEventListener('resize', placeAboveKeyboard);
+    viewport?.addEventListener('scroll', placeAboveKeyboard);
+    return () => {
+      resize.disconnect();
+      viewport?.removeEventListener('resize', placeAboveKeyboard);
+      viewport?.removeEventListener('scroll', placeAboveKeyboard);
+      form.style.removeProperty('--save-bar-inset');
+      form.style.removeProperty('--save-bar-safe');
+    };
   }, []);
 
   // Track edits even when the rep types and then clears the field before the scan returns.
@@ -685,11 +710,6 @@ function LeadDetailsForm({
   const reachable = hasContact({ phone, email, linkedin, ...submitted });
   if (reachable && contactPrompt) setContactPrompt(null);
   const noReach = !reachable && Boolean(dirty || savedJson || session.details_completed_at);
-  const reachSaved =
-    !saving &&
-    !error &&
-    !offline &&
-    (saved || (!dirty && !savedJson && Boolean(session.details_completed_at)));
   const currentHasTopic = hasConversation({ problems, custom_problems: customProblems });
   const serverHasTopic =
     hasConversation({
@@ -999,7 +1019,7 @@ function LeadDetailsForm({
   const hex = COLOUR_HEX[session.colour_tag as ColourTag] ?? '#6F685F';
   const contactReminder = noReach ? (
     <p className="rounded-lg px-3 py-2.5 text-sm wrap-anywhere" role="status" dir="auto">
-      {`${reachSaved ? 'Saved. ' : ''}No way to reach ${name.trim() || baseline.name.trim() || 'them'} yet.`}
+      No way to reach them yet
     </p>
   ) : null;
 
@@ -1009,8 +1029,8 @@ function LeadDetailsForm({
       style={{
         paddingBottom:
           tab === 'follow'
-            ? 'var(--reach-bar-height, 0px)'
-            : 'calc(var(--save-bar-height, 90px) + 1rem)',
+            ? 'calc(var(--reach-bar-height, 0px) + var(--save-bar-inset, 0px))'
+            : 'calc(var(--save-bar-height, 90px) + var(--save-bar-inset, 0px) + 1rem)',
       }}
       className={`${signal.capture} [&_input]:scroll-mb-64 [&_select]:scroll-mb-64 [&_textarea]:scroll-mb-64`}
       // The keyboard goes away when the rep scrolls past it, taps a chip, or presses Enter
@@ -1031,11 +1051,9 @@ function LeadDetailsForm({
       }}
     >
       <header className={signal.captureHeader}>
-        <Link href="/dashboard" aria-label="Back to Today">
-          <ArrowLeft size={20} aria-hidden="true" />
-        </Link>
+        <RepBack href="/dashboard" label="Today" />
         <h1 className="min-w-0 flex-1 wrap-anywhere" dir="auto">
-          {title}
+          <bdi>{title}</bdi>
         </h1>
         {hot ? (
           <span
@@ -1115,7 +1133,9 @@ function LeadDetailsForm({
           </div>
         ) : !session.card_id ? (
           <div id="connect-card" className="flex items-center justify-between gap-2">
-            <p className={signal.label}>{eventName}</p>
+            <p className={`${signal.label} min-w-0 truncate`}>
+              <bdi>{eventName}</bdi>
+            </p>
             <ConnectCard id={session.id} title={title} />
           </div>
         ) : null}
@@ -2134,24 +2154,35 @@ function CardScan({
 
   return (
     <div>
-      <button
-        type="button"
-        disabled={scanning}
-        onClick={() => camera.current?.click()}
-        className={signal.scanButton}
-      >
-        <Camera className="h-5 w-5" aria-hidden="true" />
-        {scanning ? (
-          'Reading photo…'
-        ) : scanEnabled ? (
-          <>
-            <span className="min-[360px]:hidden">Scan card or QR</span>
-            <span className="hidden min-[360px]:inline">Scan card, badge or LinkedIn QR</span>
-          </>
-        ) : (
-          'Scan LinkedIn or contact QR'
-        )}
-      </button>
+      <div className={signal.scanControls}>
+        <button
+          type="button"
+          disabled={scanning}
+          onClick={() => camera.current?.click()}
+          className={signal.scanButton}
+        >
+          <Camera className="h-5 w-5" aria-hidden="true" />
+          {scanning ? (
+            'Reading photo…'
+          ) : scanEnabled ? (
+            <>
+              <span className="min-[360px]:hidden">Scan card or QR</span>
+              <span className="hidden min-[360px]:inline">Scan card, badge or LinkedIn QR</span>
+            </>
+          ) : (
+            'Scan LinkedIn or contact QR'
+          )}
+        </button>
+        <button
+          type="button"
+          className={signal.cardControl}
+          aria-label="Choose an image"
+          disabled={scanning}
+          onClick={() => gallery.current?.click()}
+        >
+          Gallery
+        </button>
+      </div>
       {scanEnabled && (
         <>
           <input ref={profilePicker} type="file" hidden accept="image/*" onChange={scan} />
@@ -2163,21 +2194,16 @@ function CardScan({
           >
             Read LinkedIn screenshot
           </button>
-          <p className="text-xs">
-            With permission, choose a cropped profile or contact panel. Images without a contact QR
-            go to the AI reader. Check suggestions before saving.
-          </p>
+          <details className={signal.compactHelp}>
+            <summary>How it works</summary>
+            <p>
+              Ask permission first. Images without a contact QR go to the AI reader. Check
+              suggestions before saving.
+            </p>
+          </details>
         </>
       )}
       <input ref={gallery} hidden type="file" accept="image/*" onChange={scan} />
-      <button
-        type="button"
-        className="min-h-11 text-sm underline"
-        disabled={scanning}
-        onClick={() => gallery.current?.click()}
-      >
-        Choose an image
-      </button>
       <input
         ref={camera}
         type="file"
@@ -2373,12 +2399,8 @@ function NoteBox({
         value={value}
         onChange={(e) => setValue(e.target.value)}
         placeholder="What they brought up"
-        aria-describedby="public-hint"
         maxLength={1000}
       />
-      <p className={signal.noteHint} id="public-hint">
-        Shapes their page.
-      </p>
       {enabled && value.trim().length >= 3 ? (
         <button
           type="button"

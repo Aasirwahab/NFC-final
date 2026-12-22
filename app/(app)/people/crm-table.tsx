@@ -260,9 +260,17 @@ function countLabel(n: number) {
   return `${n} ${n === 1 ? 'person' : 'people'}`;
 }
 
-export function CrmTable({ leads, nav }: { leads: PeopleLead[]; nav: PeopleNav }) {
+export function CrmTable({
+  leads,
+  nav,
+  groupByCompanyInitially,
+}: {
+  leads: PeopleLead[];
+  nav: PeopleNav;
+  groupByCompanyInitially?: boolean;
+}) {
   const [sort, setSort] = useState<CrmSort>({ key: 'latest', dir: 'desc' });
-  const [grouped, setGrouped] = useState(false);
+  const [grouped, setGrouped] = useState(groupByCompanyInitially ?? false);
 
   const sorted = useMemo(() => sortCrmLeads(leads as CrmLead[], sort), [leads, sort]);
   const groups = useMemo<CrmGroup[]>(
@@ -311,14 +319,16 @@ export function CrmTable({ leads, nav }: { leads: PeopleLead[]; nav: PeopleNav }
               ])}
             </select>
           </label>
-          <button
-            type="button"
-            className={styles.toggle}
-            aria-pressed={grouped}
-            onClick={() => setGrouped((g) => !g)}
-          >
-            Group by company
-          </button>
+          {groupByCompanyInitially === undefined ? (
+            <button
+              type="button"
+              className={styles.toggle}
+              aria-pressed={grouped}
+              onClick={() => setGrouped((g) => !g)}
+            >
+              Group by company
+            </button>
+          ) : null}
         </div>
       </div>
 

@@ -1,28 +1,24 @@
 'use client';
 
-import { useRef, useState, useSyncExternalStore } from 'react';
-import { createPortal } from 'react-dom';
+import { useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus } from 'lucide-react';
+import { Mic } from 'lucide-react';
 import { apiSend } from '@/lib/http/client';
-import { ShowQr } from '@/components/show-qr';
-import { DOCK_SLOT } from './dock-slot';
 import styles from './signal.module.css';
 
-const noSubscription = () => () => {};
-const findSlot = () => document.getElementById(DOCK_SLOT);
-const noSlot = () => null;
-
-/**
- * New lead and My QR, rendered into the nav's dock slot. `dock` puts them side by side (an event is
- * on); `header` and `fab` are a round + (in the page header, or floating above the nav) that opens
- * a bottom sheet with the same two actions.
- */
-export function DockActions({ mode }: { mode: 'dock' | 'fab' | 'header' }) {
+export function DockActions({
+  children,
+  eventId,
+  label,
+}: {
+  children?: (button: ReactNode) => ReactNode;
+  eventId?: string;
+  label?: string;
+}) {
+  const filed = useRef(false);
   const router = useRouter();
-  const slot = useSyncExternalStore(noSubscription, findSlot, noSlot);
-  const sheet = useRef<HTMLDialogElement>(null);
   const pendingId = useRef<string | null>(null);
+  const created = useRef<string | null>(null);
   const creating = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,87 +28,59 @@ export function DockActions({ mode }: { mode: 'dock' | 'fab' | 'header' }) {
     creating.current = true;
     setBusy(true);
     setError(null);
-    pendingId.current ??= crypto.randomUUID();
     try {
-      const { id } = await apiSend<{ id: string }>('/api/sessions', 'POST', {
-        session_id: pendingId.current,
-      });
-      pendingId.current = null;
-      router.push(`/sessions/${id}/edit`);
+      if (!created.current) {
+        pendingId.current ??= crypto.randomUUID();
+        const { id } = await apiSend<{ id: string }>('/api/sessions', 'POST', {
+          session_id: pendingId.current,
+        });
+        created.current = id;
+      }
+      if (eventId && !filed.current) {
+        await apiSend(`/api/sessions/${created.current}/event`, 'POST', { event_id: eventId });
+        filed.current = true;
+      }
+      router.push(`/sessions/${created.current}/edit`);
     } catch {
-      setError('Could not create the lead. Tap New lead to try again.');
+      setError(
+        created.current && eventId && !filed.current
+          ? 'Lead saved. Tap Capture someone to retry adding it to this event.'
+          : created.current
+            ? 'Could not open the lead. Try again.'
+            : 'Could not create the lead. Try again.',
+      );
     } finally {
       creating.current = false;
       setBusy(false);
     }
   }
 
-  if (mode !== 'header' && !slot) return null;
-
-  const newLead = (
+  const button = (
     <button
       type="button"
-      className={styles.primary}
+      className={label ? styles.captureEvent : styles.newLead}
+      aria-label={label ?? 'New lead'}
+      aria-busy={busy}
       onClick={() => void createLead()}
       disabled={busy}
     >
-      <Plus size={20} aria-hidden="true" /> {busy ? 'Creating…' : 'New lead'}
+      {label ?? (busy ? <span aria-hidden="true">…</span> : <Mic size={25} aria-hidden="true" />)}
     </button>
   );
-  const alert = error ? (
-    <p role="alert" className="text-crit text-sm">
-      {error}
-    </p>
-  ) : null;
 
-  const sheetUi = (
+  return (
     <>
-      <button
-        type="button"
-        className={mode === 'header' ? styles.headerPlus : styles.fab}
-        aria-label="New lead or My QR"
-        aria-haspopup="dialog"
-        onClick={() => sheet.current?.showModal()}
-      >
-        <Plus size={mode === 'header' ? 24 : 26} aria-hidden="true" />
-      </button>
-      <dialog
-        ref={sheet}
-        className={styles.sheet}
-        aria-label="Add"
-        onClick={(event) => {
-          if (event.target === event.currentTarget) sheet.current?.close();
-        }}
-      >
-        <div className={styles.sheetActions}>
-          {newLead}
-          <ShowQr label="My QR" variant="secondary" />
-          {alert}
-          <button
-            type="button"
-            className={styles.sheetClose}
-            onClick={() => sheet.current?.close()}
-          >
-            Close
-          </button>
-        </div>
-      </dialog>
+      {children ? children(button) : button}
+      {busy ? (
+        <span role="status" className={label ? styles.inlineActionStatus : styles.dockStatus}>
+          Creating lead…
+        </span>
+      ) : null}
+      {error ? (
+        <p role="alert" className={label ? styles.inlineActionError : styles.dockError}>
+          {error}
+        </p>
+      ) : null}
     </>
-  );
-  if (mode === 'header') return sheetUi;
-
-  return createPortal(
-    mode === 'dock' ? (
-      <>
-        <div className={styles.boardActions}>
-          {newLead}
-          <ShowQr label="My QR" variant="secondary" />
-        </div>
-        {alert}
-      </>
-    ) : (
-      sheetUi
-    ),
-    slot!,
   );
 }

@@ -1,20 +1,83 @@
 import Link from 'next/link';
-import { ArrowRight, ChevronRight } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { Avatar, buildLead } from '../lead-card';
+import { Bell, Pencil, Phone, Search } from 'lucide-react';
+import { FollowupCard } from '@/components/followup-card';
+import { ShowQr } from '@/components/show-qr';
+import { buildLead, needsLeadAction } from '../lead-card';
+import { DotNumber } from '../events/event-detail';
+import { SetupButton } from '../rep-header-actions';
 import { RequestRefresh } from './request-refresh';
 import { TodayTabs } from './today-tabs';
-import type { BoardSession, EventSummary } from '@/lib/db/rep';
-import { boardDateContext, boardTimestamp, peopleHref } from '@/lib/rep/board';
-import { splitOpened, todayMode, todaySections, type DueFollowup } from '@/lib/rep/today';
-import { recoveryAction, recoveryLeads } from '@/lib/rep/recovery';
-import { peopleHref as peopleListHref } from '../people/next-contact';
+import type { BoardSession, EventSummary, FollowupItem } from '@/lib/db/rep';
+import { askActionLabel, boardDateContext, boardTimestamp, relativeTime } from '@/lib/rep/board';
+import {
+  todayMode,
+  todayQueue,
+  todaySections,
+  todayWorkOrder,
+  type DueFollowup,
+} from '@/lib/rep/today';
+import { needsContact, recoveryAction } from '@/lib/rep/recovery';
 import { PhoneDrafts } from './phone-drafts';
+import { EventSheet } from './event-sheet';
 import { tabHref } from '@/lib/domain/lead-tabs';
+import { phoneHref } from '@/lib/landing/contact-links';
 import { composerChannelLabels, type ComposerChannel } from '@/lib/followup/composer';
 import styles from '../signal.module.css';
 
 type Lead = ReturnType<typeof buildLead>;
+type Reason = 'reply' | 'due' | 'recovery' | 'needs' | 'send';
+type Row = { lead: Lead; href: string; description: string; end: string; action: string };
+
+const reminderHref = (item: DueFollowup) =>
+  `${tabHref(item.sessionId, 'follow')}&reminder=${item.versionId}`;
+
+function rowFor(lead: Lead, reason: Reason | undefined, reminder: DueFollowup | undefined) {
+  const { session, ask, now } = lead.cardProps;
+  const age = relativeTime(session.registered_at, now).replace(/ ago$/, '');
+  const row: Row = {
+    lead,
+    href: tabHref(lead.id, 'follow'),
+    description: lead.status,
+    end: age,
+    action: 'Open lead',
+  };
+  if (reason === 'reply') {
+    const channel = ask?.channel;
+    row.description = channel
+      ? `Asked for ${{ call: 'a call', email: 'an email', text: 'a text', linkedin: 'LinkedIn', whatsapp: 'WhatsApp' }[channel]}`
+      : 'Reply to them';
+    row.end = lead.cardProps.askTime?.replace(/^Today /, '') || 'Reply';
+    row.action = channel
+      ? askActionLabel(channel, session.prospect_name?.trim().split(/\s+/)[0] || 'them')
+      : 'Open follow-up';
+  } else if (reason === 'due' && reminder) {
+    row.href = reminderHref(reminder);
+    row.description = 'Reminder due';
+    row.end = 'Open';
+    row.action = 'Open reminder';
+  } else if (reason === 'recovery') {
+    const { label, target } = recoveryAction(session.prospect_name, session.prospect_company);
+    row.href = tabHref(lead.id, 'details') + target;
+    row.description = 'No way to reach them';
+    row.end = 'Add';
+    row.action = label;
+  } else if (reason === 'needs') {
+    row.href = tabHref(lead.id, 'details');
+    row.description =
+      lead.status === 'Needs conversation' ? 'Add what you talked about' : lead.status;
+    row.action = needsLeadAction(lead.status);
+    row.end = row.action === 'Review' ? 'Review' : 'Add';
+  } else if (reason === 'send') {
+    row.description =
+      session.problems.find((problem) => problem.trim())?.trim() ||
+      session.custom_problems?.trim() ||
+      'Send your follow-up';
+    row.action = `Write to ${session.prospect_name?.trim().split(/\s+/)[0] || 'them'}`;
+  } else {
+    row.description = lead.state.sent && !lead.opened ? 'Not opened yet' : lead.status;
+  }
+  return row;
+}
 
 export function Today({
   owner,
@@ -24,11 +87,10 @@ export function Today({
   reviewBeforeLive,
   phoneOff = false,
   now,
-  action,
+  setupWarnings,
   due = [],
-  unopenedExtra,
+  followups = [],
 }: {
-  /** Composer reminders that are due (v0.4; empty when the composer is off). */
   due?: DueFollowup[];
   owner?: string;
   sessions: BoardSession[];
@@ -37,317 +99,239 @@ export function Today({
   reviewBeforeLive: boolean;
   phoneOff?: boolean;
   now: Date;
-  /** The round + in the header (when no event is live). */
-  action?: ReactNode;
-  /** Rendered at the bottom of the Not opened panel (or after the list when there are no tabs). */
-  unopenedExtra?: ReactNode;
+  setupWarnings?: string[];
+  followups?: FollowupItem[];
 }) {
   const dateContext = boardDateContext(now, timezone);
-  const zone = dateContext.timezone;
-  const localDay = new Intl.DateTimeFormat('en-CA', { timeZone: zone });
-  const date = new Intl.DateTimeFormat('en-GB', {
-    timeZone: zone,
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-  })
-    .format(now)
-    .replace(',', '');
-  const clock = new Intl.DateTimeFormat('en-GB', {
-    timeZone: zone,
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-  const weekday = new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'short' });
+  const formatTimestamp = boardTimestamp(dateContext);
   const context = {
     eventNames: new Map(events.map(({ id, name }) => [id, name])),
-    timezone: zone,
-    formatTimestamp: boardTimestamp(dateContext),
+    timezone: dateContext.timezone,
+    formatTimestamp,
     reviewBeforeLive,
     phoneOff,
     now,
-    compact: true,
   };
   const { mode, event } = todayMode(events, dateContext.today);
-  const split = splitOpened(sessions.map((session) => buildLead(session, context)));
-  const options = {
+  const leads = sessions.map((session) => ({
+    ...buildLead(session, context),
+    dropped: session.followup_outcome === 'dropped',
+  }));
+  const byId = new Map(leads.map((lead) => [lead.id, lead]));
+  const dueByLead = Map.groupBy(
+    due.filter(({ sessionId }) => byId.has(sessionId) && !byId.get(sessionId)?.dropped),
+    (item) => item.sessionId,
+  );
+  const localDay = new Intl.DateTimeFormat('en-CA', { timeZone: dateContext.timezone });
+  const isToday = (lead: Lead) =>
+    Number.isFinite(lead.registeredAt) && localDay.format(lead.registeredAt) === dateContext.today;
+  const { replyNow, needsYou, metCount } = todaySections(leads, {
     mode,
     eventId: event?.id,
     now: now.getTime(),
-    isToday: (lead: Lead) => localDay.format(lead.registeredAt) === dateContext.today,
-  };
-  const sections = todaySections(split.active, options);
-  const unopenedSections = todaySections(split.unopened, options);
-  const recovery = recoveryLeads(sessions);
-  const metCount = sections.metCount + unopenedSections.metCount;
-
-  const lists = (sections: ReturnType<typeof todaySections<Lead>>, isActive: boolean) => {
-    const { replyNow, needsYou, justMet, thisWeek } = sections;
-    return (
-      <>
-        {replyNow.length ? (
-          <section id="reply-now" className={styles.leadGroup} aria-labelledby="today-reply-now">
-            <SectionHead
-              id="today-reply-now"
-              title={`Reply now · ${replyNow.length}`}
-              note="Asked for you"
-              alert
-            />
-            {replyNow.map(({ id, card }, index) => (
-              <div key={id} className={isActive && index === 0 ? styles.todayFirst : undefined}>
-                {card}
-              </div>
-            ))}
-          </section>
-        ) : null}
-
-        {needsYou.length ? (
-          <section id="needs-you" className={styles.leadGroup} aria-labelledby="today-needs-you">
-            <SectionHead id="today-needs-you" title={`Needs you · ${needsYou.length}`} />
-            {needsYou.map(({ id, card }, index) => (
-              <div
-                key={id}
-                className={
-                  isActive && !replyNow.length && index === 0 ? styles.todayFirst : undefined
-                }
-              >
-                {card}
-              </div>
-            ))}
-          </section>
-        ) : null}
-
-        {isActive && due.length ? (
-          <section id="follow-up-due" className={styles.leadGroup} aria-labelledby="today-due">
-            <SectionHead
-              id="today-due"
-              title={`Follow up due · ${due.length}`}
-              note="You asked to be reminded"
-            />
-            {due.map((item) => (
-              <Link
-                key={item.sessionId}
-                href={`${tabHref(item.sessionId, 'follow')}&reminder=${item.versionId}`}
-                className={`${styles.tile} flex min-h-11 flex-col items-start justify-center gap-1`}
-              >
-                <bdi dir="auto" className="min-w-0 wrap-anywhere">
-                  {item.name}
-                </bdi>
-                <span className={`${styles.label} shrink-0`}>
-                  {composerChannelLabels[item.channel as ComposerChannel] ?? item.channel} ·{' '}
-                  {context.formatTimestamp(item.dueAt)}
-                </span>
-              </Link>
-            ))}
-          </section>
-        ) : null}
-
-        {isActive && sections.allClear && !due.length ? (
-          <p className={`${styles.tile} ${styles.allClear}`}>
-            <span className={styles.stripDotLive} aria-hidden="true" />
-            Nobody is waiting on you.
-          </p>
-        ) : null}
-
-        {mode === 'live' && justMet.total ? (
-          <section className={styles.leadGroup} aria-labelledby="today-just-met">
-            <SectionHead
-              id="today-just-met"
-              title={`Just met today · ${
-                justMet.shown.length < justMet.total
-                  ? `${justMet.shown.length} of ${justMet.total}`
-                  : justMet.total
-              }`}
-            />
-            <PersonRows leads={justMet.shown} when={(lead) => clock.format(lead.registeredAt)} />
-          </section>
-        ) : null}
-        {mode === 'live' && event && metCount ? (
-          <Link className={styles.seeAll} href={peopleHref(event.id)}>
-            See all {metCount} in People <ArrowRight size={16} aria-hidden="true" />
-          </Link>
-        ) : null}
-
-        {mode === 'quiet' && thisWeek.total ? (
-          <section className={styles.leadGroup} aria-labelledby="today-this-week">
-            <SectionHead id="today-this-week" title={`New this week · ${thisWeek.total}`} />
-            <PersonRows
-              leads={thisWeek.shown}
-              when={(lead) => weekday.format(lead.registeredAt)}
-              moreHref={thisWeek.total > thisWeek.shown.length ? peopleHref() : undefined}
-            />
-          </section>
-        ) : null}
-      </>
-    );
-  };
+    isToday,
+  });
+  const inView = (lead: Lead) =>
+    mode === 'live'
+      ? lead.eventId === event?.id && isToday(lead)
+      : now.getTime() - lead.registeredAt <= 7 * 86_400_000;
+  // Everything is filled in but nothing was sent: the follow-up itself is the work.
+  const toSend = leads.filter(
+    (lead) =>
+      inView(lead) &&
+      !lead.dropped &&
+      !lead.booked &&
+      !lead.state.sent &&
+      !lead.state.metInPerson &&
+      lead.cardProps.session.followup_outcome !== 'replied',
+  );
+  const queue = todayQueue({
+    reply: replyNow,
+    due: [...dueByLead.keys()].map((id) => ({ id })),
+    recovery: leads.filter(({ cardProps }) => needsContact(cardProps.session)).sort(todayWorkOrder),
+    needs: needsYou,
+    send: toSend.sort(todayWorkOrder),
+  });
+  const next = queue.next && byId.get(queue.next.id);
+  const hero = next && rowFor(next, queue.next?.reason, dueByLead.get(next.id)?.[0]);
+  const recent = leads.filter((lead) => !queue.assigned.has(lead.id) && inView(lead));
+  const todo = [...queue.assigned.keys()]
+    .map((id) => byId.get(id)!)
+    .filter((lead) => lead.id !== next?.id);
+  const done = recent.sort((a, b) => b.registeredAt - a.registeredAt);
+  const toRows = (group: Lead[]) =>
+    group.map((lead) => rowFor(lead, queue.assigned.get(lead.id), dueByLead.get(lead.id)?.[0]));
+  const waiting = replyNow.reduce(
+    (count, lead) =>
+      lead.id !== next?.id && lead.asked
+        ? count + (lead.cardProps.session.openRequestIds?.length || 1)
+        : count,
+    0,
+  );
+  const extraReminders = [...dueByLead].flatMap(([id, items]) =>
+    id === next?.id && queue.next?.reason === 'due' ? items.slice(1) : items,
+  );
+  const met = leads.filter((lead) => (event ? lead.eventId === event.id : isToday(lead)));
+  const sent = met.filter((lead) => lead.state.sent).length;
 
   return (
-    <section className={`${styles.board} ${styles.todayBoard}`} aria-label="Today">
+    <section className={styles.todayBoard} aria-label="Today">
       <RequestRefresh requestIds={sessions.flatMap((s) => s.openRequestIds ?? [])} />
-      <div className={styles.boardHeader}>
-        <h1 className={styles.pageTitle}>Today</h1>
-        <div className={styles.headerEnd}>
-          <time className={styles.label} dateTime={now.toISOString()}>
-            {date}
-          </time>
-          {action}
+      <header className={styles.todayHeader}>
+        <div className="min-w-0">
+          <EventSheet
+            current={event && { id: event.id, name: event.name }}
+            others={events.filter(({ id }) => id !== event?.id)}
+            live={event?.event_date === dateContext.today}
+            over={mode === 'over'}
+          />
+          <h1 className={styles.pageTitle}>Today</h1>
         </div>
+        <div className={styles.todayTools}>
+          <SetupButton warnings={setupWarnings} />
+          <ShowQr label="My QR" iconClassName={styles.roundControl} />
+        </div>
+      </header>
+
+      <div className={styles.score}>
+        <span className={styles.scoreWaiting}>
+          <span aria-hidden="true">
+            <DotNumber value={queue.count} minimumDigits={1} />
+          </span>
+          <span>
+            <span className="sr-only">{queue.count} </span>
+            {queue.count ? 'waiting on you' : 'All clear'}
+          </span>
+        </span>
+        <span className={styles.label}>
+          {event ? metCount : met.length} met · {sent} sent
+        </span>
       </div>
 
-      {event ? (
-        <div className={`${styles.tile} ${styles.eventStrip}`}>
-          <span
-            className={mode === 'live' ? styles.stripDotLive : styles.stripDot}
-            aria-hidden="true"
-          />
-          <span className={styles.label}>
-            <bdi>{event.name}</bdi> · {metCount} met
-          </span>
-          {mode === 'live' ? (
-            <Link className={styles.label} href={`/events/${event.id}/results`}>
-              Details <ChevronRight size={16} aria-hidden="true" />
-            </Link>
-          ) : (
-            <span className={styles.label}>Event over</span>
-          )}
-        </div>
-      ) : null}
+      <TodayTabs
+        replies={waiting}
+        hero={hero ? <NextUp row={hero} phoneOff={phoneOff} /> : null}
+        todoCount={todo.length}
+        doneCount={done.length}
+        todo={<TodayRows rows={toRows(todo)} empty={next ? 'Nothing else to do.' : 'All clear.'} />}
+        done={<TodayRows rows={toRows(done)} empty="Nobody here yet." />}
+      />
 
-      {recovery.length ? (
-        <section className={styles.leadGroup} aria-labelledby="today-no-contact">
-          <SectionHead
-            id="today-no-contact"
-            title={`Needs a way to reach them · ${recovery.length}`}
-          />
-          {recovery.slice(0, 5).map((lead) => {
-            const { label, target } = recoveryAction(lead.prospect_name, lead.prospect_company);
-            const company = lead.prospect_company?.trim();
-            return (
-              <Link
-                key={lead.id}
-                href={tabHref(lead.id, 'details') + target}
-                className={`${styles.tile} flex min-h-11 items-center justify-between gap-3`}
-              >
-                <span className="min-w-0">
-                  <span className="block truncate font-semibold">
-                    <bdi>{lead.prospect_name?.trim() || 'No name yet'}</bdi>
-                  </span>
-                  <span className="text-ink-2 block truncate text-sm">
-                    {company ? (
-                      <>
-                        <bdi>{company}</bdi> ·{' '}
-                      </>
-                    ) : null}
-                    <bdi>{context.eventNames.get(lead.event_id) ?? 'No event'}</bdi> ·{' '}
-                    <time dateTime={lead.registered_at}>
-                      {context.formatTimestamp(Date.parse(lead.registered_at))}
-                    </time>
-                  </span>
-                </span>
-                <span className="text-accent max-w-28 flex-none text-right text-sm">{label}</span>
-              </Link>
-            );
-          })}
-          <Link className={styles.seeAll} href={peopleListHref({ chip: 'all', noContact: true })}>
-            See all <span className="sr-only">people with no contact</span>
-            <ArrowRight size={16} aria-hidden="true" />
-          </Link>
-        </section>
-      ) : null}
-      {owner && sessions.length ? (
+      {owner ? (
         <PhoneDrafts
           key={owner}
           leads={sessions.map(({ id, prospect_name }) => ({ id, name: prospect_name }))}
         />
       ) : null}
-
-      {split.unopened.length ? (
-        <TodayTabs
-          activeCount={split.active.length}
-          unopenedCount={split.unopened.length}
-          active={lists(sections, true)}
-          unopened={
-            <>
-              {lists(unopenedSections, false)}
-              {unopenedExtra}
-            </>
-          }
-        />
-      ) : (
-        <>
-          {lists(sections, true)}
-          {unopenedExtra}
-        </>
-      )}
+      {followups.length ? (
+        <details className={styles.folded}>
+          <summary>Unopened card drafts · {followups.length}</summary>
+          <div className={styles.foldedBody}>
+            {followups.map((item) => (
+              <FollowupCard key={item.sessionId} item={item} />
+            ))}
+          </div>
+        </details>
+      ) : null}
+      {extraReminders.length ? (
+        <details className={styles.folded}>
+          <summary>More reminders · {extraReminders.length}</summary>
+          <div className={styles.foldedBody}>
+            {extraReminders.map((item) => (
+              <Link className={styles.workRow} key={item.versionId} href={reminderHref(item)}>
+                <span>
+                  <bdi>{item.name}</bdi>
+                  <small>
+                    {composerChannelLabels[item.channel as ComposerChannel] ?? item.channel} ·{' '}
+                    {formatTimestamp(item.dueAt)}
+                  </small>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </details>
+      ) : null}
     </section>
   );
 }
 
-function SectionHead({
-  id,
-  title,
-  note,
-  alert = false,
-}: {
-  id: string;
-  title: string;
-  note?: string;
-  alert?: boolean;
-}) {
+function NextUp({ row, phoneOff }: { row: Row; phoneOff: boolean }) {
+  const { session } = row.lead.cardProps;
+  const phone = phoneOff
+    ? null
+    : (phoneHref(session.prospect_phone) ?? phoneHref(session.prospect_submitted_phone));
+  const Icon =
+    session.openRequest?.channel === 'call'
+      ? Phone
+      : row.action === 'Open reminder'
+        ? Bell
+        : row.action === 'Search LinkedIn'
+          ? Search
+          : Pencil;
+  const topic = session.problems.find((value) => value.trim()) || session.custom_problems?.trim();
+  const subtitle =
+    session.prospect_company?.trim() || (!session.prospect_name?.trim() && topic) || '';
+  const name =
+    row.description === 'No way to reach them' && !topic
+      ? session.prospect_name?.trim() || 'No name yet'
+      : row.lead.name;
   return (
-    <div className={styles.sectionHead}>
-      <h2 id={id} className={styles.label}>
-        {alert ? <span className={styles.queueDot} aria-hidden="true" /> : null}
-        {title}
+    <article className={styles.nextUp} aria-label="Next up">
+      <p className={styles.label}>
+        <span className={styles.queueDot} aria-hidden="true" /> Next up
+      </p>
+      <h2>
+        <bdi>{name}</bdi>
       </h2>
-      {note ? <p className={styles.label}>{note}</p> : null}
-    </div>
+      {subtitle ? (
+        <p className={styles.nextUpCompany}>
+          <bdi>{subtitle}</bdi>
+        </p>
+      ) : null}
+      <p className={styles.nextUpReason}>{row.description}</p>
+      <div className={styles.nextUpActions}>
+        <Link className={styles.nextUpPrimary} href={row.href}>
+          <Icon size={19} aria-hidden="true" />
+          <bdi>{row.action}</bdi>
+        </Link>
+        {phone ? (
+          <a href={phone} className={styles.nextUpCall} aria-label={`Call ${name}`}>
+            <Phone size={20} aria-hidden="true" />
+          </a>
+        ) : null}
+      </div>
+    </article>
   );
 }
 
-function PersonRows({
-  leads,
-  when,
-  moreHref,
-}: {
-  leads: Lead[];
-  when: (lead: Lead) => string;
-  moreHref?: string;
-}) {
-  return (
-    <ul className={`${styles.tile} ${styles.personRows}`}>
-      {leads.map((lead) => (
-        <li key={lead.id} className={styles.personRow}>
-          <Avatar initials={lead.initials} />
-          <div className="min-w-0">
-            <p className={`font-semibold ${styles.personName}`}>
-              <Link className={styles.openLead} href={`/sessions/${lead.id}/edit`}>
-                <bdi>{lead.name}</bdi>
-              </Link>
-            </p>
-            {lead.company ? (
-              <p className={styles.personCompany}>
-                <bdi>{lead.company}</bdi>
-              </p>
-            ) : null}
-          </div>
-          <div className={styles.personMeta}>
-            <time className={styles.label} dateTime={new Date(lead.registeredAt).toISOString()}>
-              {when(lead)}
-            </time>
-            <p className={styles.label}>{lead.status}</p>
-          </div>
-        </li>
-      ))}
-      {moreHref ? (
-        <li className={styles.rowLinkItem}>
-          <Link className={styles.rowLink} href={moreHref}>
-            <span>All people</span>
-            <ChevronRight size={16} aria-hidden="true" />
-          </Link>
-        </li>
+function TodayRows({ rows, empty }: { rows: Row[]; empty: string }) {
+  const renderRow = ({ lead, href, description, end }: Row) => (
+    <li key={lead.id}>
+      <Link href={href} className={styles.todayWorkRow} data-reply={lead.asked || undefined}>
+        <span className={styles.workRing} aria-hidden="true" />
+        <span className={styles.workText}>
+          <strong>
+            <bdi>{lead.name}</bdi>
+          </strong>
+          <small>
+            <bdi>{description}</bdi>
+          </small>
+        </span>
+        <span className={styles.workEnd}>{end}</span>
+      </Link>
+    </li>
+  );
+  return rows.length ? (
+    <div className={styles.workList}>
+      <ul>{rows.slice(0, 5).map(renderRow)}</ul>
+      {rows.length > 5 ? (
+        <details className={styles.folded}>
+          <summary>See all · {rows.length}</summary>
+          <ul>{rows.slice(5).map(renderRow)}</ul>
+        </details>
       ) : null}
-    </ul>
+    </div>
+  ) : (
+    <p className={styles.emptyWork}>{empty}</p>
   );
 }

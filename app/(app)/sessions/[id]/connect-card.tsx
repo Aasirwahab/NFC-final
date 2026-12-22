@@ -54,6 +54,7 @@ export function ConnectCard({
     <>
       <Button
         variant="secondary"
+        className="shrink-0 whitespace-nowrap"
         onClick={() => {
           startCardConnection(id, title);
           intentStarted.current = true;

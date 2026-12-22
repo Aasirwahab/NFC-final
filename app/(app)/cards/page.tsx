@@ -52,7 +52,7 @@ export default async function CardsPage() {
   ]);
 
   return (
-    <div className={styles.signalScreen}>
+    <div className={styles.cardsScreen}>
       <SetupHeading>NFC cards</SetupHeading>
       <CardsOverview
         batches={readMany('rep card batches read', batchResult)}
