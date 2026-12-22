@@ -325,8 +325,20 @@ it('shows the specific state as the row status, not the group', () => {
   expect(booked).toContain('>Reply<');
   expect(booked).toContain('Meeting · Today 15:00');
   const review = rows([
-    { ...complete, id: 'r', enrichment_status: 'completed', pitch_approved_revision: null },
-    { ...complete, id: 'f', enrichment_status: 'failed', pitch_approved_revision: null },
+    {
+      ...complete,
+      id: 'r',
+      prospect_email: 'r@example.test',
+      enrichment_status: 'completed',
+      pitch_approved_revision: null,
+    },
+    {
+      ...complete,
+      id: 'f',
+      prospect_email: 'f@example.test',
+      enrichment_status: 'failed',
+      pitch_approved_revision: null,
+    },
   ] as BoardSession[]);
   expect(review).toContain('Check draft');
   expect(
