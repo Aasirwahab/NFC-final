@@ -386,7 +386,7 @@ export default async function EditSessionPage({
           events={events.map((e) => ({ id: e.id, name: e.name }))}
           lookupEnabled={Boolean(env.SEARCH_PROVIDER)}
           scanEnabled={visionModel() !== null}
-          aiEnabled={!chatUsesMock()}
+          aiEnabled={!chatUsesMock('note')}
           justRegistered={registered === '1'}
         >
           {/* Keeps polling for changes at any count; the dock handles one ask, the list shows several. */}

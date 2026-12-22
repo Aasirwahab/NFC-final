@@ -13,6 +13,7 @@ import { z } from 'zod';
  */
 
 const required = z.string().min(1);
+const DEFAULT_DECISION_MODEL = 'typesafe/jev-1.13';
 
 /**
  * .env files carry unset variables as empty strings, not as absent keys. Without
@@ -22,6 +23,20 @@ const required = z.string().min(1);
 function blankAsUnset<T extends z.ZodTypeAny>(schema: T) {
   return z.preprocess((value) => (value === '' ? undefined : value), schema);
 }
+
+const modelThinking = blankAsUnset(
+  z.enum(['default', 'off', 'low', 'medium', 'high']).default('default'),
+);
+const thinkingKeys = [
+  'MODEL_SCAN_THINKING',
+  'MODEL_NOTE_THINKING',
+  'MODEL_RESEARCH_THINKING',
+  'MODEL_PLAN_THINKING',
+  'MODEL_PITCH_THINKING',
+  'MODEL_CHAT_THINKING',
+  'MODEL_REWRITE_THINKING',
+  'MODEL_DECISION_THINKING',
+] as const;
 
 /** Variables that must never reach the browser bundle. Guarded by CI gate 2. */
 export const serverEnvSchema = z
@@ -66,6 +81,17 @@ export const serverEnvSchema = z
      * research pass — but not a cheaper pitch model" as a margin lever.
      */
     MODEL_RESEARCH: blankAsUnset(z.string().optional()),
+    MODEL_NOTE: blankAsUnset(z.string().optional()),
+    MODEL_PLAN: blankAsUnset(z.string().optional()),
+    MODEL_REWRITE: blankAsUnset(z.string().optional()),
+    MODEL_SCAN_THINKING: modelThinking,
+    MODEL_NOTE_THINKING: modelThinking,
+    MODEL_RESEARCH_THINKING: modelThinking,
+    MODEL_PLAN_THINKING: modelThinking,
+    MODEL_PITCH_THINKING: modelThinking,
+    MODEL_CHAT_THINKING: modelThinking,
+    MODEL_REWRITE_THINKING: modelThinking,
+    MODEL_DECISION_THINKING: modelThinking,
     /**
      * Reads a photographed business card. Optional: with none set, card scanning is
      * off. Tested 2026-09-29 on 13 synthetic card images: deepseek/deepseek-v4-flash-vision-exp
@@ -130,7 +156,17 @@ export const serverEnvSchema = z
       z.coerce.number().int().min(0).max(100000).default(300),
     ),
     /** Pinned, because an alias like ~typesafe/jev-latest can change behaviour under us. */
-    JEV_MODEL: blankAsUnset(z.string().default('typesafe/jev-1.13')),
+    JEV_MODEL: blankAsUnset(z.string().default(DEFAULT_DECISION_MODEL)),
+    DECISION_MODEL: blankAsUnset(z.string().optional()),
+    DECISION_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .transform((v) => v === 'true')
+        .optional(),
+    ),
+    DECISION_MODEL_FALLBACK: blankAsUnset(z.string().optional()),
+    DECISION_API: blankAsUnset(z.enum(['alpha', 'v1']).default('alpha')),
+    DECISION_LIKELY_MIN: blankAsUnset(z.coerce.number().min(0.5).max(0.99).optional()),
 
     /** Web search, for finding a company's site and candidate profiles. mock = canned results for local work. */
     SEARCH_PROVIDER: blankAsUnset(z.enum(['brave', 'serper', 'serpapi', 'exa', 'mock']).optional()),
@@ -247,15 +283,46 @@ export const serverEnvSchema = z
   .superRefine((vars, ctx) => {
     // A real model id with no key would boot fine and fail on the first job, hours
     // later, at an event. Fail the build instead.
-    const ids = [vars.MODEL_PITCH, vars.MODEL_CHAT, vars.MODEL_RESEARCH, vars.MODEL_VISION].filter(
-      Boolean,
-    );
-    if (ids.some((id) => id !== 'mock') && !vars.MODEL_API_KEY) {
+    const ids = [
+      vars.MODEL_PITCH,
+      vars.MODEL_CHAT,
+      vars.MODEL_RESEARCH,
+      vars.MODEL_VISION,
+      vars.MODEL_NOTE,
+      vars.MODEL_PLAN,
+      vars.MODEL_REWRITE,
+    ];
+    if (ids.some((id) => id && id !== 'mock') && !vars.MODEL_API_KEY) {
       ctx.addIssue({
         code: 'custom',
         path: ['MODEL_API_KEY'],
         message:
-          'required when any of MODEL_PITCH, MODEL_CHAT or MODEL_RESEARCH is a real model id',
+          'required when a scan, note, research, plan, pitch, chat or rewrite model is a real model id',
+      });
+    }
+
+    if (vars.MODEL_PROVIDER === 'gateway') {
+      for (const key of thinkingKeys) {
+        if (vars[key] !== 'default') {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'non-default thinking requires MODEL_PROVIDER=openrouter',
+          });
+        }
+      }
+    }
+
+    if (
+      vars.DECISION_LIKELY_MIN === undefined &&
+      ((vars.DECISION_MODEL && vars.DECISION_MODEL !== DEFAULT_DECISION_MODEL) ||
+        (vars.DECISION_MODEL_FALLBACK && vars.DECISION_MODEL_FALLBACK !== 'mock'))
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DECISION_LIKELY_MIN'],
+        message:
+          'required when DECISION_MODEL differs from typesafe/jev-1.13 or a real DECISION_MODEL_FALLBACK is set',
       });
     }
 
@@ -314,7 +381,14 @@ export const serverEnvSchema = z
   });
 
 /** The model settings a production deploy refuses, checked at build time (scripts/check-env.ts). */
-export const PRODUCTION_MOCK_MODELS = ['MODEL_PITCH', 'MODEL_CHAT', 'MODEL_RESEARCH'] as const;
+export const PRODUCTION_MOCK_MODELS = [
+  'MODEL_PITCH',
+  'MODEL_CHAT',
+  'MODEL_RESEARCH',
+  'MODEL_NOTE',
+  'MODEL_PLAN',
+  'MODEL_REWRITE',
+] as const;
 
 /**
  * Why this environment must not be built for production, or [] when it may. Real prospects
@@ -328,8 +402,8 @@ export function productionModelIssues(vars: Record<string, string | undefined>):
   const issues: string[] = [];
   for (const key of PRODUCTION_MOCK_MODELS) {
     const value = vars[key]?.trim();
-    // MODEL_RESEARCH may be unset (it follows MODEL_CHAT); the others default to the mock.
-    if (value === 'mock' || (!value && key !== 'MODEL_RESEARCH')) {
+    // Only pitch and chat default to the mock when unset.
+    if (value === 'mock' || (!value && (key === 'MODEL_PITCH' || key === 'MODEL_CHAT'))) {
       issues.push(`${key}: must be a real model id in production, not "mock"`);
     }
   }

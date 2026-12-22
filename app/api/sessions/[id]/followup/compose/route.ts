@@ -209,9 +209,9 @@ export const POST = withRep(async (rep, request, context: { params: Promise<{ id
         },
         privateContext(session),
         async ({ instructions, prompt }) => {
-          if (chatUsesMock()) return mockRevision({ prompt });
+          if (chatUsesMock('rewrite')) return mockRevision({ prompt });
           const { text } = await generateText({
-            model: modelFor('chat').model,
+            model: modelFor('rewrite').model,
             instructions,
             prompt,
             abortSignal: AbortSignal.timeout(20_000),

@@ -1,4 +1,4 @@
-import type { JevClient } from '@/lib/jev/client';
+import type { DecisionClient } from '@/lib/decisions/client';
 import type { SearchFn, SearchResult } from '@/lib/search/types';
 import { candidateDomains, pageNamesCompany } from '@/lib/enrich/domain';
 import { htmlToText } from '@/lib/enrich/html';
@@ -73,7 +73,8 @@ type FetchPage = (url: string) => Promise<{ ok: boolean; body: string }>;
 
 export async function findCompanySite(input: {
   search: SearchFn;
-  jev: JevClient | null;
+  decision: DecisionClient | null;
+  likelyMin?: number;
   name: string;
   place?: string | null;
   /** When given, a guessed domain whose homepage names the company is shown first. */
@@ -94,7 +95,8 @@ export async function findCompanySite(input: {
 
 async function searchSites(input: {
   search: SearchFn;
-  jev: JevClient | null;
+  decision: DecisionClient | null;
+  likelyMin?: number;
   name: string;
   place?: string | null;
   includeSourceUrl?: boolean;
@@ -131,7 +133,7 @@ async function searchSites(input: {
   }
 
   if (candidates.length === 0) return { candidates, likelyUrl: null };
-  if (!input.jev || candidates.length === 1) {
+  if (!input.decision || candidates.length === 1) {
     // One result, or no judge: show it, claim nothing.
     return { candidates, likelyUrl: null };
   }
@@ -149,7 +151,7 @@ async function searchSites(input: {
       )
       .join('\n');
 
-  const pick = await input.jev.pick({
+  const pick = await input.decision.pick({
     state,
     question:
       RESULT_RULE +
@@ -164,6 +166,7 @@ async function searchSites(input: {
   const chosen = pick.choice === 'other' ? null : (byLabel.get(pick.choice) ?? null);
 
   candidates.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
-  const likely = chosen && pick.confidence >= LIKELY_SITE_CONFIDENCE ? chosen : null;
+  const likely =
+    chosen && pick.confidence >= (input.likelyMin ?? LIKELY_SITE_CONFIDENCE) ? chosen : null;
   return { candidates, likelyUrl: likely?.url ?? null };
 }

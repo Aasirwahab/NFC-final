@@ -21,7 +21,7 @@ describe('T-109 lookup fixes', () => {
     ];
     const found = await findLinkedInProfile({
       search,
-      jev: null,
+      decision: null,
       name: 'Quorvane Teldrix',
       company: 'Brightwell Logistics',
     });
@@ -37,7 +37,7 @@ describe('T-109 lookup fixes', () => {
     ];
     const found = await findLinkedInProfile({
       search,
-      jev: null,
+      decision: null,
       name: 'Zaid Zameer',
       company: 'INSIGNAR',
     });
@@ -58,7 +58,7 @@ describe('T-109 lookup fixes', () => {
     };
     const found = await findLinkedInProfile({
       search,
-      jev: null,
+      decision: null,
       name: 'Zaid Zameer',
       company: 'INSIGNAR',
       waveMs: 50,
@@ -81,13 +81,13 @@ describe('T-109 lookup fixes', () => {
       url === 'https://monzo.com/'
         ? { ok: true, body: '<html><title>Monzo bank</title><body>Monzo is a bank</body></html>' }
         : { ok: false, body: '' };
-    const found = await findCompanySite({ search, jev: null, name: 'Monzo', fetchPage });
+    const found = await findCompanySite({ search, decision: null, name: 'Monzo', fetchPage });
     expect(found.candidates[0]!.domain).toBe('monzo.com');
     expect(found.candidates.map((c) => c.domain)).toContain('monzo.com.ph');
     // Without a homepage that names the company, order is unchanged.
     const none = await findCompanySite({
       search,
-      jev: null,
+      decision: null,
       name: 'Monzo',
       fetchPage: async () => ({ ok: false, body: '' }),
     });

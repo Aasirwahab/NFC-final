@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { alert } from '@/lib/alert';
 import { env } from '@/lib/env';
+import { PRODUCTION_MOCK_MODELS } from '@/lib/env.schema';
 import { serviceClient } from '@/lib/db/service';
 import { NOT_CANCELLED_FILTER } from '@/lib/jobs/cancel-reasons';
 import { handlers } from '@/lib/jobs/handlers';
@@ -112,9 +113,7 @@ export async function GET() {
   // production build refuses mock models (scripts/check-env.ts); this makes any deploy that
   // still runs on one visible without taking the app down.
   const mocked = [
-    ...(['MODEL_PITCH', 'MODEL_CHAT', 'MODEL_RESEARCH'] as const).filter(
-      (key) => env[key] === 'mock',
-    ),
+    ...PRODUCTION_MOCK_MODELS.filter((key) => env[key] === 'mock'),
     ...(env.SEARCH_PROVIDER === 'mock' ? ['SEARCH_PROVIDER'] : []),
   ];
   checks.models = mocked.length > 0 ? 'degraded' : 'ok';

@@ -227,3 +227,73 @@ describe('build gate (scripts/check-env.ts)', () => {
     expect(build({}).status).toBe(0);
   }, 30_000);
 });
+
+describe('job model settings', () => {
+  it('rejects non-default thinking on the gateway', () => {
+    const result = serverEnvSchema.safeParse({ ...valid, MODEL_PLAN_THINKING: 'off' });
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({
+        path: ['MODEL_PLAN_THINKING'],
+        message: expect.stringContaining('openrouter'),
+      }),
+    );
+  });
+
+  it('requires a model key for an explicit real note model', () => {
+    expect(serverEnvSchema.safeParse({ ...valid, MODEL_NOTE: 'test/note' }).success).toBe(false);
+  });
+
+  it('rejects explicit mock overrides in production', () => {
+    expect(
+      productionModelIssues({
+        VERCEL_ENV: 'production',
+        MODEL_PROVIDER: 'openrouter',
+        MODEL_PITCH: 'test/pitch',
+        MODEL_CHAT: 'test/chat',
+        MODEL_NOTE: 'mock',
+        MODEL_PLAN: 'mock',
+        MODEL_REWRITE: 'mock',
+      }).map((issue) => issue.split(':')[0]),
+    ).toEqual(['MODEL_NOTE', 'MODEL_PLAN', 'MODEL_REWRITE']);
+  });
+
+  it('validates the decisions endpoint and likely threshold', () => {
+    expect(serverEnvSchema.safeParse({ ...valid, DECISION_API: 'beta' }).success).toBe(false);
+    expect(serverEnvSchema.safeParse({ ...valid, DECISION_LIKELY_MIN: '0.49' }).success).toBe(
+      false,
+    );
+    expect(serverEnvSchema.safeParse({ ...valid, DECISION_LIKELY_MIN: '0.999' }).success).toBe(
+      false,
+    );
+    expect(serverEnvSchema.parse({ ...valid, DECISION_LIKELY_MIN: '0.99' })).toMatchObject({
+      DECISION_API: 'alpha',
+      DECISION_LIKELY_MIN: 0.99,
+    });
+  });
+});
+
+it.each([{ DECISION_MODEL: 'test/primary' }, { DECISION_MODEL_FALLBACK: 'test/fallback' }])(
+  'requires a calibrated likely threshold for %o',
+  (override) => {
+    const result = serverEnvSchema.safeParse({ ...valid, ...override });
+    expect(result.error?.issues ?? []).toContainEqual(
+      expect.objectContaining({
+        path: ['DECISION_LIKELY_MIN'],
+        message: expect.stringContaining('required'),
+      }),
+    );
+    expect(
+      serverEnvSchema.safeParse({ ...valid, ...override, DECISION_LIKELY_MIN: '0.8' }).success,
+    ).toBe(true);
+  },
+);
+
+it('keeps the calibrated default and treats a mock fallback as unset', () => {
+  expect(
+    serverEnvSchema.safeParse({
+      ...valid,
+      DECISION_MODEL: 'typesafe/jev-1.13',
+      DECISION_MODEL_FALLBACK: 'mock',
+    }).success,
+  ).toBe(true);
+});

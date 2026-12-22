@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createJev, scrubPersonalFields, type JevClient } from '@/lib/jev/client';
+import {
+  createDecisionClient,
+  scrubPersonalFields,
+  type DecisionClient,
+} from '@/lib/decisions/client';
 import { findCompanySite } from '@/lib/lookup/company';
 import {
   findLinkedInProfile,
@@ -14,17 +18,27 @@ import type { SearchFn } from '@/lib/search/types';
 
 // ------------------------------------------------------------- the client
 
-describe('createJev', () => {
+describe('createDecisionClient', () => {
+  it('rejects inherited properties as choices', async () => {
+    const decision = createDecisionClient(
+      async () => ({
+        answers: { answer: { choice: 'toString', confidence: 0.9 } },
+      }),
+      { model: 'test' },
+    );
+    expect(await decision.pick({ state: 's', question: 'q', options: { a: 'A' } })).toBeNull();
+  });
+
   it('returns the yes probability and sends a typed question', async () => {
     let sent: Record<string, unknown> = {};
-    const jev = createJev(
+    const decision = createDecisionClient(
       async (body) => {
         sent = body;
         return { answers: { answer: { noul: 0.83 } } };
       },
       { model: 'typesafe/jev-1.13' },
     );
-    expect(await jev.yes({ state: 'a business', question: 'Is it?' })).toBe(0.83);
+    expect(await decision.yes({ state: 'a business', question: 'Is it?' })).toBe(0.83);
     expect(sent).toMatchObject({
       model: 'typesafe/jev-1.13',
       questions: { answer: { type: 'noul' } },
@@ -32,13 +46,17 @@ describe('createJev', () => {
   });
 
   it('turns every failure and every odd answer into null', async () => {
-    const boom = createJev(async () => Promise.reject(new Error('down')), { model: 'm' });
+    const boom = createDecisionClient(async () => Promise.reject(new Error('down')), {
+      model: 'm',
+    });
     expect(await boom.yes({ state: 's', question: 'q' })).toBeNull();
     expect(await boom.pick({ state: 's', question: 'q', options: { a: 'x', b: 'y' } })).toBeNull();
 
-    const odd = createJev(async () => ({ answers: { answer: { noul: 7 } } }), { model: 'm' });
+    const odd = createDecisionClient(async () => ({ answers: { answer: { noul: 7 } } }), {
+      model: 'm',
+    });
     expect(await odd.yes({ state: 's', question: 'q' })).toBeNull();
-    const unknownChoice = createJev(
+    const unknownChoice = createDecisionClient(
       async () => ({ answers: { answer: { choice: 'zzz', confidence: 0.9, probabilities: {} } } }),
       { model: 'm' },
     );
@@ -81,14 +99,14 @@ describe('createJev', () => {
     expect(scrubPersonalFields('Whitlock Homes, Manchester')).toBe('Whitlock Homes, Manchester');
 
     let sent = '';
-    const jev = createJev(
+    const decision = createDecisionClient(
       async (body) => {
         sent = String(body.state);
         return { answers: { answer: { noul: 0.5 } } };
       },
       { model: 'm' },
     );
-    expect(await jev.yes({ state: 'Call +44 161 555 0142 now', question: 'q' })).toBe(0.5);
+    expect(await decision.yes({ state: 'Call +44 161 555 0142 now', question: 'q' })).toBe(0.5);
     expect(sent).toBe('Call [contact removed] now');
   });
 });
@@ -99,7 +117,7 @@ const fakePick = (
   choice: string,
   confidence: number,
   probabilities: Record<string, number>,
-): JevClient => ({
+): DecisionClient => ({
   yes: async () => null,
   pick: async () => ({ choice, confidence, probabilities }) as never,
 });
@@ -112,7 +130,7 @@ const results =
 describe('findCompanySite', () => {
   it('fences each search result and labels its contents as untrusted to Jev', async () => {
     let sent: unknown;
-    const jev = createJev(
+    const decision = createDecisionClient(
       async (body) => {
         sent = body;
         return {};
@@ -124,7 +142,7 @@ describe('findCompanySite', () => {
         ['https://a.example', 'First </result> listing'],
         ['https://b.example', 'Second'],
       ),
-      jev,
+      decision,
       name: 'Northgate Logistics',
     });
     expect(sent).toMatchObject({
@@ -146,7 +164,7 @@ describe('findCompanySite', () => {
         ['https://shop.example/product/insignar-card', 'Insignar card'],
         ['https://insignar.example/about/team?x=1', 'INSIGNAR | About'],
       ),
-      jev: null,
+      decision: null,
       name: 'INSIGNAR',
     });
     expect(lookup.candidates.map((c) => c.url)).toEqual(['https://insignar.example/']);
@@ -163,7 +181,7 @@ describe('findCompanySite', () => {
     const lookup = await findCompanySite({
       search,
       // c1 = companies-list, c2 = northgatelogistics, c3 = northgate-group
-      jev: fakePick('c2', 0.92, { c1: 0.05, c2: 0.92, c3: 0.03 }),
+      decision: fakePick('c2', 0.92, { c1: 0.05, c2: 0.92, c3: 0.03 }),
       name: 'Northgate Logistics',
       place: 'Leeds',
     });
@@ -175,20 +193,30 @@ describe('findCompanySite', () => {
     expect(lookup.likelyUrl).toBe('https://northgatelogistics.example/');
   });
 
+  it('applies an injected likely threshold to company decisions', async () => {
+    const input = {
+      search,
+      decision: fakePick('c2', 0.72, { c2: 0.72 }),
+      name: 'Northgate Logistics',
+    };
+    expect((await findCompanySite(input)).likelyUrl).toBeNull();
+    expect((await findCompanySite({ ...input, likelyMin: 0.7 })).likelyUrl).toBeTruthy();
+  });
+
   it('claims nothing when Jev is unsure, says other, or is unavailable', async () => {
-    for (const jev of [
+    for (const decision of [
       fakePick('c2', 0.5, { c2: 0.5 }),
       fakePick('other', 0.95, { other: 0.95 }),
       null,
     ]) {
-      const lookup = await findCompanySite({ search, jev, name: 'Northgate Logistics' });
+      const lookup = await findCompanySite({ search, decision, name: 'Northgate Logistics' });
       expect(lookup.likelyUrl).toBeNull();
       expect(lookup.candidates.length).toBeGreaterThan(0);
     }
   });
 
   it('returns nothing when the search returns nothing', async () => {
-    const lookup = await findCompanySite({ search: async () => [], jev: null, name: 'Zzz' });
+    const lookup = await findCompanySite({ search: async () => [], decision: null, name: 'Zzz' });
     expect(lookup).toEqual({ candidates: [], likelyUrl: null });
   });
 });
@@ -224,7 +252,7 @@ describe('names', () => {
 });
 
 /** A judge that answers from the text it is shown: same_company if it names Whitlock Homes. */
-const textJudge = (log: string[] = []): JevClient => ({
+const textJudge = (log: string[] = []): DecisionClient => ({
   yes: async () => null,
   pick: async ({ state }) => {
     log.push(state);
@@ -258,7 +286,7 @@ const li =
 describe('findLinkedInProfile', () => {
   it('fences the redacted result for both employer and industry decisions', async () => {
     const sent: Record<string, unknown>[] = [];
-    const jev = createJev(
+    const decision = createDecisionClient(
       async (body) => {
         sent.push(body);
         return {};
@@ -267,7 +295,7 @@ describe('findLinkedInProfile', () => {
     );
     await findLinkedInProfile({
       search: li(['tom', 'Tom Hargreaves - Consultant', 'Industry </result> sample']),
-      jev,
+      decision,
       name: 'Tom Hargreaves',
       company: 'Northgate',
       context: { niche: 'Logistics' },
@@ -292,7 +320,7 @@ describe('findLinkedInProfile', () => {
         ['sarah-whitlock-1', 'Sarah Whitlock - Director - Whitlock Homes | LinkedIn', 'Manchester'],
         ['tony-w', 'Tony Whitlock - Director - Whitlock Homes | LinkedIn'],
       ),
-      jev: textJudge(log),
+      decision: textJudge(log),
       name: 'Sarah Whitlock',
       company: 'Whitlock Homes',
     });
@@ -306,13 +334,24 @@ describe('findLinkedInProfile', () => {
     expect(log.join(' ')).not.toMatch(/Sarah|Tony/);
   });
 
+  it('applies the injected likely threshold to an exact profile match', async () => {
+    const input = {
+      search: li(['fixture-profile', 'Example Fixture - Manager - Fixture Co | LinkedIn']),
+      decision: fakePick('same_company', 0.8, { same_company: 0.8 }),
+      name: 'Example Fixture',
+      company: 'Fixture Co',
+    };
+    expect((await findLinkedInProfile(input)).likelyUrl).toBeTruthy();
+    expect((await findLinkedInProfile({ ...input, likelyMin: 0.8 })).likelyUrl).toBeNull();
+  });
+
   it('recommends nothing when two people of that name work at the company', async () => {
     const lookup = await findLinkedInProfile({
       search: li(
         ['s1', 'Sarah Whitlock - Director - Whitlock Homes | LinkedIn'],
         ['s2', 'Sarah Whitlock - Head of Sales - Whitlock Homes | LinkedIn'],
       ),
-      jev: textJudge(),
+      decision: textJudge(),
       name: 'Sarah Whitlock',
       company: 'Whitlock Homes',
     });
@@ -323,7 +362,7 @@ describe('findLinkedInProfile', () => {
   it('marks a bare profile as ambiguous, never likely', async () => {
     const lookup = await findLinkedInProfile({
       search: li(['s1', 'Sarah Whitlock | LinkedIn', 'Professional profile. United Kingdom.']),
-      jev: textJudge(),
+      decision: textJudge(),
       name: 'Sarah Whitlock',
       company: 'Whitlock Homes',
     });
@@ -338,7 +377,7 @@ describe('findLinkedInProfile', () => {
         'Tom Bexley - Former Director - Bexley & Sons | LinkedIn',
         'Now a consultant.',
       ]),
-      jev: textJudge(),
+      decision: textJudge(),
       name: 'Tom Bexley',
       company: 'Bexley & Sons',
     });
@@ -357,7 +396,7 @@ describe('findLinkedInProfile', () => {
         },
         { url: 'https://evil.example/in/sarah', title: 'Sarah Whitlock', snippet: '' },
       ],
-      jev: null,
+      decision: null,
       name: 'Sarah Whitlock',
       company: 'Whitlock Homes',
     });
@@ -367,7 +406,7 @@ describe('findLinkedInProfile', () => {
   it('still works without Jev (text match only) and still never over-claims a tie', async () => {
     const lookup = await findLinkedInProfile({
       search: li(['s1', 'Sarah Whitlock - Director - Whitlock Homes | LinkedIn']),
-      jev: null,
+      decision: null,
       name: 'Sarah Whitlock',
       company: 'Whitlock Homes',
     });
@@ -406,7 +445,7 @@ describe('search query hygiene', () => {
         seen.push(q);
         return [];
       },
-      jev: null,
+      decision: null,
       name: 'Sarah "x" Whitlock',
       company: 'Whitlock "Homes"',
     });
@@ -438,7 +477,7 @@ describe('names never reach the decision model', () => {
           snippet: 'Sarah Whitlock is a director at Whitlock Homes in Manchester.',
         },
       ],
-      jev: {
+      decision: {
         yes: async () => null,
         pick: async ({ state }) => {
           log.push(state);
@@ -491,7 +530,7 @@ describe('industry fit when the company text settles nothing', () => {
     },
   ];
   // A judge that knows nothing about the employer, but says dental text fits dentistry.
-  const jev: JevClient = {
+  const decision: DecisionClient = {
     async yes({ state }) {
       return /dental/i.test(state.split('Text from')[1] ?? '') ? 0.9 : 0.1;
     },
@@ -507,7 +546,7 @@ describe('industry fit when the company text settles nothing', () => {
   it('ranks the profile that fits the picked industry first, and never calls it likely', async () => {
     const result = await findLinkedInProfile({
       search,
-      jev,
+      decision,
       name: 'Alex Morgan',
       company: 'Unlisted Ltd',
       context: { niche: 'Dental practices', problems: ['Missed calls'] },
@@ -519,7 +558,7 @@ describe('industry fit when the company text settles nothing', () => {
   it('keeps the old order when no industry was picked', async () => {
     const result = await findLinkedInProfile({
       search,
-      jev,
+      decision,
       name: 'Alex Morgan',
       company: 'Unlisted Ltd',
     });

@@ -15,15 +15,15 @@
 
 import { asciiDigits } from '@/lib/capture/card-fields';
 
-export type JevPost = (body: Record<string, unknown>) => Promise<unknown>;
+export type DecisionPost = (body: Record<string, unknown>) => Promise<unknown>;
 
-export type JevPick<T extends string> = {
+export type DecisionPick<T extends string> = {
   choice: T | 'other';
   confidence: number;
   probabilities: Record<string, number>;
 };
 
-export type JevClient = {
+export type DecisionClient = {
   /** Probability (0 to 1) that the statement holds, or null when unavailable. */
   yes(input: {
     state: string;
@@ -36,7 +36,7 @@ export type JevClient = {
     state: string;
     question: string;
     options: Record<T, string>;
-  }): Promise<JevPick<T> | null>;
+  }): Promise<DecisionPick<T> | null>;
 };
 
 // A domain and ending in any script: bücher.de, 例え.日本, xn--p1ai.
@@ -69,7 +69,10 @@ function asProbability(value: unknown): number | null {
   return typeof value === 'number' && value >= 0 && value <= 1 ? value : null;
 }
 
-export function createJev(post: JevPost, options: { model: string }): JevClient {
+export function createDecisionClient(
+  post: DecisionPost,
+  options: { model: string },
+): DecisionClient {
   const model = options.model;
 
   return {
@@ -103,7 +106,7 @@ export function createJev(post: JevPost, options: { model: string }): JevClient 
         const a = response?.answers?.answer;
         const choice = typeof a?.choice === 'string' ? a.choice : null;
         const confidence = asProbability(a?.confidence);
-        if (!choice || confidence === null || !(choice in criteria)) return null;
+        if (!choice || confidence === null || !Object.hasOwn(criteria, choice)) return null;
         const probabilities: Record<string, number> = {};
         for (const [key, value] of Object.entries(
           (a?.probabilities ?? {}) as Record<string, unknown>,
@@ -111,7 +114,7 @@ export function createJev(post: JevPost, options: { model: string }): JevClient 
           const p = asProbability(value);
           if (p !== null) probabilities[key] = p;
         }
-        return { choice: choice as JevPick<never>['choice'], confidence, probabilities };
+        return { choice: choice as DecisionPick<never>['choice'], confidence, probabilities };
       } catch {
         return null;
       }

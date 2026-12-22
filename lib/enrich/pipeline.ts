@@ -1,4 +1,5 @@
 import { generateText, Output, type LanguageModel } from 'ai';
+import type { ModelThinking } from '@/lib/ai/registry';
 import type { Json } from '@/lib/db/types';
 import {
   PermanentJobError,
@@ -99,7 +100,7 @@ export interface Semaphore {
   tryAcquire(): Promise<(() => Promise<void>) | null>;
 }
 
-export type ModelHandle = { id: string; model: LanguageModel };
+export type ModelHandle = { id: string; version?: string; model: LanguageModel };
 
 export type CommitOutcome = 'committed' | 'replay' | 'stale' | 'inactive' | 'missing';
 export type RejectOutcome = 'rejected' | 'stale' | 'inactive' | 'missing';
@@ -126,7 +127,7 @@ export type EnrichDeps = {
   fetchPage(url: string): Promise<{ ok: boolean; body: string; url: string }>;
   cache: ResearchCache;
   semaphore: Semaphore;
-  researchModel: ModelHandle;
+  researchModel: ModelHandle & { thinking?: ModelThinking };
   pitchModel: ModelHandle;
   /** Reads the conversation into a plan before the pitch. Absent: no plan step, pitch-v8 as before. */
   planModel?: ModelHandle;
@@ -334,9 +335,10 @@ async function research(
       : base;
   }
 
-  // Keyed by model as well as domain: output from one model (or the mock) must
-  // never be served as another's.
-  const key = RESEARCH_KEY(resolved.domain, deps.researchModel.id, v13);
+  // Keep legacy keys for default thinking and isolate each explicit setting.
+  const { id, version = id, thinking = 'default' } = deps.researchModel;
+  const baseKey = RESEARCH_KEY(resolved.domain, id, v13);
+  const key = thinking === 'default' ? baseKey : `thinking:${thinking}:${baseKey}`;
   const cached = await deps.cache.get<Research>(key);
   if (cached) return { ...cached, domainSource: resolved.source };
 
@@ -358,7 +360,7 @@ async function research(
       ...base,
       summary: output.summary,
       facts: verifyFacts(output, site.text),
-      model: deps.researchModel.id,
+      model: version,
     };
     if (deps.websiteSearch)
       legacy.extraction = {
@@ -385,7 +387,7 @@ async function research(
       kept: evidence.length,
       ...(echoed ? { summaryDropped: true } : {}),
     },
-    model: deps.researchModel.id,
+    model: version,
   };
 
   await deps.cache.set(key, result, 7 * DAY);
@@ -829,7 +831,7 @@ export function createEnrichHandler(deps: EnrichDeps): JobHandler {
           sessionId,
           research: stored,
           pitch,
-          model: deps.pitchModel.id,
+          model: deps.pitchModel.version ?? deps.pitchModel.id,
           prompt: promptVersion,
           revision: brief.revision,
         })

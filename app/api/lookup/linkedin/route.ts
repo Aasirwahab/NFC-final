@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { fail, json, readJson, withRep } from '@/lib/api';
 import { spendDailyBudget } from '@/lib/security/budget';
-import { jevClient } from '@/lib/jev/server';
+import { env } from '@/lib/env';
+import { decisionClient } from '@/lib/decisions/server';
 import { findLinkedInProfile } from '@/lib/lookup/linkedin';
 import { profileSearchable } from '@/lib/lookup/picker-state';
 import { checkRateLimit } from '@/lib/security/rate-limit';
@@ -45,7 +46,8 @@ export const POST = withRep(async (rep, request) => {
   try {
     const lookup = await findLinkedInProfile({
       search,
-      jev: jevClient(),
+      decision: decisionClient(),
+      likelyMin: env.DECISION_LIKELY_MIN,
       name: parsed.data.name,
       altName: parsed.data.altName,
       company: parsed.data.company ?? null,

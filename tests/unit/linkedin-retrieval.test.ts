@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { JevClient } from '@/lib/jev/client';
-import { createJev } from '@/lib/jev/client';
+import type { DecisionClient } from '@/lib/decisions/client';
+import { createDecisionClient } from '@/lib/decisions/client';
 import { findLinkedInProfile, nameRelation, redactNames } from '@/lib/lookup/linkedin';
 import type { SearchFn, SearchResult } from '@/lib/search/types';
 
@@ -23,7 +23,7 @@ const byShape =
     query.startsWith('site:') ? (query.includes('" "') ? scoped : loose) : plain;
 
 /** Same company when the (name-free) text names the target's first word. */
-const judge: JevClient = {
+const judge: DecisionClient = {
   yes: async () => null,
   pick: async ({ state }) => {
     const target = (state.match(/Target company: (.+?)\. Text from/)?.[1] ?? '').toLowerCase();
@@ -44,7 +44,7 @@ describe('LinkedIn retrieval fixes', () => {
         [prof('sarah-nurse', 'Sarah Jones - Nurse - NHS | LinkedIn')],
         [prof('sarah-fd', 'Sarah Jones - Finance Director - Northgate Group | LinkedIn')],
       ),
-      jev: judge,
+      decision: judge,
       name: 'Sarah Jones',
       company: 'Northgate Group',
     });
@@ -61,7 +61,7 @@ describe('LinkedIn retrieval fixes', () => {
         [...others, prof('sam-right', 'Sam Lee - Director - Harbour Estates | LinkedIn')],
         [],
       ),
-      jev: judge,
+      decision: judge,
       name: 'Sam Lee',
       company: 'Harbour Estates',
     });
@@ -83,7 +83,7 @@ describe('LinkedIn retrieval fixes', () => {
         ],
         [],
       ),
-      jev: judge,
+      decision: judge,
       name: 'Ann Park',
       company: 'Solis Energy',
     });
@@ -96,7 +96,7 @@ describe('LinkedIn retrieval fixes', () => {
         [prof('tb', 'Tom Bexley | LinkedIn', 'Professional profile.')],
         [prof('tb', 'Tom Bexley | LinkedIn', 'Director at Bexley & Sons.')],
       ),
-      jev: judge,
+      decision: judge,
       name: 'Tom Bexley',
       company: 'Bexley & Sons',
     });
@@ -117,7 +117,7 @@ describe('LinkedIn retrieval fixes', () => {
         ],
         [],
       ),
-      jev: judge,
+      decision: judge,
       name: 'Mo Ali',
       company: 'Tidal Foods',
     });
@@ -126,7 +126,7 @@ describe('LinkedIn retrieval fixes', () => {
   });
 
   it('still refuses a former employee when the judge says the company is not current', async () => {
-    const notCurrent: JevClient = {
+    const notCurrent: DecisionClient = {
       yes: async () => null,
       pick: async () =>
         ({ choice: 'different_company', probabilities: { same_company: 0.05 } }) as never,
@@ -142,7 +142,7 @@ describe('LinkedIn retrieval fixes', () => {
         ],
         [],
       ),
-      jev: notCurrent,
+      decision: notCurrent,
       name: 'Tom Bexley',
       company: 'Bexley & Sons',
     });
@@ -157,7 +157,7 @@ describe('LinkedIn retrieval fixes', () => {
         [],
         [prof('zaidh', 'Zaidh Zameer - Founder - Webvoxel | LinkedIn')],
       ),
-      jev: judge,
+      decision: judge,
       name: 'Zaid Zameer',
       company: 'Webvoxel',
     });
@@ -169,7 +169,7 @@ describe('LinkedIn retrieval fixes', () => {
       throw new Error('down');
     };
     await expect(
-      findLinkedInProfile({ search: down, jev: judge, name: 'Ann Park', company: 'Solis' }),
+      findLinkedInProfile({ search: down, decision: judge, name: 'Ann Park', company: 'Solis' }),
     ).rejects.toThrow('down');
 
     const half: SearchFn = async (q) => {
@@ -178,7 +178,7 @@ describe('LinkedIn retrieval fixes', () => {
     };
     const found = await findLinkedInProfile({
       search: half,
-      jev: judge,
+      decision: judge,
       name: 'Ann Park',
       company: 'Solis Energy',
     });
@@ -205,7 +205,7 @@ describe('names in any script and compound surnames', () => {
 describe('review fixes, round 2', () => {
   it('never sends a non-Latin first name to the judge', async () => {
     const seen: string[] = [];
-    const logJudge: JevClient = {
+    const logJudge: DecisionClient = {
       yes: async ({ state }) => {
         seen.push(state);
         return null;
@@ -220,7 +220,7 @@ describe('review fixes, round 2', () => {
         [prof('m', 'Мария Иванова | LinkedIn', 'Мария works in sales at Solis.')],
         [],
       ),
-      jev: logJudge,
+      decision: logJudge,
       name: 'Мария Иванова',
       company: 'Solis Energy',
       context: { niche: 'energy' },
@@ -237,7 +237,7 @@ describe('review fixes, round 2', () => {
   it('never makes a middle-name overlap Likely', async () => {
     const found = await findLinkedInProfile({
       search: byShape([prof('jj', 'John James - Director - Harbour Estates | LinkedIn')], []),
-      jev: judge,
+      decision: judge,
       name: 'John James Smith',
       company: 'Harbour Estates',
     });
@@ -252,7 +252,7 @@ describe('review fixes, round 2', () => {
       search: byShape(noise.slice(0, 10), noise.slice(10), [
         prof('zaidh', 'Zaidh Zameer - Founder - Webvoxel | LinkedIn'),
       ]),
-      jev: judge,
+      decision: judge,
       name: 'Zaidh Zameer',
       company: 'Webvoxel',
     });
@@ -266,7 +266,7 @@ describe('review fixes, round 2', () => {
         : [prof('ann', 'Ann Park - Director - Solis Energy | LinkedIn')];
     const found = await findLinkedInProfile({
       search: slow,
-      jev: judge,
+      decision: judge,
       name: 'Ann Park',
       company: 'Solis Energy',
       waveMs: 50,
@@ -288,7 +288,7 @@ describe('review fixes, round 2', () => {
         : [prof('ann-1', 'Ann Park - Director - Solis Energy | LinkedIn')];
     const found = await findLinkedInProfile({
       search: late,
-      jev: judge,
+      decision: judge,
       name: 'Ann Park',
       company: 'Solis Energy',
       waveMs: 50,
@@ -301,7 +301,7 @@ describe('review fixes, round 2', () => {
     await expect(
       findLinkedInProfile({
         search: hang,
-        jev: judge,
+        decision: judge,
         name: 'Ann Park',
         company: 'Solis',
         waveMs: 20,
@@ -346,7 +346,7 @@ describe('review fixes, round 2', () => {
           prof('bob-solis', 'Bob Park - Head of Sales - Solis Energy | LinkedIn'),
         ],
       ),
-      jev: judge,
+      decision: judge,
       name: 'Robert Park',
       company: 'Solis Energy',
     });
@@ -362,7 +362,7 @@ describe('review fixes, round 2', () => {
     };
     const found = await findLinkedInProfile({
       search,
-      jev: judge,
+      decision: judge,
       name: 'Zaidh Zameer',
       company: 'Webvoxel',
     });
@@ -376,7 +376,7 @@ describe('review fixes, round 2', () => {
     );
     const found = await findLinkedInProfile({
       search: byShape(near, [prof('exact', 'Zaidh Zameer - Founder - Webvoxel | LinkedIn')]),
-      jev: judge,
+      decision: judge,
       name: 'Zaidh Zameer',
       company: 'Webvoxel',
     });
@@ -412,7 +412,7 @@ describe('romanised names written either way round', () => {
           },
         ];
       },
-      jev: {
+      decision: {
         yes: async () => null,
         pick: async ({ state }) => {
           seen.push(state);
@@ -457,7 +457,7 @@ describe('what Jev is sent: names and contact details are gone', () => {
         },
       ],
       // The real client, so what is captured is the text that would leave for the model.
-      jev: createJev(
+      decision: createDecisionClient(
         async (body) => {
           sent.push(String(body.state));
           return { answers: { answer: { choice: 'same_company', confidence: 0.9 } } };

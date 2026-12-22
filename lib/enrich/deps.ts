@@ -10,7 +10,7 @@ import { createModelSemaphore, redisResearchCache } from './redis';
 import { personFactsFor } from './person/store';
 import { searchClient } from '@/lib/search/server';
 import { findCompanySite } from '@/lib/lookup/company';
-import { jevClient } from '@/lib/jev/server';
+import { decisionClient } from '@/lib/decisions/server';
 import { spendDailyBudget } from '@/lib/security/budget';
 
 /**
@@ -61,7 +61,13 @@ export function productionEnrichDeps(): EnrichDeps {
           const search = searchClient();
           if (!search || (await spendDailyBudget(userId, 'lookups'))) return null;
           return (
-            await findCompanySite({ search, jev: jevClient(), name, includeSourceUrl: true })
+            await findCompanySite({
+              search,
+              decision: decisionClient(),
+              likelyMin: env.DECISION_LIKELY_MIN,
+              name,
+              includeSourceUrl: true,
+            })
           ).candidates.slice(0, 3);
         }
       : undefined,
@@ -69,7 +75,7 @@ export function productionEnrichDeps(): EnrichDeps {
     semaphore: createModelSemaphore(),
     researchModel: modelFor('research'),
     pitchModel: modelFor('pitch'),
-    planModel: env.PLAN_PITCH_ENABLED ? modelFor('chat') : undefined,
+    planModel: env.PLAN_PITCH_ENABLED ? modelFor('plan') : undefined,
     pitchV13: env.PITCH_V13_ENABLED,
     pitchSweetSpot: env.PITCH_SWEET_SPOT_ENABLED,
     v13Cap: {
