@@ -63,7 +63,7 @@ type Relationship = {
  */
 const FUNCTIONS = `    {
       create_rep_lead: {
-        Args: { p_session_id: string; p_rep_id: string };
+        Args: { p_session_id: string; p_rep_id: string; p_captured_at?: string };
         Returns: string;
       };
       connect_lead_card: {
@@ -114,7 +114,14 @@ const FUNCTIONS = `    {
         Returns: boolean;
       };
       save_session_details: {
-        Args: { p_session_id: string; p_user_id: string; p_details: Json; p_enqueue?: boolean };
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_details: Json;
+          p_enqueue?: boolean;
+          p_expected_revision?: number;
+          p_offline_save_id?: string;
+        };
         Returns: Database['public']['Tables']['sessions']['Row'];
       };
       queue_no_tap_followups: {

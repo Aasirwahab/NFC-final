@@ -5,6 +5,7 @@ const SINGLE_AUTH_API: [methods: string[], path: RegExp][] = [
     /^\/api\/(?:cards\/batch\/[^/]+\/export|events\/[^/]+\/export|leads\/export|requests)$/,
   ],
   [['GET', 'POST'], /^\/api\/(?:events|sessions)$/],
+  [['GET'], /^\/api\/sessions\/offline-account$/],
   [['GET', 'DELETE'], /^\/api\/cards\/screen\/[^/]+$/],
   [['DELETE'], /^\/api\/card-leads\/[^/]+$/],
   [
@@ -12,8 +13,8 @@ const SINGLE_AUTH_API: [methods: string[], path: RegExp][] = [
     /^\/api\/(?:capture\/(?:card|note)|cards\/(?:batch|lost|screen)|lookup\/(?:company|linkedin-profile|linkedin)|playbook\/draft|prospect-removals\/[^/]+\/restore|telemetry\/timing)$/,
   ],
   [['POST'], /^\/api\/sessions\/(?:register|tap-register)$/],
-  // The two static registration routes take precedence over [id].
-  [['PATCH', 'DELETE'], /^\/api\/sessions\/(?!(?:register|tap-register)$)[^/]+$/],
+  // Static routes take precedence over [id].
+  [['PATCH', 'DELETE'], /^\/api\/sessions\/(?!(?:offline-account|register|tap-register)$)[^/]+$/],
   [['PUT', 'DELETE'], /^\/api\/sessions\/[^/]+\/pitch$/],
   [['POST', 'DELETE'], /^\/api\/sessions\/[^/]+\/(?:booked|profile)$/],
   [

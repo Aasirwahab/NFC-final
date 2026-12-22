@@ -1,0 +1,146 @@
+'use client';
+
+import { apiGet, apiSend, ApiError, NetworkError } from '@/lib/http/client';
+import { OFFLINE_OWNER_HEADER } from './contract';
+import { offlineStore } from './store';
+import { runSync, SyncFailure, type SyncTransport } from './sync';
+
+type SyncCallbacks = {
+  onSignInRequired?: () => void;
+  onSettled?: () => void;
+  onError?: (error: unknown) => void;
+};
+
+async function offlineRequest<T>(call: () => Promise<T>, stop: AbortSignal) {
+  try {
+    return await call();
+  } catch (error) {
+    if (error instanceof ApiError) {
+      const fallback =
+        error.status === 410
+          ? 'lead_deleted'
+          : error.status === 422
+            ? 'invalid_request'
+            : `http_${error.status}`;
+      throw new SyncFailure(error.status, error.code ?? fallback);
+    }
+    if (stop.aborted || error instanceof NetworkError) throw new SyncFailure(0, 'network');
+    if (error instanceof SyntaxError) throw new SyncFailure(502, 'invalid_response');
+    throw error;
+  }
+}
+
+function transport(stop: AbortSignal): SyncTransport {
+  const options = { signal: stop, timeoutMs: 15_000 };
+  const write = <T>(path: string, method: 'POST' | 'PATCH', owner: string, data: unknown) =>
+    offlineRequest(
+      () =>
+        apiSend<T>(path, method, data, {
+          ...options,
+          headers: { [OFFLINE_OWNER_HEADER]: owner },
+        }),
+      stop,
+    );
+
+  return {
+    async account() {
+      try {
+        const data = await offlineRequest(
+          () => apiGet<{ owner?: unknown }>('/api/sessions/offline-account', options),
+          stop,
+        );
+        if (typeof data?.owner !== 'string' || !data.owner) {
+          throw new SyncFailure(502, 'invalid_response');
+        }
+        return data.owner;
+      } catch (error) {
+        if (error instanceof SyncFailure && error.status === 401) return null;
+        throw error;
+      }
+    },
+    async create({ id, owner, captured_at }) {
+      const data = await write<{ id?: unknown }>('/api/sessions', 'POST', owner, {
+        session_id: id,
+        captured_at,
+      });
+      if (data?.id !== id) throw new SyncFailure(502, 'invalid_response');
+    },
+    async save({ id, owner }, { fields, token, expected }) {
+      const data = await write<{ revision?: unknown }>(
+        `/api/sessions/${encodeURIComponent(id)}`,
+        'PATCH',
+        owner,
+        {
+          ...fields,
+          offline: { expected_revision: expected, save_id: token },
+        },
+      );
+      if (data?.revision !== expected + 1) throw new SyncFailure(502, 'invalid_response');
+      return data.revision;
+    },
+  };
+}
+
+/** Start once per mounted app shell, after the owning account is known to the app. */
+export function startOfflineSync(callbacks: SyncCallbacks = {}) {
+  const stop = new AbortController();
+  const http = transport(stop.signal);
+  const locks = navigator.locks;
+  let running = false;
+  let wakeAgain = false;
+  let timer: number;
+
+  function wake() {
+    if (stop.signal.aborted || !navigator.onLine || document.visibilityState !== 'visible') return;
+    if (running) {
+      wakeAgain = true;
+      return;
+    }
+    running = true;
+    void runSync({
+      store: offlineStore,
+      transport: http,
+      onSignInRequired: callbacks.onSignInRequired,
+      withLock: locks
+        ? async (run) => {
+            await locks.request('insignar-offline-sync', { ifAvailable: true }, async (lock) => {
+              if (lock) await run();
+            });
+          }
+        : undefined,
+    })
+      .catch((error: unknown) => {
+        if (!stop.signal.aborted) callbacks.onError?.(error);
+      })
+      .finally(() => {
+        running = false;
+        if (stop.signal.aborted) return;
+        callbacks.onSettled?.();
+        if (wakeAgain) {
+          wakeAgain = false;
+          wake();
+        }
+      });
+  }
+
+  function tick() {
+    timer = window.setTimeout(tick, 50_000 + Math.random() * 20_000);
+    wake();
+  }
+
+  window.addEventListener('online', wake);
+  document.addEventListener('visibilitychange', wake);
+  const unsubscribe = offlineStore.onDraftSaved(wake);
+  tick();
+
+  return {
+    wake,
+    stop() {
+      stop.abort();
+      window.clearTimeout(timer);
+      window.removeEventListener('online', wake);
+      document.removeEventListener('visibilitychange', wake);
+      unsubscribe();
+    },
+  };
+}

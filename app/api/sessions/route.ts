@@ -3,6 +3,7 @@ import { fail, json, readJson, withRep } from '@/lib/api';
 import { isUuid } from '@/lib/domain/ids';
 import { listSessions } from '@/lib/db/rep';
 import { serviceClient } from '@/lib/db/service';
+import { OFFLINE_OWNER_HEADER } from '@/lib/offline/contract';
 
 /**
  * GET /api/sessions — the dashboard list (spec §15.2).
@@ -25,14 +26,40 @@ export const GET = withRep(async (rep, request) => {
   return json({ sessions });
 });
 
-export const POST = withRep(async (rep, request) => {
-  const parsed = z.object({ session_id: z.uuid() }).safeParse(await readJson(request));
-  if (!parsed.success) return fail('invalid_request', 400);
+const createRequest = z.object({
+  session_id: z.uuid(),
+  captured_at: z.iso.datetime({ offset: true }).optional(),
+});
 
-  const { data, error } = await serviceClient().rpc('create_rep_lead', {
-    p_session_id: parsed.data.session_id,
-    p_rep_id: rep.userId,
-  });
-  if (error) throw new Error(`create_card_free_lead failed: ${error.message}`);
+export const POST = withRep(async (rep, request) => {
+  const owner = request.headers.get(OFFLINE_OWNER_HEADER);
+  if (owner !== null && owner !== rep.userId) return fail('sign_in', 401);
+  const parsed = createRequest.safeParse(await readJson(request));
+  if (!parsed.success) {
+    return fail('invalid_request', owner === null ? 400 : 422);
+  }
+
+  const { session_id, captured_at } = parsed.data;
+  const captureTime = captured_at === undefined ? null : new Date(captured_at);
+  if (captureTime && !Number.isFinite(captureTime.getTime()))
+    return fail('invalid_captured_at', 422);
+
+  const db = serviceClient();
+  const create = () =>
+    db.rpc('create_rep_lead', {
+      p_session_id: session_id,
+      p_rep_id: rep.userId,
+      ...(captureTime && { p_captured_at: captureTime.toISOString() }),
+    });
+  let result = await create();
+  if (result.error?.code === '40001' && result.error.message === 'session_card_changed') {
+    result = await create();
+  }
+  const { data, error } = result;
+  if (error?.code === 'P5A01') return fail('lead_deleted', 410);
+  if (error?.code === 'P5A02') return fail('lead_conflict', 409);
+  if (error?.code === 'P5A04') return fail('invalid_captured_at', 422);
+  if (error?.code === '42501') return fail('sign_in', 401);
+  if (error) throw new Error(`create_rep_lead failed: ${error.message}`);
   return json({ id: data });
 });
