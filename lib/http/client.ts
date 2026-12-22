@@ -47,9 +47,8 @@ export type RequestOptions = {
 };
 
 /**
- * Runs one call with an optional deadline and cancel signal. A dropped connection (fetch
- * throws a TypeError) or a missed deadline becomes a NetworkError; a cancel by the caller
- * stays an AbortError so the caller can tell it apart. PURE apart from fetch and timers.
+ * Applies the deadline and cancellation to both fetch and the response body.
+ * Callers that cancel a request can inspect their signal to distinguish cancellation.
  */
 async function withDeadline<T>(
   options: RequestOptions | undefined,
@@ -71,11 +70,12 @@ async function withDeadline<T>(
           controller.abort();
         }, timeoutMs);
   try {
-    return await run(controller.signal);
+    controller.signal.throwIfAborted();
+    const result = await run(controller.signal);
+    controller.signal.throwIfAborted();
+    return result;
   } catch (caught) {
-    if (timedOut) throw new NetworkError(true);
-    if (outer?.aborted) throw caught;
-    if (caught instanceof TypeError) throw new NetworkError(false);
+    if (controller.signal.aborted) throw new NetworkError(timedOut);
     throw caught;
   } finally {
     clearTimeout(timer);
@@ -120,7 +120,37 @@ function assertSameOrigin(path: string): void {
 
 async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
   assertSameOrigin(path);
-  return fetch(path, { cache: 'no-store', ...init });
+  try {
+    return await fetch(path, { cache: 'no-store', ...init });
+  } catch (error) {
+    throw new NetworkError(error instanceof DOMException && error.name === 'TimeoutError');
+  }
+}
+
+async function responseJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch (error) {
+    if (error instanceof TypeError) throw new NetworkError(false);
+    if (error instanceof DOMException && ['AbortError', 'TimeoutError'].includes(error.name)) {
+      throw new NetworkError(error.name === 'TimeoutError');
+    }
+    throw error;
+  }
+}
+
+async function apiFailure(response: Response, fallback: string) {
+  let parsed: unknown;
+  try {
+    parsed = await responseJson(response);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  const code =
+    parsed && typeof parsed === 'object' && 'error' in parsed && typeof parsed.error === 'string'
+      ? parsed.error
+      : undefined;
+  return new ApiError(response.status, failureMessage(parsed, fallback), code);
 }
 
 /** A read that has not answered in this long is not going to: polls must not hang forever. */
@@ -134,9 +164,9 @@ export function apiGet<T>(path: string, options?: RequestOptions): Promise<T> {
   return withDeadline({ timeoutMs: DEFAULT_GET_TIMEOUT_MS, ...options }, async (signal) => {
     const response = await apiFetch(path, { signal });
     if (!response.ok) {
-      throw new ApiError(response.status, `GET ${path} failed with ${response.status}`);
+      throw await apiFailure(response, `GET ${path} failed with ${response.status}`);
     }
-    return (await response.json()) as T;
+    return (await responseJson(response)) as T;
   });
 }
 
@@ -166,26 +196,10 @@ export function apiSend<T>(
     });
 
     if (!response.ok) {
-      let message = `${method} ${path} failed with ${response.status}`;
-      let code: string | undefined;
-      try {
-        const parsed: unknown = await response.json();
-        message = failureMessage(parsed, message);
-        if (
-          parsed &&
-          typeof parsed === 'object' &&
-          'error' in parsed &&
-          typeof parsed.error === 'string'
-        ) {
-          code = parsed.error;
-        }
-      } catch {
-        // Not JSON. The status-based message above is what the caller gets.
-      }
-      throw new ApiError(response.status, message, code);
+      throw await apiFailure(response, `${method} ${path} failed with ${response.status}`);
     }
 
-    return (await response.json()) as T;
+    return (await responseJson(response)) as T;
   });
 }
 
@@ -203,15 +217,9 @@ export function apiUpload<T>(path: string, body: Blob, options?: RequestOptions)
     });
 
     if (!response.ok) {
-      let message = `POST ${path} failed with ${response.status}`;
-      try {
-        message = failureMessage(await response.json(), message);
-      } catch {
-        // Not JSON: keep the status-based message.
-      }
-      throw new ApiError(response.status, message);
+      throw await apiFailure(response, `POST ${path} failed with ${response.status}`);
     }
 
-    return (await response.json()) as T;
+    return (await responseJson(response)) as T;
   });
 }

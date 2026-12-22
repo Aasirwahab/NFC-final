@@ -1694,10 +1694,10 @@ export type Database = {
           p_session_id: string;
           p_user_id: string;
           p_details: Json;
-          p_enqueue?: boolean;
-          p_expected_revision?: number;
-          p_offline_save_id?: string;
-        };
+        } & (
+          | { p_enqueue?: boolean; p_expected_revision?: never; p_offline_save_id?: never }
+          | { p_enqueue: boolean; p_expected_revision: number; p_offline_save_id: string }
+        );
         Returns: Database['public']['Tables']['sessions']['Row'];
       };
       queue_no_tap_followups: {

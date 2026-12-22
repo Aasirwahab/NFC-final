@@ -39,6 +39,7 @@ describe('migrations', () => {
       'cards',
       'chat_messages',
       'chat_unanswered',
+      'deleted_session_markers',
       'early_access_requests',
       'erased_booking_uids',
       'event_digests',
@@ -282,6 +283,10 @@ describe('migrations', () => {
   it('still let the service role execute every RPC the routes call', async () => {
     const rpcs = [
       'register_card',
+      // The online and offline signatures both have to stay available.
+      'create_rep_lead',
+      'create_rep_lead',
+      'save_session_details',
       'save_session_details',
       'void_session',
       'record_prospect_view',
@@ -318,7 +323,7 @@ describe('migrations', () => {
       [rpcs],
     );
     expect(rows.filter((r) => !r.ok).map((r) => r.fn)).toEqual([]);
-    expect(rows).toHaveLength(rpcs.length);
+    expect(rows.map((r) => r.fn).sort()).toEqual(rpcs.sort());
   });
 
   it('evaluate auth.uid() once per query in every policy (Supabase lint 0003)', async () => {

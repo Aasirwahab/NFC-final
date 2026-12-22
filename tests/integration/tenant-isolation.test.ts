@@ -191,6 +191,12 @@ const SEEDS: Seed[] = [
     sql: (x) => `insert into public.erased_booking_uids (uid_hash) values ('h${x.u}${x.n}')`,
   },
   {
+    table: 'deleted_session_markers',
+    sql: (x) =>
+      `insert into public.deleted_session_markers (session_id, user_id)
+       values (gen_random_uuid(), ${q(x.u)})`,
+  },
+  {
     table: 'screen_card_codes',
     sql: (x) => `insert into public.screen_card_codes (code, issued_at) values ('SC${x.n}', now())`,
   },

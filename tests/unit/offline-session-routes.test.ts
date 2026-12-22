@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
-const m = vi.hoisted(() => ({ rpc: vi.fn(), getRep: vi.fn() }));
-vi.mock('@/lib/db/service', () => ({ serviceClient: () => ({ rpc: m.rpc }) }));
+const m = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), getRep: vi.fn() }));
+vi.mock('@/lib/db/service', () => ({ serviceClient: () => ({ rpc: m.rpc, from: m.from }) }));
 vi.mock('@/lib/db/server', () => ({ getRep: m.getRep }));
 vi.mock('@/lib/auth/approval', () => ({ repMayUseApp: async () => true }));
 vi.mock('@/lib/ai/models', () => ({ enrichmentDisabled: () => true }));
@@ -42,21 +42,18 @@ it('rejects an account switch before either write', async () => {
   expect(m.rpc).not.toHaveBeenCalled();
 });
 
-it.each([-OFFLINE_RETRY_MS - 1_000, 60_000])(
-  'rejects capture dates outside the window (%s)',
-  async (offset) => {
-    const captured_at = new Date(Date.now() + offset).toISOString();
-    m.rpc.mockResolvedValue({
-      data: null,
-      error: { code: 'P5A04', message: 'invalid_captured_at' },
-    });
-    expect((await POST(request('POST', { session_id: id, captured_at }))).status).toBe(422);
-    expect(m.rpc).toHaveBeenCalledWith(
-      'create_rep_lead',
-      expect.objectContaining({ p_captured_at: captured_at }),
-    );
-  },
-);
+it('maps a server rejection of an expired capture date', async () => {
+  const captured_at = new Date(Date.now() - OFFLINE_RETRY_MS - 1_000).toISOString();
+  m.rpc.mockResolvedValue({
+    data: null,
+    error: { code: 'P5A04', message: 'invalid_captured_at' },
+  });
+  expect((await POST(request('POST', { session_id: id, captured_at }))).status).toBe(422);
+  expect(m.rpc).toHaveBeenCalledWith(
+    'create_rep_lead',
+    expect.objectContaining({ p_captured_at: captured_at }),
+  );
+});
 
 it('passes the accepted capture time and the expected revision to Postgres', async () => {
   const captured_at = new Date(Date.now() - 86_400_000).toISOString();
@@ -98,3 +95,33 @@ it.each([
   expect(response.status).toBe(status);
   expect(await response.json()).toEqual({ error });
 });
+
+it.each([
+  ['rep', 410, 'lead_deleted'],
+  ['other', 404, 'session_not_found'],
+] as const)(
+  'returns the scoped marker response for %s after the write misses',
+  async (markerOwner, status, error) => {
+    m.rpc.mockResolvedValue({ data: null, error: { code: 'P0002', message: 'session_not_found' } });
+    const filters = new Map();
+    const query = {
+      select: () => query,
+      eq: (key: string, value: string) => {
+        filters.set(key, value);
+        return query;
+      },
+      maybeSingle: async () => ({
+        data:
+          filters.get('session_id') === id &&
+          (!filters.has('user_id') || filters.get('user_id') === markerOwner)
+            ? { session_id: id }
+            : null,
+        error: null,
+      }),
+    };
+    m.from.mockReturnValue(query);
+    const result = await PATCH(request('PATCH', { offline, prospect_name: 'Person' }), context);
+    expect(result.status).toBe(status);
+    expect(await result.json()).toEqual({ error });
+  },
+);

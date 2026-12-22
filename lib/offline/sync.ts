@@ -1,4 +1,4 @@
-import { OFFLINE_RETRY_MS } from './contract';
+import { syncRetryDelay } from './contract';
 import type { Draft, OfflineStore, PendingSave } from './store';
 
 export class SyncFailure extends Error {
@@ -24,7 +24,20 @@ type SyncOptions = {
   random?: () => number;
   onSignInRequired?: () => void;
   withLock?: (run: () => Promise<void>) => Promise<void>;
+  signal?: AbortSignal;
+  onApprovalRequired?: () => void;
+  onError?: (error: unknown) => void;
 };
+
+function requiresApproval(error: unknown) {
+  return error instanceof SyncFailure && error.status === 403 && error.code === 'not_approved';
+}
+
+function isRetryable(error: SyncFailure) {
+  return error.status === 0 || error.status === 429 || error.status >= 500;
+}
+
+const leaseLost = Symbol('sync lease lost');
 
 /** One pass. The browser adapter schedules passes and translates HTTP responses. */
 export async function runSync({
@@ -33,49 +46,59 @@ export async function runSync({
   now = Date.now,
   random = Math.random,
   onSignInRequired,
-  withLock = store.withSyncLock,
+  withLock,
+  signal,
+  onApprovalRequired,
+  onError,
 }: SyncOptions) {
-  const run = async () => {
-    const owner = await transport.account().catch((error: unknown) => {
-      if (
-        error instanceof SyncFailure &&
-        (error.status === 0 || error.status === 429 || error.status >= 500)
-      ) {
-        return undefined;
+  const run = async (renew?: () => Promise<boolean>) => {
+    const checkpoint = async () => {
+      signal?.throwIfAborted();
+      if (renew && !(await renew())) throw leaseLost;
+      signal?.throwIfAborted();
+    };
+
+    if (signal?.aborted) return;
+    let owner: string | null;
+    try {
+      owner = await transport.account();
+    } catch (error) {
+      if (signal?.aborted) return;
+      if (requiresApproval(error)) {
+        onApprovalRequired?.();
+        return;
       }
+      if (error instanceof SyncFailure && isRetryable(error)) return;
       throw error;
-    });
-    if (owner === undefined) return;
+    }
+    if (signal?.aborted) return;
     if (!owner) {
       onSignInRequired?.();
       return;
     }
 
-    const requireOwner = async () => {
-      if ((await transport.account()) !== owner) throw new SyncFailure(401, 'sign_in');
-    };
     for (const candidate of await store.listMine(owner)) {
+      if (signal?.aborted) return;
       if (candidate.state === 'needs_attention' || candidate.nextTry > now()) continue;
       let draft = candidate;
+      let attemptStart: Draft | undefined;
       const update = (change: (current: Draft) => Draft) => store.update(owner, draft.id, change);
       try {
-        const captureTime = Date.parse(draft.captured_at);
-        if (!Number.isFinite(captureTime) || now() - captureTime >= OFFLINE_RETRY_MS) {
-          throw new SyncFailure(422, 'capture_expired');
-        }
-        const creating = await update((current) => ({
-          ...current,
-          state: 'creating',
-          lastError: null,
-          attempts: current.attempts + 1,
-        }));
+        await checkpoint();
+        if ((await transport.account()) !== owner) throw new SyncFailure(401, 'sign_in');
+        await checkpoint();
+        const creating = await update((current) => {
+          attemptStart = current;
+          return { ...current, state: 'creating', lastError: null, attempts: current.attempts + 1 };
+        });
         if (!creating) continue;
         draft = creating;
-        await requireOwner();
+        await checkpoint();
         await transport.create(draft);
 
         // Repeat when the rep edits during a save. A busy form yields to the next pass.
         for (let pass = 0; pass < 3; pass++) {
+          await checkpoint();
           const saving = await update((current) => ({
             ...current,
             state: 'saving',
@@ -88,9 +111,9 @@ export async function runSync({
           }));
           if (!saving?.pending) break;
           draft = saving;
-          await requireOwner();
+          await checkpoint();
           const serverRevision = await transport.save(saving, saving.pending);
-          await requireOwner();
+          await checkpoint();
           const savedRevision = saving.pending.revision;
           const latest = await update((current) => ({
             ...current,
@@ -107,41 +130,72 @@ export async function runSync({
             nextTry: 0,
           }));
           if (!latest) break;
+          await checkpoint();
           if (latest.revision === savedRevision && latest.photos.length === 0) {
-            await requireOwner();
             if (await store.remove(owner, latest.id, savedRevision)) break;
           } else if (latest.revision === savedRevision) break;
           // An edit can land after the acknowledgement metadata commits but
           // before the compare-and-remove transaction starts.
+          await checkpoint();
           await update((current) =>
             current.revision === savedRevision ? current : { ...current, pending: undefined },
           );
         }
       } catch (error) {
-        if (!(error instanceof SyncFailure)) throw error;
-        const signIn = error.status === 401;
-        const code = error.status === 410 ? 'lead_deleted' : error.code;
-        const retry = error.status === 0 || error.status === 429 || error.status >= 500;
-        await update((current) => {
-          const edited =
-            draft.revision !== current.revision ||
-            (current.pending && current.pending.revision !== current.revision);
-          const corrected = edited && code === 'invalid_request';
-          const delay = Math.min(30_000 * 2 ** Math.min(current.attempts - 1, 6), 15 * 60_000);
-          return {
-            ...current,
-            state: signIn || retry || corrected ? 'waiting' : 'needs_attention',
-            lastError: signIn ? 'sign_in' : corrected ? null : code,
-            nextTry: retry ? now() + delay * (0.75 + random() * 0.5) : 0,
-            pending: code === 'invalid_request' ? undefined : current.pending,
-          };
-        });
+        if (error === leaseLost || (renew && !(await renew()))) return;
+        const previous = attemptStart;
+        if (signal?.aborted) {
+          if (previous) {
+            await update((current) => {
+              const retry = current.revision === previous.revision ? previous : current;
+              return {
+                ...current,
+                state: 'waiting',
+                attempts: retry.attempts,
+                nextTry: retry.nextTry,
+                lastError: retry.lastError,
+              };
+            });
+          }
+          return;
+        }
+
+        const failure = error instanceof SyncFailure ? error : undefined;
+        const signIn = failure?.status === 401;
+        const approval = requiresApproval(error);
+        const code = failure?.status === 410 ? 'lead_deleted' : (failure?.code ?? 'sync_failed');
+        const retry = !failure || isRetryable(failure) || approval;
+        try {
+          await update((current) => {
+            const edited =
+              draft.revision !== current.revision ||
+              (current.pending && current.pending.revision !== current.revision);
+            const corrected = edited && code === 'invalid_request';
+            const attempts = previous ? current.attempts : current.attempts + 1;
+            return {
+              ...current,
+              state: signIn || retry || corrected ? 'waiting' : 'needs_attention',
+              attempts,
+              lastError: signIn ? 'sign_in' : corrected ? null : code,
+              nextTry: retry ? now() + syncRetryDelay(attempts, random) : 0,
+              pending: code === 'invalid_request' ? undefined : current.pending,
+            };
+          });
+        } catch (storageError) {
+          onError?.(storageError);
+        }
+        if (!failure) onError?.(error);
         if (signIn) {
           onSignInRequired?.();
+          return;
+        }
+        if (approval) {
+          onApprovalRequired?.();
           return;
         }
       }
     }
   };
-  await withLock(run);
+  if (withLock) await withLock(run);
+  else await store.withSyncLock(run);
 }
