@@ -3,6 +3,9 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { Mic } from 'lucide-react';
+import { usePhone } from './phone-shell';
+import { remember } from '@/lib/capture/phone-owner';
+import { createPerson, startPerson } from '@/lib/capture/phone-save';
 import { apiSend } from '@/lib/http/client';
 import styles from './signal.module.css';
 
@@ -17,7 +20,8 @@ export function DockActions({
 }) {
   const filed = useRef(false);
   const router = useRouter();
-  const pendingId = useRef<string | null>(null);
+  const phone = usePhone();
+  const pending = useRef<ReturnType<typeof startPerson> | null>(null);
   const created = useRef<string | null>(null);
   const creating = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -30,10 +34,16 @@ export function DockActions({
     setError(null);
     try {
       if (!created.current) {
-        pendingId.current ??= crypto.randomUUID();
-        const { id } = await apiSend<{ id: string }>('/api/sessions', 'POST', {
-          session_id: pendingId.current,
-        });
+        if (!phone) throw new Error();
+        pending.current ??= startPerson(phone.owner);
+        remember(phone.owner);
+        const result = await createPerson(pending.current);
+        if (!result) {
+          phone.open(pending.current);
+          pending.current = null;
+          return;
+        }
+        const { id } = result;
         created.current = id;
       }
       if (eventId && !filed.current) {

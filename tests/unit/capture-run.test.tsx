@@ -82,3 +82,26 @@ it('expires Undo after six seconds', async () => {
   await vi.advanceTimersByTimeAsync(1);
   expect(render().value.notice).toBeNull();
 });
+it('advances three offline people on a single camera stream', async () => {
+  const { render, history } = setup();
+  const getUserMedia = vi.fn(async () => ({ getTracks: () => [] }));
+  vi.stubGlobal('navigator', { onLine: false, mediaDevices: { getUserMedia } });
+  vi.stubGlobal('document', { hidden: false, addEventListener: vi.fn() });
+  vi.stubGlobal('window', { addEventListener: vi.fn() });
+  render().value.enable(true);
+  render();
+  hooks.effects.forEach((f) => f());
+  await vi.advanceTimersByTimeAsync(2);
+  let id = 'A';
+  for (const name of ['Ada', 'Ben', 'Cam']) {
+    const draft = { owner: 'test', id, fields: { prospect_name: name }, revision: 1, photos: [] };
+    await render().value.next(id, name, draft);
+    const view = render();
+    expect(view.value.notice?.phone).toBe(true);
+    expect(view.value.picture).toBe(await getUserMedia.mock.results[0]!.value);
+    id = view.children.props.children[1].props.children.key;
+  }
+  expect(getUserMedia).toHaveBeenCalledOnce();
+  expect(apiSend).not.toHaveBeenCalled();
+  expect(history.pushState).not.toHaveBeenCalled();
+});

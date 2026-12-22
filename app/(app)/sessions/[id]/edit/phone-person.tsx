@@ -1,0 +1,300 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import { hasContact, leadSaveError } from '@/lib/capture/lead-validation';
+import { saveCapture, type startPerson } from '@/lib/capture/phone-save';
+import type { Draft, DraftFields, KeptPhoto } from '@/lib/offline/store';
+import { readQrFromPhoto } from '@/lib/browser/qr-photo';
+import type { QrResult } from '@/lib/capture/qr';
+import { CameraView } from './camera';
+import { useRun } from './run';
+import { contactChange } from './session-layout';
+import s from './session.module.css';
+
+export function PhonePerson({
+  person,
+  draft,
+  synced,
+}: {
+  person: ReturnType<typeof startPerson>;
+  draft?: Draft;
+  synced?: Draft;
+}) {
+  const run = useRun()!;
+  const enable = run.enable;
+  useEffect(() => enable(true), [enable]);
+  const [fields, set] = useState<DraftFields>({
+    prospect_name: '',
+    prospect_company: '',
+    prospect_phone: '',
+    prospect_email: '',
+    linkedin_url: '',
+    prospect_website: '',
+    niche: '',
+    problems: [],
+    custom_problems: '',
+    memorable_info: '',
+    ...draft?.fields,
+    ...synced?.fields,
+  });
+  const [photos, keep] = useState<KeptPhoto[]>(draft?.photos ?? []);
+  const [topics, step] = useState(false),
+    [prompt, ask] = useState(false),
+    [busy, wait] = useState(false),
+    [error, show] = useState('');
+  const cameraPhoto = useRef<File | null>(null);
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const changed = () => setOnline(navigator.onLine);
+    window.addEventListener('online', changed);
+    window.addEventListener('offline', changed);
+    return () => {
+      window.removeEventListener('online', changed);
+      window.removeEventListener('offline', changed);
+    };
+  }, []);
+  const gallery = useRef<HTMLInputElement>(null);
+  const name = fields.prospect_name ?? '',
+    company = fields.prospect_company ?? '',
+    phone = fields.prospect_phone ?? '',
+    email = fields.prospect_email ?? '',
+    linkedin = fields.linkedin_url ?? '';
+  function code(qr: QrResult) {
+    if (qr.kind === 'linkedin' || qr.kind === 'vcard') step(true);
+    if (qr.kind === 'linkedin') set((f) => ({ ...f, linkedin_url: f.linkedin_url || qr.url }));
+    if (qr.kind === 'vcard') {
+      const c = qr.card;
+      set((f) => ({
+        ...f,
+        prospect_name: f.prospect_name || c.name,
+        prospect_company: f.prospect_company || c.company,
+        prospect_phone: f.prospect_phone || c.phone,
+        prospect_email: f.prospect_email || c.email,
+        prospect_website: f.prospect_website || c.website,
+        linkedin_url: f.linkedin_url || qr.linkedin,
+      }));
+    }
+  }
+  async function photo(file: File) {
+    wait(true);
+    keep((list) => [...list, { purpose: 'business_card', blob: file }]);
+    try {
+      code(await readQrFromPhoto(file));
+    } finally {
+      wait(false);
+    }
+  }
+  async function save(allow = false) {
+    if (busy || run.busy) return;
+    const invalid = leadSaveError({
+      name,
+      company,
+      phone,
+      email,
+      linkedin,
+      website: fields.prospect_website ?? '',
+      note: fields.memorable_info ?? '',
+      topic: fields.custom_problems ?? '',
+      problems: fields.problems ?? [],
+    });
+    if (invalid && (!photos.length || phone.trim())) return show(invalid);
+    show('');
+    if (!allow && !hasContact({ phone, email, linkedin })) return ask(true);
+    ask(false);
+    wait(true);
+    try {
+      const stored = await saveCapture(
+        { ...person, fields, photos, revision: draft?.revision },
+        synced ? synced.serverRevision + 1 : 0,
+        null,
+      );
+      run.next(person.id, name || company || 'contact', stored);
+    } catch (e) {
+      show((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  function input(key: Exclude<keyof DraftFields, 'problems'>, label: string) {
+    return (
+      <input
+        placeholder={label}
+        aria-label={label}
+        value={fields[key] ?? ''}
+        onChange={(e) => set({ ...fields, [key]: e.target.value })}
+      />
+    );
+  }
+  return (
+    <div className={s.root}>
+      <div className={s.capture} inert={busy || run.busy}>
+        <header className={s.top}>
+          {run.closePhone ? (
+            <button className={s.pill} onClick={run.closePhone}>
+              ‹ Today
+            </button>
+          ) : (
+            <a className={s.pill} href="/dashboard" onClick={run.finish}>
+              ‹ Today
+            </a>
+          )}
+        </header>
+        <nav className={s.steps}>
+          {['Who', 'Topics'].map((label, i) => (
+            <button
+              key={label}
+              aria-current={!!i === topics ? 'step' : undefined}
+              onClick={() => step(!!i)}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+        <div className={s.body} hidden={topics}>
+          <h1>
+            <i>01</i>Who?
+          </h1>
+          <CameraView
+            id={person.id}
+            small={!!(name || phone || email || company)}
+            active={!topics && !busy && !prompt}
+            paid={false}
+            onPhoto={(file) => {
+              cameraPhoto.current = file;
+              void photo(file);
+            }}
+            onCode={code}
+            onRetake={() => {
+              const old = cameraPhoto.current;
+              cameraPhoto.current = null;
+              keep((list) => list.filter((p) => p.blob !== old));
+            }}
+          />
+          <input
+            type="file"
+            accept="image/*"
+            hidden
+            ref={gallery}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void photo(file);
+            }}
+          />
+          <div className={s.row}>
+            <button className={s.pill} onClick={() => gallery.current?.click()}>
+              Photos{photos.length ? ' · ' + photos.length : ''}
+            </button>
+            <button
+              className={s.pill}
+              onClick={() => document.getElementById('phone-name')?.focus()}
+            >
+              Type it
+            </button>
+          </div>
+          <input
+            id="phone-name"
+            placeholder="Name"
+            aria-label="Name"
+            value={name}
+            onChange={(e) => set({ ...fields, prospect_name: e.target.value })}
+          />
+          <div className={s.row}>
+            {input('prospect_company', 'Company')}
+            <input
+              placeholder="Phone or email"
+              aria-label="Phone or email"
+              value={phone || email}
+              onChange={(e) => {
+                const next = contactChange(e.target.value, email, phone);
+                set({ ...fields, prospect_email: next.email, prospect_phone: next.phone });
+              }}
+            />
+          </div>
+          {input('linkedin_url', 'LinkedIn link')}
+          <details>
+            <summary>More</summary>
+            {input('prospect_phone', 'Phone')}
+            {input('prospect_email', 'Email')}
+            {input('prospect_website', 'Website')}
+          </details>
+        </div>
+        <div className={s.body} hidden={!topics}>
+          <h1>
+            <i>02</i>What did you talk about?
+          </h1>
+          {fields.problems?.map((p) => (
+            <button
+              className={s.pill}
+              key={p}
+              onClick={() => set({ ...fields, problems: fields.problems?.filter((x) => x !== p) })}
+            >
+              {p} ×
+            </button>
+          ))}
+          <textarea
+            aria-label="Topics"
+            placeholder="What came up?"
+            maxLength={1000}
+            value={fields.custom_problems ?? ''}
+            onChange={(e) => set({ ...fields, custom_problems: e.target.value })}
+          />
+          <textarea
+            aria-label="Private note"
+            placeholder="Private note"
+            maxLength={500}
+            value={fields.memorable_info ?? ''}
+            onChange={(e) => set({ ...fields, memorable_info: e.target.value })}
+          />
+        </div>
+        <footer className={s.footer}>
+          {prompt ? (
+            <>
+              <strong>How can you reach them?</strong>
+              <div className={s.row}>
+                <button
+                  className={s.pill}
+                  onClick={() => {
+                    ask(false);
+                    step(false);
+                  }}
+                >
+                  Add contact
+                </button>
+                <button className={s.primary} onClick={() => void save(true)}>
+                  Save anyway
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              {error || run.error ? (
+                <p role="alert">{error || run.error}</p>
+              ) : run.notice ? (
+                <div className={s.notice} role="status">
+                  {run.notice.phone ? 'Saved on this phone' : 'Saved ' + run.notice.name} ·{' '}
+                  <button onClick={run.undo}>Undo</button>
+                </div>
+              ) : photos.length > 0 ? (
+                <small role="status">
+                  {online ? "We'll keep the photo." : "No signal. We'll keep the photo."}
+                </small>
+              ) : !online && linkedin ? (
+                <small role="status">No signal. LinkedIn is on this phone.</small>
+              ) : null}
+              <div className={s.row}>
+                <button className={s.primary} onClick={() => void save()}>
+                  Save
+                </button>
+                {!topics && (
+                  <button className={s.next} onClick={() => step(true)}>
+                    Next ›
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </footer>
+      </div>
+    </div>
+  );
+}

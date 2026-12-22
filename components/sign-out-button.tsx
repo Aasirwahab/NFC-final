@@ -1,4 +1,5 @@
 'use client';
+import { clearPhone } from '@/lib/capture/phone-owner';
 import { forgetScan } from '@/lib/browser/scan-backup';
 
 /**
@@ -9,6 +10,7 @@ export function SignOutButton({ action }: { action: () => Promise<void> }) {
   return (
     <form
       action={async () => {
+        await clearPhone();
         await forgetScan().catch(() => {});
         await action();
       }}

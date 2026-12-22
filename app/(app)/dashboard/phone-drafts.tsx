@@ -1,5 +1,7 @@
 'use client';
 
+import { usePhone } from '../phone-shell';
+import { draftStatus } from '@/lib/capture/phone-save';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { captureDraftKey, draftExpired } from '@/lib/capture/draft';
@@ -29,7 +31,8 @@ export function phoneDrafts(leads: DraftLead[], read: (key: string) => string | 
 }
 
 export function PhoneDrafts({ leads, inline = false }: { leads: DraftLead[]; inline?: boolean }) {
-  const [drafts, setDrafts] = useState<ReturnType<typeof phoneDrafts>>([]);
+  const phone = usePhone();
+  const [local, setDrafts] = useState<ReturnType<typeof phoneDrafts>>([]);
   useEffect(() => {
     const read = () =>
       setDrafts(phoneDrafts(leads, (key) => window.localStorage.getItem(key), Date.now()));
@@ -42,7 +45,9 @@ export function PhoneDrafts({ leads, inline = false }: { leads: DraftLead[]; inl
     };
   }, [leads]);
 
-  if (!drafts.length) return null;
+  const saved = inline ? [] : (phone?.drafts ?? []);
+  const drafts = local.filter((d) => !saved.some((item) => item.id === d.id));
+  if (!drafts.length && !saved.length) return null;
   if (inline) {
     return drafts.map(({ id, name }) => (
       <Link key={id} href={tabHref(id, 'details')}>
@@ -58,8 +63,32 @@ export function PhoneDrafts({ leads, inline = false }: { leads: DraftLead[]; inl
   }
   return (
     <details className={styles.folded}>
-      <summary>Drafts still on this phone · {drafts.length}</summary>
+      <summary>On this phone · {drafts.length + saved.length}</summary>
       <div className={styles.foldedBody}>
+        {saved.map((d) => {
+          const content = (
+            <span className={styles.todayIdentity}>
+              <strong>
+                <bdi>{d.fields.prospect_name || d.fields.prospect_company || 'No name yet'}</bdi>
+              </strong>
+              <span>{draftStatus(d, phone?.signIn)}</span>
+            </span>
+          );
+          return d.lastError === 'photos_kept' ? (
+            <Link
+              prefetch={false}
+              key={d.id}
+              href={'/sessions/' + d.id + '/edit'}
+              className={styles.todayRow}
+            >
+              {content}
+            </Link>
+          ) : (
+            <button key={d.id} className={styles.todayRow} onClick={() => phone?.open(d, d)}>
+              {content}
+            </button>
+          );
+        })}
         {drafts.map(({ id, name }) => (
           <Link key={id} href={tabHref(id, 'details')} className={styles.todayRow}>
             <span className={styles.todayIdentity}>

@@ -9,17 +9,21 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { apiSend } from '@/lib/http/client';
+import { createPerson, startPerson } from '@/lib/capture/phone-save';
+import { offlineStore, type Draft } from '@/lib/offline/store';
+import { PhonePerson } from './phone-person';
 import { CameraRun, type Picture } from './camera-run';
 
 type Run = {
+  owner: string;
+  closePhone?: () => void;
   picture: Picture;
   resume: () => void;
   restart: () => void;
   enable: (active: boolean) => void;
-  next: (id: string, name: string) => void;
+  next: (id: string, name: string, draft?: Draft | null) => void;
   undo: () => void;
-  notice: { id: string; name: string } | null;
+  notice: { id: string; name: string; phone?: boolean } | null;
   revisiting: boolean;
   refresh: () => void;
   busy: boolean;
@@ -34,11 +38,13 @@ export function useRun() {
 export function CaptureRun({
   owner,
   initial,
+  closePhone,
   loadAction: load,
   children,
 }: {
   owner: string;
   initial: string;
+  closePhone?: () => void;
   loadAction: (id: string) => Promise<ReactNode>;
   children: ReactNode;
 }) {
@@ -58,6 +64,7 @@ export function CaptureRun({
   const [person, setPerson] = useState<ReactNode>(null);
   const [notice, notify] = useState<Run['notice']>(null);
   const [previous, revisit] = useState<ReactNode>(null);
+  const lastDraft = useRef<Draft | null>(null);
   const previousId = useRef('');
   useEffect(() => {
     if (!notice) return;
@@ -89,7 +96,15 @@ export function CaptureRun({
     working.current = true;
     setBusy(true);
     try {
-      const form = await loader.current(notice.id);
+      const saved = lastDraft.current;
+      const draft = notice.phone ? await offlineStore.get(owner, notice.id) : undefined;
+      const form = draft ? (
+        <PhonePerson key={draft.id} person={draft} draft={draft} />
+      ) : saved ? (
+        <PhonePerson key={saved.id} person={saved} synced={saved} />
+      ) : (
+        await loader.current(notice.id)
+      );
       if (token !== version.current) return;
       previousId.current = notice.id;
       revisit(form);
@@ -117,7 +132,7 @@ export function CaptureRun({
     }
   }, []);
   const next = useCallback(
-    async (idSaved?: string, name?: string) => {
+    async (idSaved?: string, name?: string, draft?: Draft | null) => {
       if (previousId.current) {
         if (previousId.current === idSaved) {
           version.current++;
@@ -135,18 +150,39 @@ export function CaptureRun({
       const token = ++version.current;
       try {
         notify(null);
-        pending.current ||= crypto.randomUUID();
-        sessionStorage.setItem(key, 'pending:' + pending.current);
-        const { id } = await apiSend<{ id: string }>('/api/sessions', 'POST', {
-          session_id: pending.current,
-        });
+        const person = startPerson(owner);
+        if (pending.current) person.id = pending.current;
+        pending.current = person.id;
+        const remember = (value: string) => {
+          try {
+            sessionStorage.setItem(key, value);
+          } catch {}
+        };
+        if (!closePhone) remember('pending:' + person.id);
+        const created = closePhone || draft ? null : await createPerson(person);
         if (token !== version.current) return;
-        sessionStorage.setItem(key, id);
-        const content = await loader.current(id);
+        const id = created?.id ?? person.id;
+        let content: ReactNode;
+        if (created) {
+          remember(id);
+          try {
+            content = await loader.current(id);
+          } catch (error) {
+            if (!(error instanceof TypeError) && navigator.onLine !== false) throw error;
+            content = <PhonePerson key={id} person={{ ...person, id }} />;
+          }
+        } else {
+          try {
+            sessionStorage.removeItem(key);
+          } catch {}
+          content = <PhonePerson key={id} person={person} />;
+        }
         if (token !== version.current) return;
         current.current = id;
         pending.current = '';
-        if (idSaved && name) notify({ id: idSaved, name });
+        lastDraft.current = draft ?? null;
+        if (idSaved && name)
+          notify(draft ? { id: idSaved, name, phone: true } : { id: idSaved, name });
         setPerson(content);
       } catch {
         if (token === version.current) setError('Could not open the next person. Try again.');
@@ -155,7 +191,7 @@ export function CaptureRun({
         setBusy(false);
       }
     },
-    [key],
+    [key, owner, closePhone],
   );
   const [restoring, setRestoring] = useState(true);
   const [recover, setRecover] = useState(false);
@@ -235,6 +271,8 @@ export function CaptureRun({
   return (
     <RunContext.Provider
       value={{
+        owner,
+        closePhone,
         enable,
         picture,
         resume: () => camera.resume(),

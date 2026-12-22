@@ -36,7 +36,15 @@ const banRawFetch = {
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
-  globalIgnores(['.next/**', 'out/**', 'build/**', 'next-env.d.ts', 'coverage/**']),
+  globalIgnores([
+    'public/capture-sw.js',
+    'public/dashboard/capture-static/**',
+    '.next/**',
+    'out/**',
+    'build/**',
+    'next-env.d.ts',
+    'coverage/**',
+  ]),
   {
     rules: banRawFetch,
   },

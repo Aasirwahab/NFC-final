@@ -5,7 +5,17 @@ import { DockActions } from '@/app/(app)/dock-actions';
 
 const { push, send } = vi.hoisted(() => ({ push: vi.fn(), send: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
-vi.mock('@/lib/http/client', () => ({ apiSend: send }));
+vi.mock('@/lib/http/client', async (original) => ({
+  ...(await original<typeof import('@/lib/http/client')>()),
+  apiSend: send,
+}));
+vi.mock('@/app/(app)/phone-shell', () => ({ usePhone: () => ({ owner: 'test', open: vi.fn() }) }));
+const createCall = [
+  '/api/sessions',
+  'POST',
+  { session_id: expect.any(String), captured_at: expect.any(String) },
+  { timeoutMs: 4000, headers: { 'x-insignar-offline-owner': 'test' } },
+];
 
 it('ignores a second tap in flight and retries with the same lead id', async () => {
   let rejectFirst!: (error: Error) => void;
@@ -35,7 +45,7 @@ it('ignores a second tap in flight and retries with the same lead id', async () 
   await new Promise<void>((resolve) => queueMicrotask(resolve));
   expect(send).toHaveBeenCalledTimes(2);
   expect(send.mock.calls[0]).toEqual(send.mock.calls[1]);
-  expect(send.mock.calls[0]).toEqual(['/api/sessions', 'POST', { session_id: expect.any(String) }]);
+  expect(send.mock.calls[0]).toEqual(createCall);
   expect(push).toHaveBeenCalledExactlyOnceWith('/sessions/fictional/edit');
   tap();
   await new Promise<void>((resolve) => queueMicrotask(resolve));
@@ -64,7 +74,7 @@ it('retries filing in the selected event without creating another lead', async (
   tap();
   await new Promise<void>((resolve) => setImmediate(resolve));
   expect(send.mock.calls).toEqual([
-    ['/api/sessions', 'POST', { session_id: expect.any(String) }],
+    createCall,
     ['/api/sessions/fictional/event', 'POST', { event_id: 'event-id' }],
     ['/api/sessions/fictional/event', 'POST', { event_id: 'event-id' }],
   ]);

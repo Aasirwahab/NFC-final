@@ -58,6 +58,9 @@ const SELF_AUTH_API = ['/api/health', '/api/cron/', '/api/jobs/', '/api/webhooks
 export async function proxy(request: NextRequest) {
   const { pathname: path } = request.nextUrl;
   if (
+    // The worker verifies anonymous build files by digest. No cookies or login redirect.
+    path === '/capture-sw.js' ||
+    /^\/dashboard\/capture-static\/capture-(?:offline\.html|[A-Z0-9]{8}\.(?:js|css))$/.test(path) ||
     isPublicPage(path) ||
     SELF_AUTH_API.some((p) => (p.endsWith('/') ? path.startsWith(p) : path === p))
   ) {

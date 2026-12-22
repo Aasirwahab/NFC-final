@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "prebuild": "tsx scripts/check-env.ts",
+    "prebuild": "tsx scripts/check-env.ts && node scripts/build-capture.mjs",
     "postbuild": "node scripts/check-client-bundle.mjs && npm run check:prospect-budget",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",

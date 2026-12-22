@@ -1,3 +1,4 @@
+import { PhoneShell } from './phone-shell';
 import type { Viewport } from 'next';
 import { redirect } from 'next/navigation';
 import { Space_Grotesk, Space_Mono } from 'next/font/google';
@@ -38,7 +39,7 @@ export async function generateViewport(): Promise<Viewport> {
 
 export default async function AppLayout({ children }: LayoutProps<'/'>) {
   if (!(await getRep())) redirect('/sign-in');
-  await requireRep();
+  const rep = await requireRep();
   const theme = await readRepTheme();
 
   return (
@@ -46,9 +47,11 @@ export default async function AppLayout({ children }: LayoutProps<'/'>) {
       initialTheme={theme}
       className={`${styles.shell} ${grotesk.variable} ${mono.variable}`}
     >
-      <TimezoneSync />
-      <main className={styles.main}>{children}</main>
-      <RepNav />
+      <PhoneShell key={rep.userId} owner={rep.userId}>
+        <TimezoneSync />
+        <main className={styles.main}>{children}</main>
+        <RepNav />
+      </PhoneShell>
     </RepThemeShell>
   );
 }

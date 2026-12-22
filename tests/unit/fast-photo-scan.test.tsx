@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
+import { offlineStore, OfflineStorageError } from '@/lib/offline/store';
 import { DetailsForm } from '@/app/(app)/sessions/[id]/edit/details-form';
 import { ScanRecovery } from '@/app/(app)/sessions/[id]/edit/scan-recovery';
 import { Textarea } from '@/components/ui/field';
@@ -22,9 +23,10 @@ import type { Row } from '@/lib/db/types';
 import { ApiError, apiSend, apiUpload, NetworkError } from '@/lib/http/client';
 
 vi.mock('react', { spy: true });
+const account = vi.hoisted(() => ({ owner: '' }));
 const advanceRun = vi.hoisted(() => vi.fn());
 vi.mock('@/app/(app)/sessions/[id]/edit/run', () => ({
-  useRun: () => ({ next: advanceRun, refresh: router.refresh }),
+  useRun: () => ({ owner: account.owner, next: advanceRun, refresh: router.refresh }),
 }));
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
@@ -860,4 +862,50 @@ it('advances on a clean scan once and respects a return to Who', () => {
   rep.click('Who');
   scan();
   expect(current()).toBe('Who');
+});
+
+it('keeps offline Capture intact on quota failure and advances only after the retry commits', async () => {
+  account.owner = 'alice';
+  const put = vi
+    .spyOn(offlineStore, 'putDraft')
+    .mockRejectedValueOnce(new OfflineStorageError('full'));
+  try {
+    const rep = liveForm(
+      { registered_at: new Date().toISOString(), memorable_info: 'Blue' },
+      { online: false },
+    );
+    await rep.scan({ kind: 'unknown' });
+    rep.click('Save');
+    expect(put).not.toHaveBeenCalled();
+    rep.click('Save anyway');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(rep.nodes().some((n) => n.props.children === 'Phone storage is full')).toBe(true);
+    expect(rep.nodes().find((n) => n.props.id === 'name')?.props.value).toBe('Ada Example');
+    expect(advanceRun).not.toHaveBeenCalled();
+    const pending = Promise.withResolvers<Awaited<ReturnType<typeof offlineStore.putDraft>>>();
+    put.mockReturnValueOnce(pending.promise);
+    rep.click('Save');
+    rep.click('Save anyway');
+    expect(advanceRun).not.toHaveBeenCalled();
+    const input = put.mock.calls[1]![0];
+    expect(input.fields.memorable_info).toBe('Blue');
+    expect(input.photos[0]?.blob).toBe(photo);
+    const saved = {
+      ...input,
+      revision: 1,
+      state: 'waiting' as const,
+      attempts: 0,
+      nextTry: 0,
+      lastError: null,
+      serverRevision: 0,
+    };
+    pending.resolve(saved);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(advanceRun).toHaveBeenCalledWith(input.id, 'Ada Example', saved);
+    expect(apiUpload).not.toHaveBeenCalled();
+    expect(apiSend).not.toHaveBeenCalled();
+  } finally {
+    account.owner = '';
+    put.mockRestore();
+  }
 });

@@ -54,3 +54,7 @@ TAPLEAD_BUILD_SPEC.md
 
 # Browser-tool snapshots from agents
 .playwright-mcp/
+
+# Generated neutral offline shell
+/public/dashboard/capture-static/
+/public/capture-sw.js

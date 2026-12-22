@@ -1,5 +1,9 @@
 'use client';
 
+import { KeptPhotos } from './kept-photos';
+import { saveCapture } from '@/lib/capture/phone-save';
+import { remember } from '@/lib/capture/phone-owner';
+import type { KeptPhoto } from '@/lib/offline/store';
 import { EditPage } from './edit-page';
 import Link from 'next/link';
 import s from './session.module.css';
@@ -122,7 +126,7 @@ function LeadDetailsForm({
   cardCode,
   cardActivity,
   events,
-  lookupEnabled,
+  lookupEnabled: canLookUp,
   scanEnabled,
   fastScan = false,
   timingsEnabled,
@@ -192,6 +196,25 @@ function LeadDetailsForm({
   const profilePhoto = useRef<(() => void) | null>(null);
   const run = useRun();
   const [capturing] = useState(!session.details_completed_at || !!run?.revisiting);
+  const [online, signalChanged] = useState(true);
+  const lookupEnabled = canLookUp && online;
+  const serverRevision = useRef(session.details_revision ?? 0);
+  const localRevision = useRef<number | undefined>(undefined);
+  const [kept, keep] = useState<KeptPhoto[]>([]);
+  const [readingPhoto, reading] = useState(false);
+  const reader = useRef<((file: File, profile: boolean) => Promise<void>) | null>(null);
+  const owner = run?.owner;
+  useEffect(() => {
+    const update = () => signalChanged(navigator.onLine);
+    update();
+    if (capturing && owner && navigator.onLine) remember(owner);
+    window.addEventListener('offline', update);
+    window.addEventListener('online', update);
+    return () => {
+      window.removeEventListener('offline', update);
+      window.removeEventListener('online', update);
+    };
+  }, [owner, capturing]);
   const [editing, setEditing] = useState(capturing);
   const [topics, setTopics] = useState(false);
   const [sheet, setSheet] = useState<'type' | 'link' | 'more' | 'own' | null>(null);
@@ -850,7 +873,7 @@ function LeadDetailsForm({
       memorable_info: memorable,
     };
     const request = automatic ? qrSave.current : null;
-    if (!invalid && !reachable && !allowNoContact) {
+    if ((!invalid || kept.length) && !reachable && !allowNoContact) {
       qrSave.current = null;
       setContactPrompt({ destination });
       setOffline(null);
@@ -884,7 +907,7 @@ function LeadDetailsForm({
         writeDraft(draftNow, baseline);
         return;
       }
-    } else if (invalid) {
+    } else if (invalid && (!kept.length || phone.trim())) {
       setError(invalid);
       jumpToField(phone.trim() ? 'phone' : 'name');
       return;
@@ -905,9 +928,30 @@ function LeadDetailsForm({
     setError(null);
 
     try {
-      await apiSend(`/api/sessions/${session.id}`, 'PATCH', payload, {
-        timeoutMs: SAVE_TIMEOUT_MS,
-      });
+      const captureSave = capturing && owner && !automatic && !destination;
+      const stored = captureSave
+        ? await saveCapture(
+            {
+              owner,
+              id: session.id,
+              captured_at: session.registered_at,
+              fields: payload,
+              photos: kept,
+              revision: localRevision.current,
+            },
+            serverRevision.current,
+            navigator.onLine && !kept.length && !localRevision.current
+              ? (id, offline, options) =>
+                  apiSend('/api/sessions/' + id, 'PATCH', { ...payload, offline }, options)
+              : null,
+          )
+        : null;
+      if (!captureSave)
+        await apiSend(`/api/sessions/${session.id}`, 'PATCH', payload, {
+          timeoutMs: capturing ? 4000 : SAVE_TIMEOUT_MS,
+        });
+      if (!stored) serverRevision.current++;
+      else localRevision.current = stored.revision;
 
       outcome = 'ok';
       if (
@@ -954,7 +998,9 @@ function LeadDetailsForm({
       else {
         if (!automatic) {
           if (capturing) {
-            run?.next(session.id, name.trim() || company.trim() || 'contact');
+            const label = name.trim() || company.trim() || 'contact';
+            if (stored) run?.next(session.id, label, stored);
+            else run?.next(session.id, label);
             return;
           } else {
             setEditing(false);
@@ -1240,6 +1286,21 @@ function LeadDetailsForm({
       void save('preview');
     } else router.push('/sessions/' + session.id + '/preview');
   };
+  const photoActions = (
+    <KeptPhotos
+      id={session.id}
+      read={async (photo) => {
+        setEditing(true);
+        setTopics(false);
+        check(true);
+        scanEdits.current = new Set();
+        await reader.current?.(
+          new File([photo.blob], 'card.jpg', { type: photo.blob.type }),
+          photo.purpose === 'profile',
+        );
+      }}
+    />
+  );
   const titleLine = memorable.match(/^Job title: (.*)$/m);
   return (
     <div data-reach-host className={s.root}>
@@ -1257,6 +1318,7 @@ function LeadDetailsForm({
               </p>
             </div>
           </div>
+          {photoActions}
           {requests}
           {lead}
           <section className={s.panel} id="page">
@@ -1432,11 +1494,16 @@ function LeadDetailsForm({
           <h1>
             <i>01</i>Who?
           </h1>
+          {capturing && photoActions}
           <CardScan
+            reader={reader}
+            reading={reading}
+            onKeep={(photo) => keep((list) => [...list, photo])}
             profilePhoto={profilePhoto}
             active={editing && !topics && !sheet && !contactPrompt && !saving && !run?.busy}
-            small={found}
+            small={found || session.details_revision > 0}
             onRetake={() => {
+              keep((list) => list.slice(0, -1));
               const fields = scanFilled.current;
               for (const key of Object.keys(fields) as ReconciledField[]) {
                 if (latest.current[key] === fields[key] && !baseline[key]) applyField(key, '');
@@ -1786,7 +1853,7 @@ function LeadDetailsForm({
           <div className={s.row}>
             <button
               className={s.primary}
-              disabled={saving || leaving || run?.busy}
+              disabled={saving || leaving || run?.busy || readingPhoto}
               onClick={() => void save()}
             >
               {saving ? 'Saving…' : 'Save'}
@@ -2365,6 +2432,9 @@ function dismissKeyboard() {
 
 /** A photo of their business card fills what is still empty. The photo is read, not stored. */
 function CardScan({
+  reader,
+  reading,
+  onKeep,
   onRetake,
   profilePhoto,
   active,
@@ -2384,6 +2454,9 @@ function CardScan({
   timingsEnabled,
   onScan,
 }: {
+  reader: React.RefObject<((file: File, profile: boolean) => Promise<void>) | null>;
+  reading: (value: boolean) => void;
+  onKeep: (photo: KeptPhoto) => void;
   sessionId: string;
   scanEnabled: boolean;
   profilePhoto: React.RefObject<(() => void) | null>;
@@ -2437,6 +2510,15 @@ function CardScan({
     };
   }, [sessionId]);
 
+  useLayoutEffect(() => {
+    reader.current = read;
+    return () => {
+      reader.current = null;
+    };
+  });
+  useEffect(() => {
+    reading(scanning);
+  }, [reading, scanning]);
   async function scan(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -2460,6 +2542,14 @@ function CardScan({
       const qr = await readQrFromPhoto(file);
       timing?.endStep();
       if (stale()) return;
+      if (navigator.onLine === false) {
+        onKeep({ purpose: profile ? 'profile' : 'business_card', blob: file });
+        setRetry(null);
+        if (qr.kind === 'linkedin') onScan({ ...NO_CARD, linkedin: qr.url }, true);
+        else if (qr.kind === 'vcard') onScan({ ...qr.card, linkedin: qr.linkedin }, true);
+        else setMessage("No signal. We'll keep the photo.");
+        return;
+      }
       if (qr.kind === 'linkedin') {
         outcome = 'ok';
         setRetry(null);
@@ -2533,19 +2623,21 @@ function CardScan({
       );
     } catch (error) {
       if (stale()) return;
+      if (error instanceof NetworkError) {
+        onKeep({ purpose: profile ? 'profile' : 'business_card', blob: file });
+        setRetry(null);
+        setMessage("No signal. We'll keep the photo.");
+        return;
+      }
       const code = error instanceof ApiError ? error.message : '';
       setMessage(
-        error instanceof NetworkError
-          ? error.timedOut
-            ? 'The card reader is taking too long. Type the details, or try the scan again in a moment.'
-            : 'No signal, so the card could not be read. Type the details, or scan again when you are back online.'
-          : dailyLimitMessage(error)
-            ? `${dailyLimitMessage(error)} Type the details instead.`
-            : code === 'rate_limited'
-              ? 'That is a lot of scans. Try again in a few minutes, or type it.'
-              : code === 'scan_unavailable' || code === 'scan_not_configured'
-                ? 'The card reader is not working right now. Type the details instead.'
-                : 'Could not read that card. Fill the form below instead.',
+        dailyLimitMessage(error)
+          ? `${dailyLimitMessage(error)} Type the details instead.`
+          : code === 'rate_limited'
+            ? 'That is a lot of scans. Try again in a few minutes, or type it.'
+            : code === 'scan_unavailable' || code === 'scan_not_configured'
+              ? 'The card reader is not working right now. Type the details instead.'
+              : 'Could not read that card. Fill the form below instead.',
       );
     } finally {
       if (!stale()) setScanning(false);
@@ -2566,7 +2658,7 @@ function CardScan({
         }}
         id={sessionId}
         small={small}
-        paid={scanEnabled}
+        paid={scanEnabled && (typeof navigator === 'undefined' || navigator.onLine !== false)}
         active={active && !scanning}
         onPhoto={(f, automatic) => {
           onChoosePhoto();

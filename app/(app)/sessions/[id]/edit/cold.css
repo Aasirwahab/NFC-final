@@ -1,0 +1,39 @@
+:root {
+  --font-sans: system-ui, sans-serif;
+  --font-mono: ui-monospace, monospace;
+  --signal-ground: #f3f3f1;
+  --signal-tile: white;
+  --signal-raised: white;
+  --signal-ink: #0e0f11;
+  --signal-hair: #dededc;
+  --signal-muted: #676763;
+  --signal-field: #d3d3cd;
+  --signal-live: #c03126;
+  background: var(--signal-ground);
+  color: var(--signal-ink);
+  font: 16px var(--font-sans);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --signal-ground: #0e0f11;
+    --signal-tile: #202124;
+    --signal-raised: #292a2d;
+    --signal-ink: #f3f3f1;
+    --signal-hair: #393a3d;
+    --signal-muted: #b4b4b2;
+    --signal-field: #444549;
+    --signal-live: #ff6456;
+  }
+}
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+button,
+a {
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+}

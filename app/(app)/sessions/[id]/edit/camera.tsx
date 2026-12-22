@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import type { QrResult } from '@/lib/capture/qr';
+import { decodeQr, classifyQr, isShortLink, type QrResult } from '@/lib/capture/qr';
 import { useRun } from './run';
 import { steadyReader } from './camera-run';
 import s from './session.module.css';
@@ -114,49 +114,39 @@ export function CameraView({
   });
   useEffect(() => {
     if (!active || !live || locked || (small && !expanded)) return;
-    let stale = false,
-      timer: ReturnType<typeof setInterval>;
     const c = document.createElement('canvas'),
       steady = steadyReader();
-    void import('@/lib/capture/qr')
-      .then(({ decodeQr, classifyQr, isShortLink }) => {
-        if (stale) return;
-        timer = setInterval(() => {
-          const v = video.current;
-          if (
-            !v ||
-            v.readyState < 2 ||
-            !v.videoWidth ||
-            document.hidden ||
-            document.querySelector('dialog[open]')
-          )
-            return;
-          const scale = Math.min(1, 640 / v.videoWidth);
-          c.width = Math.round(v.videoWidth * scale);
-          c.height = Math.round(v.videoHeight * scale);
-          const ctx = c.getContext('2d', { willReadFrequently: true });
-          if (!ctx) return;
-          ctx.drawImage(v, 0, 0, c.width, c.height);
-          const frame = ctx.getImageData(0, 0, c.width, c.height);
-          const value = decodeQr(frame);
-          if (value) {
-            const qr = classifyQr(value);
-            if (
-              qr.kind === 'linkedin' ||
-              qr.kind === 'vcard' ||
-              (qr.kind === 'link' && isShortLink(new URL(qr.url)))
-            )
-              capture.current(qr);
-            return;
-          }
-          if (paid && steady(frame.data, c.width)) capture.current(undefined, true);
-        }, 330);
-      })
-      .catch(() => {
-        /* Manual photo decoding still runs. */
-      });
+    const timer = setInterval(() => {
+      const v = video.current;
+      if (
+        !v ||
+        v.readyState < 2 ||
+        !v.videoWidth ||
+        document.hidden ||
+        document.querySelector('dialog[open]')
+      )
+        return;
+      const scale = Math.min(1, 640 / v.videoWidth);
+      c.width = Math.round(v.videoWidth * scale);
+      c.height = Math.round(v.videoHeight * scale);
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return;
+      ctx.drawImage(v, 0, 0, c.width, c.height);
+      const frame = ctx.getImageData(0, 0, c.width, c.height);
+      const value = decodeQr(frame);
+      if (value) {
+        const qr = classifyQr(value);
+        if (
+          qr.kind === 'linkedin' ||
+          qr.kind === 'vcard' ||
+          (qr.kind === 'link' && isShortLink(new URL(qr.url)))
+        )
+          capture.current(qr);
+        return;
+      }
+      if (paid && steady(frame.data, c.width)) capture.current(undefined, true);
+    }, 330);
     return () => {
-      stale = true;
       clearInterval(timer);
       c.width = c.height = 0;
     };
