@@ -20,7 +20,7 @@ export const POST = withRep(async (rep, request) => {
   if (!parsed.success || !profileSlug(parsed.data.url)) return fail('invalid_request', 400);
 
   const search = searchClient();
-  if (!search) return fail('search_not_configured', 501);
+  if (!search) return fail('search_not_configured', 501, { status: 'down' });
 
   const limit = await checkRateLimit('lookup', rep.userId);
   if (!limit.allowed) return fail('rate_limited', 429);
@@ -29,10 +29,19 @@ export const POST = withRep(async (rep, request) => {
   if (over) return over;
 
   try {
-    const profile = await lookupLinkedInProfile({ search, url: parsed.data.url });
-    return json({ profile });
+    let status: 'complete' | 'partial' = 'complete';
+    const profile = await lookupLinkedInProfile({
+      search,
+      url: parsed.data.url,
+      signal: request.signal,
+      onPartial: () => {
+        status = 'partial';
+      },
+    });
+    return json({ profile, status });
   } catch (error) {
-    if (error instanceof SearchUnavailableError) return fail('search_unavailable', 502);
+    if (error instanceof SearchUnavailableError)
+      return fail('search_unavailable', 502, { status: 'down' });
     throw error;
   }
 });

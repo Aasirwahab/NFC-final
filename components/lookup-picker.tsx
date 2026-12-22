@@ -1,17 +1,20 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { apiSend } from '@/lib/http/client';
+import { apiSend, NetworkError } from '@/lib/http/client';
 import {
   classifyFailure,
-  emptyText,
+  COMPANY_LOOKUP_TIMEOUT_MS,
   failureText,
   LOOKUP_TIMEOUT_MS,
+  lookupMessage,
+  profileSearchHint,
   resultsStillWanted,
   shouldSearchOnBlur,
   withTimeout,
   type LookupFailure,
 } from '@/lib/lookup/picker-state';
+import type { LookupStatus } from '@/lib/search/types';
 
 export type PickerItem = {
   key: string;
@@ -47,7 +50,7 @@ export function LookupPicker({
   onPick,
   onReady,
   filled = false,
-  timeoutMs = LOOKUP_TIMEOUT_MS,
+  timeoutMs = path === '/api/lookup/company' ? COMPANY_LOOKUP_TIMEOUT_MS : LOOKUP_TIMEOUT_MS,
   emptyMessage,
   failureLabel,
 }: {
@@ -78,6 +81,7 @@ export function LookupPicker({
   const [result, setResult] = useState<{
     query: string;
     items: PickerItem[];
+    status: LookupStatus;
     /** Was the field already filled when this search began? */
     filledAtStart: boolean;
   } | null>(null);
@@ -103,11 +107,17 @@ export function LookupPicker({
     [],
   );
 
-  const currentQuery = queryText(body());
+  const current = body();
+  const currentQuery = queryText(current);
+  const hint =
+    path === '/api/lookup/linkedin' && !filled
+      ? profileSearchHint(current.name, current.company)
+      : undefined;
   const fresh = askedFor === currentQuery;
 
   async function run(override?: Record<string, unknown>) {
     const sent = override ?? live.current.body();
+    if (path === '/api/lookup/linkedin' && profileSearchHint(sent.name, sent.company)) return;
     const query = live.current.queryText(sent);
     lastQuery.current = query;
     // A slow answer to an older request must never replace a newer one.
@@ -121,8 +131,12 @@ export function LookupPicker({
     setFailure(null);
     setAskedFor(query);
     try {
+      if (navigator.onLine === false) throw new NetworkError(false);
       const response = await withTimeout(
-        apiSend<never>(path, 'POST', sent, { signal: controller.signal }),
+        apiSend<{ status?: LookupStatus }>(path, 'POST', sent, {
+          signal: controller.signal,
+          timeoutMs,
+        }),
         timeoutMs,
       );
       if (mine !== latest.current) return;
@@ -130,7 +144,12 @@ export function LookupPicker({
       // The rep filled the field while this ran: their answer stands, so no candidates.
       setResult(
         resultsStillWanted(filledAtStart, live.current.filled)
-          ? { query, items: toItems(response), filledAtStart }
+          ? {
+              query,
+              items: toItems(response as never),
+              filledAtStart,
+              status: response.status ?? 'complete',
+            }
           : null,
       );
     } catch (caught) {
@@ -138,7 +157,7 @@ export function LookupPicker({
       if (mine !== latest.current) return;
       setResult(null);
       lastQuery.current = null;
-      setFailure(classifyFailure(caught));
+      setFailure(classifyFailure(caught, navigator.onLine));
     } finally {
       if (mine === latest.current) setBusy(false);
     }
@@ -182,12 +201,23 @@ export function LookupPicker({
         </p>
       ) : null}
 
+      {hint && !busy ? (
+        <p className="text-ink-3" role="status">
+          {hint}
+        </p>
+      ) : null}
+
       {/* A background search that found nothing or failed stays quiet: one muted line. */}
-      {fresh && !busy && (failure || (shownItems !== null && shownItems.length === 0)) ? (
+      {!hint && fresh && !busy && (failure || (shownItems !== null && shownItems.length === 0)) ? (
         <p className="text-ink-3" role="status">
           {failure
-            ? `${failureLabel ? `${failureLabel}: ` : ''}${failureText(failure)}`
-            : (emptyMessage ?? emptyText(askedFor))}{' '}
+            ? `${failureLabel && failure !== 'unavailable' && failure !== 'offline' ? `${failureLabel}: ` : ''}${failureText(failure)}`
+            : lookupMessage(
+                result?.status ?? 'complete',
+                askedFor,
+                emptyMessage,
+                path === '/api/lookup/company',
+              )}{' '}
           <button
             type="button"
             onClick={() => void run()}

@@ -1,10 +1,12 @@
+import { inSearchLookup } from '@/lib/search/lookup-scope';
 import type { DecisionClient } from '@/lib/decisions/client';
 import {
   SearchUnavailableError,
+  type LookupStatus,
   type PeopleSearchFn,
   type SearchFn,
   type SearchOptions,
-  type SearchResult,
+  type SearchResults,
 } from '@/lib/search/types';
 import { decisionText, RESULT_RULE } from './decision';
 
@@ -33,7 +35,11 @@ export type ProfileCandidate = {
   score: number;
 };
 
-export type ProfileLookup = { candidates: ProfileCandidate[]; likelyUrl: string | null };
+export type ProfileLookup = {
+  candidates: ProfileCandidate[];
+  likelyUrl: string | null;
+  status: LookupStatus;
+};
 
 // ---------------------------------------------------------------- names
 
@@ -204,11 +210,13 @@ async function settleWithin<T>(
 async function settleBefore<T>(
   run: (signal: AbortSignal) => Promise<T>,
   deadline: number,
+  signal?: AbortSignal,
 ): Promise<Settled<T>> {
   const remaining = deadline - Date.now();
-  if (remaining <= 0) return { status: 'timeout' };
+  if (signal?.aborted || remaining <= 0) return { status: 'timeout' };
   const controller = new AbortController();
-  return settleWithin(run(controller.signal), remaining, controller);
+  const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+  return settleWithin(run(combined), remaining, controller);
 }
 
 /** "Bluewave Logistics Limited" -> "Bluewave Logistics": profiles rarely carry the legal suffix. */
@@ -233,7 +241,7 @@ export function phrase(text: string): string {
 /** What the rep picked about the lead: business-level text only, never personal details. */
 export type LeadContext = { niche?: string | null; problems?: string[] };
 
-export async function findLinkedInProfile(input: {
+type ProfileLookupInput = {
   search: SearchFn | null;
   peopleSearch?: PeopleSearchFn;
   onProviderCalls?: (count: number) => void;
@@ -249,7 +257,17 @@ export async function findLinkedInProfile(input: {
   context?: LeadContext;
   /** Per search wave; tests shorten it. */
   waveMs?: number;
-}): Promise<ProfileLookup> {
+  signal?: AbortSignal;
+};
+
+export function findLinkedInProfile(input: ProfileLookupInput): Promise<ProfileLookup> {
+  return inSearchLookup(
+    [...(input.search?.providers ?? []), ...(input.peopleSearch?.providers ?? [])],
+    () => findProfile(input),
+  );
+}
+
+async function findProfile(input: ProfileLookupInput): Promise<ProfileLookup> {
   const likelyMin = input.decision ? (input.likelyMin ?? LIKELY_MIN) : LIKELY_MIN;
   const startedAt = Date.now();
   const { search, peopleSearch } = input;
@@ -268,8 +286,23 @@ export async function findLinkedInProfile(input: {
     input.onProviderCalls?.(providerCalls);
     return true;
   };
-  const searchBefore = (run: (options: SearchOptions) => Promise<SearchResult[]>, until: number) =>
-    settleBefore(async (signal) => run({ count: 10, signal, startProviderCall }), until);
+  let hadAnswer = false;
+  const onAnswer = () => {
+    hadAnswer = true;
+  };
+  const searchBefore = (run: (options: SearchOptions) => Promise<SearchResults>, until: number) =>
+    settleBefore(
+      async (signal) =>
+        run({
+          count: 10,
+          signal,
+          onAnswer,
+          ...(peopleSearch ? { startProviderCall } : {}),
+          ...(peopleSearch?.providers?.length ? { peopleAvailable: true } : {}),
+        }),
+      until,
+      input.signal,
+    );
   const company = input.company?.trim() ? searchCompany(input.company.trim()) : null;
   // Two shapes, measured on 8 well-known people (2026-09-29): the plain phrase query
   // found more profiles; the site: one finds others. Both run together and BOTH are kept:
@@ -291,13 +324,12 @@ export async function findLinkedInProfile(input: {
       .reduce((best, r) => (order.indexOf(r) < order.indexOf(best) ? r : best), 'different');
   const firstSearches = search
     ? queries.map((q) =>
-        peopleSearch
-          ? searchBefore((options) => search(q, options), firstDeadline)
-          : settleWithin(search(q, { count: 10 }), waveMs),
+        searchBefore(
+          (options) => search(q, options),
+          peopleSearch ? firstDeadline : startedAt + waveMs,
+        ),
       )
     : [];
-  const ordinaryCount = firstSearches.length;
-  let reportPeopleFailure: ((fallbackUsed: boolean) => void) | undefined;
   if (peopleSearch) {
     const person = { name: input.name, altName, company, title: input.title, place: input.place };
     firstSearches.push(
@@ -305,21 +337,19 @@ export async function findLinkedInProfile(input: {
         (options) =>
           peopleSearch(person, {
             ...options,
-            deferFailureAlert: (report) => {
-              reportPeopleFailure = report;
-            },
+            onlyProvider: !search,
           }),
         firstDeadline,
       ),
     );
   }
   const firstWave = await Promise.all(firstSearches);
-  reportPeopleFailure?.(firstWave.slice(0, ordinaryCount).some((r) => r.status === 'fulfilled'));
-  if (!firstWave.some((r) => r.status === 'fulfilled')) {
+  if (!hadAnswer && !firstWave.some((r) => r.status === 'fulfilled')) {
     const failed = firstWave.find((r) => r.status === 'rejected');
     throw failed ? failed.reason : new SearchUnavailableError();
   }
-  if (firstWave.some((r) => r.status !== 'fulfilled')) incomplete = true;
+  const missed = (r: Settled<SearchResults>) => r.status !== 'fulfilled' || r.value.partial;
+  if (firstWave.some(missed)) incomplete = true;
   let results = firstWave.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
 
   // No profile with this person's exact name yet (a nickname, a typo, a middle name, a
@@ -331,7 +361,7 @@ export async function findLinkedInProfile(input: {
     return rel === 'same' || rel === 'alias';
   });
   const looseMs = Math.min(waveMs, deadline - Date.now());
-  if (search && peopleSearch && !nameFound && looseMs < LOOSE_WAVE_MIN_MS) incomplete = true;
+  if (search && !nameFound && looseMs < (peopleSearch ? LOOSE_WAVE_MIN_MS : 1)) incomplete = true;
   if (search && !nameFound && (peopleSearch ? looseMs >= LOOSE_WAVE_MIN_MS : looseMs > 0)) {
     const nameTokens = normaliseName(input.name.replace(/'/g, ''));
     const first = nameTokens[0];
@@ -358,12 +388,10 @@ export async function findLinkedInProfile(input: {
     }
     const settled = await Promise.all(
       loose.map((q) =>
-        peopleSearch
-          ? searchBefore((options) => search(q, options), deadline)
-          : settleWithin(search(q, { count: 10 }), looseMs),
+        searchBefore((options) => search(q, options), Math.min(deadline, Date.now() + looseMs)),
       ),
     );
-    if (settled.some((r) => r.status !== 'fulfilled')) incomplete = true;
+    if (settled.some(missed)) incomplete = true;
     results = [...results, ...settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))];
   }
 
@@ -474,7 +502,11 @@ export async function findLinkedInProfile(input: {
     candidates.filter((c) => c.label === 'exact_match').length === 1
       ? exact[0]!
       : null;
-  return { candidates: candidates.slice(0, MAX_CANDIDATES), likelyUrl: likely?.url ?? null };
+  return {
+    candidates: candidates.slice(0, MAX_CANDIDATES),
+    likelyUrl: likely?.url ?? null,
+    status: incomplete ? 'partial' : 'complete',
+  };
 }
 
 // ------------------------------------------------------------ judgement

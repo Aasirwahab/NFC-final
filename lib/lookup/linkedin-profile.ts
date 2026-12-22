@@ -167,11 +167,17 @@ export function profileFromResult(slug: string, results: SearchResult[]): Linked
 export async function lookupLinkedInProfile(input: {
   search: SearchFn;
   url: string;
+  signal?: AbortSignal;
+  onPartial?: () => void;
 }): Promise<LinkedInProfile | null> {
   const slug = profileSlug(input.url);
   if (!slug) return null;
   // The slug came from a URL path: no quotes or line breaks can ride into the query.
   const safe = slug.replace(/["\s]/g, '');
-  const results = await input.search(`"linkedin.com/in/${safe}"`, { count: 10 });
+  const results = await input.search(`"linkedin.com/in/${safe}"`, {
+    count: 10,
+    ...(input.signal ? { signal: input.signal } : {}),
+  });
+  if (results.partial) input.onPartial?.();
   return profileFromResult(slug, results);
 }

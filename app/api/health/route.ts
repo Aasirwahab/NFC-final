@@ -5,6 +5,8 @@ import { PRODUCTION_MOCK_MODELS } from '@/lib/env.schema';
 import { serviceClient } from '@/lib/db/service';
 import { NOT_CANCELLED_FILTER } from '@/lib/jobs/cancel-reasons';
 import { handlers } from '@/lib/jobs/handlers';
+import { searchProbeTargets } from '@/lib/search/server';
+import { readSearchHealth } from '@/lib/search/state';
 import { claimOnce, pingRedis } from '@/lib/security/once';
 
 /**
@@ -16,10 +18,10 @@ import { claimOnce, pingRedis } from '@/lib/security/once';
  * longer than QUEUE_STALE_MINUTES is unhealthy: the kick and the cron sweep are both
  * failing, and no lead is being processed. Jobs that went dead in the last day (retries
  * spent: a lead that will never be processed without a human) are reported, not failed.
- * Every reason is listed in `reasons`; stalled or dead also raises an alert, which is
- * emailed to staff at most once an hour per type (lib/alert-notify.ts). Dead jobs are
- * `deadJobs: 'degraded'` (still 200, alerted once per job); only an unreachable database
- * or a stalled queue is 503. `checks.redis` is a real ping with a 1s deadline.
+ * Dead jobs are `deadJobs: 'degraded'` (still 200, alerted once per job).
+ * An unreachable database or a stalled queue returns 503. Search uses stored outcomes
+ * and a search outage degrades the response body without affecting HTTP status.
+ * `checks.redis` is a real ping with a 1s deadline.
  * `checks.enrichment` is degraded (still 200) when pitches are switched off, so a deploy
  * with no pitch model is visible to monitoring; `checks.models` likewise when MODEL_PITCH,
  * MODEL_CHAT, MODEL_RESEARCH or SEARCH_PROVIDER is the offline mock.
@@ -41,7 +43,7 @@ export async function GET() {
       headers: { 'cache-control': 'no-store' },
     });
   }
-  const checks: Record<string, 'ok' | 'degraded' | 'down' | 'stale'> = {};
+  const checks: Record<string, 'ok' | 'degraded' | 'down' | 'stale' | 'unknown'> = {};
   const reasons: string[] = [];
 
   try {
@@ -101,8 +103,8 @@ export async function GET() {
   const redis = await pingRedis(REDIS_PING_MS);
   checks.redis = redis.status === 'ok' ? 'ok' : 'degraded';
   if (redis.status === 'down') {
-    reasons.push(`redis did not answer: ${redis.reason}`);
-    alert('redis_degraded', { limit: 'health_ping', reason: redis.reason, failedClosed: false });
+    reasons.push('redis did not answer');
+    alert('redis_degraded', { limit: 'health_ping', reason: 'unreachable', failedClosed: false });
   }
 
   // No enrich handler means no pitch is ever written (production on the mock model): the
@@ -123,9 +125,13 @@ export async function GET() {
   checks.chat = env.CHAT_ENABLED && env.MODEL_CHAT === 'mock' ? 'degraded' : 'ok';
   if (checks.chat === 'degraded') reasons.push('chat is enabled but MODEL_CHAT is "mock"');
 
+  const search = await readSearchHealth(searchProbeTargets().map(({ provider }) => provider));
+  checks.search = search.status;
+  reasons.push(...search.reasons);
+
   const healthy = checks.database === 'ok' && checks.queue === 'ok';
   const body = {
-    status: healthy ? 'ok' : 'unhealthy',
+    status: healthy ? (search.status === 'down' ? 'degraded' : 'ok') : 'unhealthy',
     checks,
     ...(reasons.length > 0 ? { reason: reasons.join('; '), reasons } : {}),
   };

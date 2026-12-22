@@ -1,3 +1,6 @@
+import { NetworkError } from '@/lib/http/client';
+import type { LookupStatus } from '@/lib/search/types';
+
 /**
  * What the lookup picker says and when it may search. PURE: the component only wires
  * these to the screen, so the wording and the "never while typing" rule are testable.
@@ -5,10 +8,11 @@
 
 /** Longest the rep waits for a search before being told to type it in. */
 export const LOOKUP_TIMEOUT_MS = 10_000;
+export const COMPANY_LOOKUP_TIMEOUT_MS = 30_000;
 
 /**
  * The LinkedIn lookup runs two search waves server-side (up to about 24 s), so its client waits
- * a little longer than that; the website lookup is quick and keeps the default.
+ * a little longer than that; the website lookup has its own shorter deadline.
  */
 export const LINKEDIN_LOOKUP_TIMEOUT_MS = 40_000;
 
@@ -21,7 +25,7 @@ export function resultsStillWanted(filledAtStart: boolean, filledNow: boolean): 
   return filledAtStart || !filledNow;
 }
 
-export type LookupFailure = 'timeout' | 'rate_limited' | 'daily_limit' | 'unavailable';
+export type LookupFailure = 'timeout' | 'rate_limited' | 'daily_limit' | 'unavailable' | 'offline';
 
 /** Thrown by `withTimeout` when the search is too slow. */
 export class LookupTimeoutError extends Error {
@@ -47,21 +51,40 @@ export function withTimeout<T>(work: Promise<T>, ms = LOOKUP_TIMEOUT_MS): Promis
   });
 }
 
-/** 429 is "too many"; a timeout is its own message; everything else (502, 501, offline) is "not working". */
-export function classifyFailure(caught: unknown): LookupFailure {
-  if (caught instanceof LookupTimeoutError) return 'timeout';
+/** Separate server responses, connection failures and time limits. */
+export function classifyFailure(caught: unknown, online = true): LookupFailure {
+  if (caught instanceof LookupTimeoutError || (caught instanceof NetworkError && caught.timedOut))
+    return 'timeout';
   const status = (caught as { status?: unknown } | null)?.status;
   const code = caught instanceof Error ? caught.message : '';
   if (status === 429 && code.startsWith('Daily limit')) return 'daily_limit';
-  return status === 429 || code === 'rate_limited' ? 'rate_limited' : 'unavailable';
+  if (status === 429 || code === 'rate_limited') return 'rate_limited';
+  return caught instanceof NetworkError || !online ? 'offline' : 'unavailable';
 }
 
 export function failureText(kind: LookupFailure): string {
+  if (kind === 'offline') return 'No signal. Your details are kept.';
   if (kind === 'timeout') return 'Taking too long. Type it in, or try again.';
   if (kind === 'daily_limit')
     return 'Daily search limit reached. It resets at midnight UTC. Type it in.';
   if (kind === 'rate_limited') return 'Too many searches. Wait a minute or type it in.';
-  return 'No suggestions. Type it in.';
+  return lookupMessage('down', '');
+}
+
+export function lookupMessage(
+  status: LookupStatus,
+  query: string,
+  emptyMessage?: string,
+  company = false,
+): string {
+  if (status === 'down')
+    return 'Search is down. Your details are kept. Scan their QR or paste their link.';
+  if (status === 'partial') {
+    return company
+      ? 'Search is only partly working. No website found yet.'
+      : 'Search is only partly working. No profile found yet.';
+  }
+  return emptyMessage ?? emptyText(query);
 }
 
 export function emptyText(query: string): string {
@@ -106,4 +129,14 @@ export function profileSearchable(name: string, company: string): boolean {
     (n.length >= 2 && company.trim().length >= 2) ||
     ([...n].length >= 2 && UNSPACED_NAME.test(n))
   );
+}
+
+export function profileSearchHint(name: unknown, company: unknown): string | undefined {
+  if (
+    typeof name === 'string' &&
+    name.trim().length >= 2 &&
+    !profileSearchable(name, typeof company === 'string' ? company : '')
+  ) {
+    return 'Add a company to search.';
+  }
 }

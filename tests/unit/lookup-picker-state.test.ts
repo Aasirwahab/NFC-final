@@ -1,3 +1,5 @@
+import { NetworkError } from '@/lib/http/client';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   classifyFailure,
@@ -29,7 +31,9 @@ describe('failure wording', () => {
     expect(classifyFailure(new TypeError('Failed to fetch'))).toBe('unavailable');
     expect(classifyFailure(new LookupTimeoutError())).toBe('timeout');
     expect(failureText('rate_limited')).toBe('Too many searches. Wait a minute or type it in.');
-    expect(failureText('unavailable')).toBe('No suggestions. Type it in.');
+    expect(failureText('unavailable')).toBe(
+      'Search is down. Your details are kept. Scan their QR or paste their link.',
+    );
     expect(failureText('timeout')).toBe('Taking too long. Type it in, or try again.');
   });
 
@@ -118,4 +122,12 @@ describe('lookup timeouts', () => {
     expect(LINKEDIN_LOOKUP_TIMEOUT_MS).toBeGreaterThan(24_000);
     expect(LOOKUP_TIMEOUT_MS).toBe(10_000);
   });
+});
+
+it('keeps network failure separate from a server outage and a network timeout', () => {
+  expect(failureText(classifyFailure(new NetworkError(false)))).toBe(
+    'No signal. Your details are kept.',
+  );
+  expect(classifyFailure(new NetworkError(true))).toBe('timeout');
+  expect(classifyFailure(new Error('offline'), false)).toBe('offline');
 });

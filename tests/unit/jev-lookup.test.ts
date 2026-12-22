@@ -217,7 +217,7 @@ describe('findCompanySite', () => {
 
   it('returns nothing when the search returns nothing', async () => {
     const lookup = await findCompanySite({ search: async () => [], decision: null, name: 'Zzz' });
-    expect(lookup).toEqual({ candidates: [], likelyUrl: null });
+    expect(lookup).toEqual({ candidates: [], likelyUrl: null, status: 'complete' });
   });
 });
 

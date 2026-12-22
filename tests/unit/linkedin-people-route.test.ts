@@ -108,7 +108,13 @@ it('caps actual outbound attempts including fallbacks at eight and debits one lo
   mocks.decision = judge;
   fetchMock.mockImplementation(async () =>
     Response.json(
-      fetchMock.mock.calls.length === 8 ? { organic: [{ ...profile, link: profile.url }] } : {},
+      fetchMock.mock.calls.length === 8
+        ? {
+            organic: [{ ...profile, link: profile.url }],
+            web: { results: [profile] },
+            results: [profile],
+          }
+        : { organic: [], web: { results: [] }, results: [] },
     ),
   );
   const response = await call();
@@ -127,7 +133,7 @@ it('cancels an in-flight provider request and starts no fallback for it', async 
   mocks.decision = judge;
   const cancelled = vi.fn();
   fetchMock.mockImplementation(async (url, init) => {
-    if (String(url) === 'https://api.exa.ai/search') return Response.json({});
+    if (String(url) === 'https://api.exa.ai/search') return Response.json({ results: [] });
     if (payload(init).q?.startsWith('site:')) {
       return new Promise((_resolve, reject) => {
         init?.signal?.addEventListener('abort', () => {
@@ -177,7 +183,7 @@ it('reports an Exa people outage through provider alerts and still returns ordin
   expect((await response.json()).candidates).toHaveLength(1);
   expect(mocks.alert).toHaveBeenCalledExactlyOnceWith(
     'search_unavailable',
-    expect.objectContaining({ provider: 'exa_people', status: 429, fallbackUsed: true }),
+    expect.objectContaining({ provider: 'exa_people', status: 429, reason: 'http_429' }),
   );
 });
 

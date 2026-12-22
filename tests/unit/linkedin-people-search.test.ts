@@ -242,26 +242,41 @@ describe('LinkedIn people search', () => {
     },
   );
 
-  it('keeps both original waves, query options and 12s/20s timings with the switch off', async () => {
+  it('keeps both original waves, cancellation and 12s/20s timings with the switch off', async () => {
     const search = vi.fn<SearchFn>().mockResolvedValueOnce([]).mockImplementation(hang);
     const done = vi.fn();
     const lookup = findLinkedInProfile({ ...input, search, decision: null }).then(done);
     expect(search.mock.calls).toEqual([
-      ['"Mira Fenlock" "Ember Kite" LinkedIn', { count: 10 }],
-      ['site:linkedin.com/in "Mira Fenlock" "Ember Kite"', { count: 10 }],
+      [
+        '"Mira Fenlock" "Ember Kite" LinkedIn',
+        { count: 10, signal: expect.any(AbortSignal), onAnswer: expect.any(Function) },
+      ],
+      [
+        'site:linkedin.com/in "Mira Fenlock" "Ember Kite"',
+        { count: 10, signal: expect.any(AbortSignal), onAnswer: expect.any(Function) },
+      ],
     ]);
     await vi.advanceTimersByTimeAsync(11_999);
     expect(search).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(1);
     expect(search.mock.calls.slice(2)).toEqual([
-      ['site:linkedin.com/in "Mira Fenlock"', { count: 10 }],
-      ['site:linkedin.com/in Mira Fenlock', { count: 10 }],
-      ['site:linkedin.com/in "fenlock" mira Ember Kite', { count: 10 }],
+      [
+        'site:linkedin.com/in "Mira Fenlock"',
+        { count: 10, signal: expect.any(AbortSignal), onAnswer: expect.any(Function) },
+      ],
+      [
+        'site:linkedin.com/in Mira Fenlock',
+        { count: 10, signal: expect.any(AbortSignal), onAnswer: expect.any(Function) },
+      ],
+      [
+        'site:linkedin.com/in "fenlock" mira Ember Kite',
+        { count: 10, signal: expect.any(AbortSignal), onAnswer: expect.any(Function) },
+      ],
     ]);
     await vi.advanceTimersByTimeAsync(7_999);
     expect(done).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    expect(done).toHaveBeenCalledWith({ candidates: [], likelyUrl: null });
+    expect(done).toHaveBeenCalledWith({ candidates: [], likelyUrl: null, status: 'partial' });
     await lookup;
   });
 
@@ -272,7 +287,7 @@ describe('LinkedIn people search', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(peopleSearch).toHaveBeenCalledOnce();
     expect(search).toHaveBeenCalledTimes(5);
-    await expect(lookup).resolves.toEqual({ candidates: [], likelyUrl: null });
+    await expect(lookup).resolves.toEqual({ candidates: [], likelyUrl: null, status: 'complete' });
   });
 
   it('gives the looser wave only the time remaining after a slow first wave', async () => {

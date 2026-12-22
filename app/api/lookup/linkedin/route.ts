@@ -59,7 +59,7 @@ async function lookupLinkedIn(rep: RepIdentity, request: Request) {
 
   const search = searchClient();
   const peopleSearch = env.PEOPLE_SEARCH_ENABLED ? peopleSearchClient() : undefined;
-  if (!search && !peopleSearch) return fail('search_not_configured', 501);
+  if (!search && !peopleSearch) return fail('search_not_configured', 501, { status: 'down' });
   const hints = peopleSearch ? peopleHints.safeParse(body) : undefined;
   if (hints && !hints.success) return fail('invalid_request', 400);
 
@@ -77,6 +77,7 @@ async function lookupLinkedIn(rep: RepIdentity, request: Request) {
     if (timer && decision) timer.model(modelSettings('decision').version);
     const lookup = await findLinkedInProfile({
       search,
+      signal: request.signal,
       peopleSearch,
       onProviderCalls: timer?.providerCalls,
       decision,
@@ -89,7 +90,8 @@ async function lookupLinkedIn(rep: RepIdentity, request: Request) {
     });
     return json(lookup);
   } catch (error) {
-    if (error instanceof SearchUnavailableError) return fail('search_unavailable', 502);
+    if (error instanceof SearchUnavailableError)
+      return fail('search_unavailable', 502, { status: 'down' });
     throw error;
   }
 }

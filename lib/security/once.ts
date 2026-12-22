@@ -233,3 +233,16 @@ export async function pingRedis(
     return { status: 'down', reason: error instanceof Error ? error.message : String(error) };
   }
 }
+
+/** Bounded, best-effort Redis work. A caller can choose a shorter deadline for optional work. */
+export async function withRedis<T>(
+  work: (client: Redis) => Promise<T>,
+  timeoutMs = REDIS_DEADLINE_MS,
+): Promise<T | null> {
+  if (!redis) return null;
+  try {
+    return await withDeadline(work(redis), timeoutMs);
+  } catch {
+    return null;
+  }
+}
