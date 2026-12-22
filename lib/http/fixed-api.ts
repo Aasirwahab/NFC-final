@@ -33,6 +33,7 @@ export async function callFixedApi(input: {
   headers: Record<string, string>;
   body?: unknown;
   timeoutMs: number;
+  signal?: AbortSignal;
   /** `text` for APIs that do not answer in JSON. Default `json`. */
   responseType?: 'json' | 'text';
 }): Promise<unknown> {
@@ -42,6 +43,7 @@ export async function callFixedApi(input: {
   }
 
   let response: Response;
+  const timeout = AbortSignal.timeout(input.timeoutMs);
   try {
     response = await fetch(url, {
       method: input.method ?? (input.body === undefined ? 'GET' : 'POST'),
@@ -50,7 +52,7 @@ export async function callFixedApi(input: {
         ...input.headers,
       },
       body: input.body === undefined ? undefined : JSON.stringify(input.body),
-      signal: AbortSignal.timeout(input.timeoutMs),
+      signal: input.signal ? AbortSignal.any([input.signal, timeout]) : timeout,
       cache: 'no-store',
     });
   } catch (error) {

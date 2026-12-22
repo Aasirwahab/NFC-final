@@ -7,7 +7,7 @@ import { decisionClient } from '@/lib/decisions/server';
 import { findLinkedInProfile } from '@/lib/lookup/linkedin';
 import { profileSearchable } from '@/lib/lookup/picker-state';
 import { checkRateLimit } from '@/lib/security/rate-limit';
-import { searchClient } from '@/lib/search/server';
+import { peopleSearchClient, searchClient } from '@/lib/search/server';
 import { SearchUnavailableError } from '@/lib/search/types';
 import type { RepIdentity } from '@/lib/db/server';
 import { requestTiming, timed } from '@/lib/telemetry/server';
@@ -25,6 +25,21 @@ const bodySchema = z
   // A first name alone is a search only with the company beside it (a CJK or Thai name stands alone).
   .refine((b) => profileSearchable(b.name, b.company ?? ''), 'name and company');
 
+const peopleHints = z.object({
+  title: z
+    .string()
+    .trim()
+    .max(160)
+    .nullish()
+    .transform((value) => value ?? undefined),
+  place: z
+    .string()
+    .trim()
+    .max(160)
+    .nullish()
+    .transform((value) => value ?? undefined),
+});
+
 /** Search vendors can take a while; the default would cut the lookup short. */
 export const maxDuration = 30;
 
@@ -38,11 +53,15 @@ export const POST = timed('linkedin_lookup', withRep(lookupLinkedIn));
 async function lookupLinkedIn(rep: RepIdentity, request: Request) {
   const timer = requestTiming();
   timer?.step('body');
-  const parsed = bodySchema.safeParse(await readJson(request));
+  const body = await readJson(request);
+  const parsed = bodySchema.safeParse(body);
   if (!parsed.success) return fail('invalid_request', 400);
 
   const search = searchClient();
-  if (!search) return fail('search_not_configured', 501);
+  const peopleSearch = env.PEOPLE_SEARCH_ENABLED ? peopleSearchClient() : undefined;
+  if (!search && !peopleSearch) return fail('search_not_configured', 501);
+  const hints = peopleSearch ? peopleHints.safeParse(body) : undefined;
+  if (hints && !hints.success) return fail('invalid_request', 400);
 
   timer?.step('rate_limit');
   const limit = await checkRateLimit('lookup', rep.userId);
@@ -58,11 +77,14 @@ async function lookupLinkedIn(rep: RepIdentity, request: Request) {
     if (timer && decision) timer.model(modelSettings('decision').version);
     const lookup = await findLinkedInProfile({
       search,
+      peopleSearch,
+      onProviderCalls: timer?.providerCalls,
       decision,
       likelyMin: env.DECISION_LIKELY_MIN,
       name: parsed.data.name,
       altName: parsed.data.altName,
       company: parsed.data.company ?? null,
+      ...hints?.data,
       context: { niche: parsed.data.niche, problems: parsed.data.problems },
     });
     return json(lookup);

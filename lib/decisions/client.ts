@@ -15,7 +15,10 @@
 
 import { asciiDigits } from '@/lib/capture/card-fields';
 
-export type DecisionPost = (body: Record<string, unknown>) => Promise<unknown>;
+export type DecisionPost = (
+  body: Record<string, unknown>,
+  signal?: AbortSignal,
+) => Promise<unknown>;
 
 export type DecisionPick<T extends string> = {
   choice: T | 'other';
@@ -23,20 +26,20 @@ export type DecisionPick<T extends string> = {
   probabilities: Record<string, number>;
 };
 
+/** onFailure lets callers distinguish a failed response from an explicit lack of opinion. */
 export type DecisionClient = {
   /** Probability (0 to 1) that the statement holds, or null when unavailable. */
-  yes(input: {
-    state: string;
-    question: string;
-    yes?: string;
-    no?: string;
-  }): Promise<number | null>;
+  yes(
+    input: { state: string; question: string; yes?: string; no?: string },
+    signal?: AbortSignal,
+    onFailure?: () => void,
+  ): Promise<number | null>;
   /** One choice among the options, or null. */
-  pick<T extends string>(input: {
-    state: string;
-    question: string;
-    options: Record<T, string>;
-  }): Promise<DecisionPick<T> | null>;
+  pick<T extends string>(
+    input: { state: string; question: string; options: Record<T, string> },
+    signal?: AbortSignal,
+    onFailure?: () => void,
+  ): Promise<DecisionPick<T> | null>;
 };
 
 // A domain and ending in any script: bücher.de, 例え.日本, xn--p1ai.
@@ -76,46 +79,67 @@ export function createDecisionClient(
   const model = options.model;
 
   return {
-    async yes({ state: rawState, question, yes, no }) {
+    async yes({ state: rawState, question, yes, no }, signal, onFailure) {
       const state = scrubPersonalFields(rawState);
       const q: Record<string, unknown> = { type: 'noul', instructions: question };
       if (yes !== undefined || no !== undefined) q.criteria = { true: yes ?? '', false: no ?? '' };
       try {
-        const response = (await post({ model, state, questions: { answer: q } })) as {
-          answers?: { answer?: { noul?: unknown } };
+        const response = (await post({ model, state, questions: { answer: q } }, signal)) as {
+          answers?: { answer?: { noul?: unknown } | null };
         };
-        return asProbability(response?.answers?.answer?.noul);
+        const answer = response?.answers?.answer;
+        const probability = asProbability(answer?.noul);
+        if (probability === null && answer !== null && answer?.noul !== null) onFailure?.();
+        return probability;
       } catch {
+        onFailure?.();
         return null;
       }
     },
 
-    async pick({ state: rawState, question, options: opts }) {
+    async pick({ state: rawState, question, options: opts }, signal, onFailure) {
       const state = scrubPersonalFields(rawState);
       const criteria: Record<string, string> = { ...opts, other: 'None of the above' };
       try {
-        const response = (await post({
-          model,
-          state,
-          questions: { answer: { type: 'choice', instructions: question, criteria } },
-        })) as {
+        const response = (await post(
+          {
+            model,
+            state,
+            questions: { answer: { type: 'choice', instructions: question, criteria } },
+          },
+          signal,
+        )) as {
           answers?: {
-            answer?: { choice?: unknown; confidence?: unknown; probabilities?: unknown };
+            answer?: { choice?: unknown; confidence?: unknown; probabilities?: unknown } | null;
           };
         };
         const a = response?.answers?.answer;
         const choice = typeof a?.choice === 'string' ? a.choice : null;
         const confidence = asProbability(a?.confidence);
-        if (!choice || confidence === null || !Object.hasOwn(criteria, choice)) return null;
+        if (a === null) return null;
+        if (!choice || confidence === null || !Object.hasOwn(criteria, choice)) {
+          onFailure?.();
+          return null;
+        }
         const probabilities: Record<string, number> = {};
+        const rawProbabilities = a?.probabilities;
+        let malformed =
+          rawProbabilities != null &&
+          (typeof rawProbabilities !== 'object' || Array.isArray(rawProbabilities));
         for (const [key, value] of Object.entries(
-          (a?.probabilities ?? {}) as Record<string, unknown>,
+          (rawProbabilities ?? {}) as Record<string, unknown>,
         )) {
           const p = asProbability(value);
           if (p !== null) probabilities[key] = p;
+          else malformed = true;
+        }
+        if (malformed && onFailure) {
+          onFailure();
+          return null;
         }
         return { choice: choice as DecisionPick<never>['choice'], confidence, probabilities };
       } catch {
+        onFailure?.();
         return null;
       }
     },

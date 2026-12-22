@@ -26,6 +26,26 @@ describe('server environment (§22.3)', () => {
     expect(parsed.MODEL_PITCH).toBe('mock');
   });
 
+  it('keeps people search off by default and requires an Exa key when enabled', () => {
+    expect(serverEnvSchema.parse(valid).PEOPLE_SEARCH_ENABLED).toBe(false);
+    const enabled = { ...valid, PEOPLE_SEARCH_ENABLED: 'true' };
+    expect(() =>
+      serverEnvSchema.parse({ ...enabled, SEARCH_PROVIDER: 'serper', SEARCH_API_KEY: 'fake' }),
+    ).toThrow(/PEOPLE_SEARCH_ENABLED.*Exa/);
+    expect(
+      serverEnvSchema.parse({ ...enabled, EXA_API_KEY: 'fictional' }).PEOPLE_SEARCH_ENABLED,
+    ).toBe(true);
+    for (const slot of ['SEARCH', 'SEARCH_FALLBACK', 'SEARCH_FALLBACK2']) {
+      expect(
+        serverEnvSchema.parse({
+          ...enabled,
+          [`${slot}_PROVIDER`]: 'exa',
+          [`${slot}_API_KEY`]: 'fictional',
+        }).PEOPLE_SEARCH_ENABLED,
+      ).toBe(true);
+    }
+  });
+
   it('keeps single API auth off unless asked', () => {
     expect(serverEnvSchema.parse(valid).API_SINGLE_AUTH).toBe(false);
     expect(serverEnvSchema.parse({ ...valid, API_SINGLE_AUTH: 'true' }).API_SINGLE_AUTH).toBe(true);

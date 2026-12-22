@@ -31,7 +31,7 @@ export function decisionClient(): DecisionClient | null {
   }
   const fallback = env.DECISION_MODEL_FALLBACK === 'mock' ? undefined : env.DECISION_MODEL_FALLBACK;
   const reasoning = openRouterReasoning(thinking);
-  const post = async (body: Record<string, unknown>): Promise<unknown> => {
+  const post = async (body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> => {
     const request = (model: string) =>
       callFixedApi({
         url:
@@ -46,6 +46,7 @@ export function decisionClient(): DecisionClient | null {
           ...(reasoning ? { reasoning } : {}),
         },
         timeoutMs: 2_500,
+        ...(signal ? { signal } : {}),
       });
     const log = (error: unknown) =>
       console.warn(
@@ -58,6 +59,7 @@ export function decisionClient(): DecisionClient | null {
     try {
       return await request(id);
     } catch (first) {
+      if (signal?.aborted) throw first;
       const status = (first as { status?: number } | null)?.status;
       const retryable =
         status === 429 ||
@@ -78,6 +80,7 @@ export function decisionClient(): DecisionClient | null {
       try {
         return await request(retryModel);
       } catch (second) {
+        if (signal?.aborted) throw second;
         reportAiProviderFailure(second, modelVersion(retryModel, thinking), 'openrouter');
         log(second);
         throw second;
