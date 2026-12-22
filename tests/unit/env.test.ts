@@ -26,6 +26,11 @@ describe('server environment (§22.3)', () => {
     expect(parsed.MODEL_PITCH).toBe('mock');
   });
 
+  it('keeps single API auth off unless asked', () => {
+    expect(serverEnvSchema.parse(valid).API_SINGLE_AUTH).toBe(false);
+    expect(serverEnvSchema.parse({ ...valid, API_SINGLE_AUTH: 'true' }).API_SINGLE_AUTH).toBe(true);
+  });
+
   it('keeps the plan-first pitch off unless asked', () => {
     expect(serverEnvSchema.parse(valid).PLAN_PITCH_ENABLED).toBe(false);
     expect(serverEnvSchema.parse({ ...valid, PLAN_PITCH_ENABLED: '' }).PLAN_PITCH_ENABLED).toBe(

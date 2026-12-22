@@ -5,6 +5,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { AWAITING_APPROVAL_PATH } from '@/lib/auth/access-copy';
 import { repMayUseApp } from '@/lib/auth/approval';
+import { REP_DEVICE_COOKIE } from '@/lib/domain/audience';
 import { env } from '@/lib/env';
 
 /**
@@ -21,7 +22,7 @@ import { env } from '@/lib/env';
  * headers with the first cookie write only, and reusing one across requests
  * would leave later responses without them.
  */
-export async function createAuthClient() {
+export async function createAuthClient(authHeaders?: Headers) {
   const cookieStore = await cookies();
 
   return createServerClient(env.NEXT_PUBLIC_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
@@ -29,15 +30,19 @@ export async function createAuthClient() {
       getAll() {
         return cookieStore.getAll();
       },
-      setAll(cookiesToSet) {
+      setAll(cookiesToSet, headers) {
+        if (authHeaders) {
+          for (const [key, value] of Object.entries(headers ?? {})) {
+            authHeaders.set(key, value);
+          }
+        }
         try {
           for (const { name, value, options } of cookiesToSet) {
             cookieStore.set(name, value, options);
           }
         } catch {
-          // Called from a Server Component, where cookies are read-only. The
-          // proxy refreshes the session on every request, so the write that
-          // matters has already happened there.
+          // Cookies are read-only in Server Components. The proxy has already
+          // refreshed the session for pages.
         }
       },
     },
@@ -59,14 +64,28 @@ export type RepIdentity = {
  * The signed-in rep, or null. Always verified against the auth server rather than
  * decoded from the cookie: a cookie is attacker-supplied input.
  */
-async function loadRep(): Promise<RepIdentity | null> {
-  const supabase = await createAuthClient();
+async function loadRep(authHeaders?: Headers): Promise<RepIdentity | null> {
+  const supabase = await createAuthClient(authHeaders);
   const {
     data: { user },
     error,
   } = await supabase.auth.getUser();
 
   if (error || !user) return null;
+  if (authHeaders) {
+    // The API handler takes over the proxy's browser marker too.
+    const cookieStore = await cookies();
+    if (cookieStore.get(REP_DEVICE_COOKIE)?.value !== user.id) {
+      cookieStore.set(REP_DEVICE_COOKIE, user.id, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/',
+        maxAge: 400 * 24 * 60 * 60,
+      });
+      authHeaders.set('Cache-Control', 'private, no-store');
+    }
+  }
   return {
     userId: user.id,
     email: user.email ?? '',
