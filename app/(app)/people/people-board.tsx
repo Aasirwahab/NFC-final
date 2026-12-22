@@ -5,15 +5,15 @@ import type { BoardSession, EventSummary } from '@/lib/db/rep';
 import { boardDateContext, boardTimestamp, relativeTime } from '@/lib/rep/board';
 import type { ReactNode } from 'react';
 import { attentionReason } from '@/lib/rep/events';
-import {
-  newestLeadsFirst,
-  peopleStatus,
-  shortAge,
-  type PeopleChip,
-  type PeopleLead,
-} from '@/lib/rep/people';
+import { newestLeadsFirst, peopleStatus, shortAge, type PeopleLead } from '@/lib/rep/people';
 import { needsContact } from '@/lib/rep/recovery';
-import type { PeopleFilter } from './next-contact';
+import { printedCode } from '@/lib/cards/issue-batch';
+import {
+  peopleNeedsAction,
+  type PeopleFilter,
+  type PeopleListChip,
+  type PeopleSort,
+} from './next-contact';
 import styles from '../signal.module.css';
 
 /** The board's sessions as People rows, newest first. Shared with the lead page's next-contact. */
@@ -107,8 +107,14 @@ export function peopleLeads(
         attention: (!lead.cardFree || !lead.state.complete) && attentionReason(lead.state) !== null,
         name: lead.name,
         company: session.prospect_company?.trim() || null,
-        subtitle: lead.company,
-        meeting: lead.asked && lead.state.booked ? lead.bookingTime : null,
+        subtitle:
+          [
+            session.prospect_company?.trim(),
+            session.cards && `Card ${printedCode(session.cards.code)}`,
+          ]
+            .filter(Boolean)
+            .join(' · ') || null,
+        meeting: lead.state.booked ? lead.bookingTime : null,
         eventName: context.eventNames.get(session.event_id) ?? null,
         initials: lead.initials,
         status: peopleStatus({
@@ -136,6 +142,7 @@ export function People({
   eventId,
   filter,
   noContact,
+  sort,
   timezone,
   reviewBeforeLive,
   phoneOff = false,
@@ -149,6 +156,7 @@ export function People({
   eventId?: string;
   filter?: PeopleFilter;
   noContact?: boolean;
+  sort?: PeopleSort;
   timezone: string;
   reviewBeforeLive: boolean;
   phoneOff?: boolean;
@@ -159,26 +167,30 @@ export function People({
   const leads = peopleLeads(sessions, events, { timezone, reviewBeforeLive, phoneOff, now });
   const known = events.some(({ id }) => id === eventId);
   // ?filter= with an event keeps that event as the scope; otherwise ?event= picks a chip.
-  const chip: PeopleChip = filter ? filter : known ? `event:${eventId}` : 'all';
+  const chip: PeopleListChip = filter ? filter : known ? `event:${eventId}` : 'all';
   const scope = filter && known ? eventId : undefined;
 
   return (
-    <section className={`${styles.board} ${styles.peopleBoard}`} aria-label="People">
-      <div className={styles.boardHeader}>
-        <div className={styles.headingStart}>
-          <RepBack href="/dashboard" label="Today" />
-          <h1 className={styles.pageTitle}>People</h1>
+    <section className={styles.peopleScreen} aria-label="People">
+      <header className={styles.peopleHeading}>
+        <RepBack href="/dashboard" label="Today" />
+        <div>
+          <p className={styles.label}>
+            {leads.length} met · {leads.filter(peopleNeedsAction).length} to do
+          </p>
+          <h1 className={styles.screenTitle}>People</h1>
         </div>
-        {action}
-      </div>
+      </header>
       <LeadList
         owner={owner}
-        key={`${chip}:${scope ?? ''}:${Boolean(noContact)}`}
+        key={`${chip}:${scope ?? ''}:${Boolean(noContact)}:${sort ?? ''}`}
         leads={leads}
         events={events.map(({ id, name, event_date }) => ({ id, name, eventDate: event_date }))}
         chip={chip}
         scope={scope}
         noContact={noContact}
+        sort={sort}
+        tools={action}
       />
       {footer}
     </section>

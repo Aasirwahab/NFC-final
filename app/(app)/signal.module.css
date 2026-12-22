@@ -177,6 +177,7 @@
 
 .shell
   :is(p, li):is(:global(.text-sm), :global(.text-\[13px\]), :global(.text-\[14px\])):not(
+    .settingsFormCard p,
     :global([data-rep-preview]) *
   ) {
   font-size: 1rem;
@@ -2771,6 +2772,9 @@ details[open] > .portfolioSummary svg {
   ):not(
     .captureFields input,
     .peopleSearch input,
+    .peopleFind input,
+    .peopleSelects select,
+    .cardsScreen input[type='search'],
     .selectField select,
     :global([data-rep-preview]) *
   ) {
@@ -2893,4 +2897,946 @@ details[open] > .portfolioSummary svg {
 
 .todayBoard .nextUpExtras .inlineFollowup a {
   color: var(--signal-ink);
+}
+
+/* Work screens follow the same narrow canvas and grouped rows on phones and desktop. */
+.main:has(
+  > :is(.dashboard, .peopleScreen, .settingsScreen, .eventsScreen, .cardsScreen, .signalForms)
+) {
+  --signal-gutter: 12px;
+  width: min(100%, 430px);
+}
+
+.shell:has(.dashboard) .dock {
+  width: min(calc(100% - 24px), 406px);
+}
+
+.shell:has(.dashboard) button.newLead:not(:focus-visible) {
+  outline: 2px dotted var(--signal-new-lead);
+  outline-offset: 3px;
+}
+
+.dashboard,
+.todayBoard,
+.todayPanel,
+.peopleScreen,
+.eventsScreen,
+.cardsScreen {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 8px;
+}
+
+.dashboard .pageTitle {
+  font-size: 22px;
+  line-height: 1.1;
+}
+
+.dashboard .eventButton {
+  min-height: 44px;
+  margin-block: -8px -9px;
+  position: relative;
+  z-index: 1;
+}
+
+.dashboard .roundControl,
+.peopleHeading .roundControl,
+.settingsHeading .roundControl,
+.eventsHeading .roundControl {
+  border-color: var(--signal-hair);
+}
+
+.repliesWaiting {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid var(--signal-hair);
+  border-inline-start: 4px solid var(--signal-danger);
+  border-radius: 14px;
+  background: var(--signal-tile);
+  font-size: 14px;
+  text-align: start;
+}
+
+.repliesWaiting span {
+  text-decoration: underline;
+  font-size: 13px;
+}
+
+.todayBoard .nextUp {
+  gap: 3px;
+  animation: none;
+  border-color: var(--signal-stage);
+  border-radius: 18px;
+}
+
+.todayBoard .nextUp h2 {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.todayBoard .nextUpCompany {
+  font-size: 12px;
+}
+
+.todayBoard .nextUpReason {
+  margin-block: 2px 4px;
+  font-size: 15px;
+}
+
+.todayBoard :is(.nextUpPrimary, .nextUpCall) {
+  min-height: 44px;
+  font-size: 15px;
+}
+
+.todayBoard .nextUpCall {
+  width: 44px;
+  flex-basis: 44px;
+}
+
+.todayBoard .todayTabs {
+  padding: 0 2px;
+  border-color: var(--signal-hair);
+  background: var(--signal-tile);
+}
+
+.todayBoard .todayTab {
+  min-height: 44px;
+  padding-inline: 5px;
+  font-size: 11px;
+}
+
+.workList,
+.workList > ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+
+.workList details ul {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 0 8px 8px;
+}
+
+.workCard,
+.settingsCard,
+.todayWorkRow,
+.eventWorkCard,
+.folded {
+  min-width: 0;
+  border: 1px solid var(--signal-hair);
+  border-radius: 16px;
+  background: var(--signal-tile);
+}
+
+.todayWorkRow,
+.peopleWorkRow,
+.workRow,
+.settingsRow,
+.cardWorkRow {
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+
+.todayWorkRow {
+  min-height: 52px;
+  padding: 6px 12px;
+}
+
+.workRing {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+  border: 2px solid var(--signal-danger);
+  border-radius: 50%;
+}
+
+.workText,
+.settingsRow > span,
+.workRow > span {
+  display: block;
+  min-width: 0;
+  flex: 1;
+}
+
+.workText strong,
+.workText small {
+  display: block;
+  overflow: hidden;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workText strong {
+  font-size: 15px;
+}
+
+.workText small,
+.workRow small,
+.settingsRow small,
+.eventsHeading small,
+.cardWorkRow small {
+  display: block;
+  color: var(--signal-muted);
+  font-size: 13px;
+}
+
+.workText small svg {
+  display: inline;
+  margin-inline-end: 3px;
+}
+
+.workEnd {
+  flex: none;
+  color: var(--signal-muted);
+  font-size: 11px;
+}
+
+.workRow {
+  justify-content: space-between;
+  padding-block: 6px;
+  font-size: 14px;
+}
+
+.workRow > svg,
+.settingsRow > svg {
+  flex: none;
+  color: var(--signal-muted);
+}
+
+.workRow > a {
+  display: grid;
+  min-height: 44px;
+  place-items: center;
+  text-decoration: underline;
+}
+
+.workRow + .workRow,
+.workCard li + li,
+.settingsRow + .settingsRow,
+.foldedBody > li + li {
+  border-top: 1px solid var(--signal-hair);
+}
+
+.folded {
+  border-radius: 16px;
+}
+
+.folded > summary {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.folded > summary::-webkit-details-marker {
+  display: none;
+}
+
+.folded > summary::after {
+  flex: none;
+  color: var(--signal-muted);
+  content: '+';
+}
+
+.folded[open] > summary::after {
+  content: '−';
+}
+
+.folded[data-alert] > summary {
+  border-inline-start: 4px solid var(--signal-danger);
+  border-radius: inherit;
+}
+
+.folded[data-alert] > summary strong {
+  margin-inline-start: auto;
+  color: var(--signal-danger);
+  font-size: 12px;
+}
+
+.foldedBody {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding: 0 12px 12px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+
+.emptyWork {
+  padding: 12px;
+  color: var(--signal-muted);
+  font-size: 14px;
+  text-align: center;
+}
+
+.peopleScreen {
+  gap: 10px;
+}
+
+.peopleHeading,
+.settingsHeading,
+.eventsHeading {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.peopleHeading {
+  gap: 18px;
+  min-height: 64px;
+  padding-inline-start: 4px;
+}
+
+.peopleHeading .roundControl {
+  width: 56px;
+  min-height: 56px;
+  flex-basis: 56px;
+}
+
+.peopleHeading h1 {
+  font-size: 32px;
+}
+
+.peopleFind {
+  position: relative;
+}
+
+.peopleFind input {
+  width: 100%;
+  min-height: 56px;
+  padding: 0 50px 0 18px;
+  border: 1px solid var(--signal-hair);
+  border-radius: 30px;
+  background: var(--signal-tile);
+  font-size: 16px;
+}
+
+.peopleFind input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.peopleFind input::placeholder,
+.cardsScreen input::placeholder {
+  color: var(--signal-muted);
+}
+
+.peopleFind button {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 4px;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+}
+
+.peopleChips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 3px 0;
+  scrollbar-width: none;
+}
+
+.peopleChips button,
+.viewOptions button {
+  min-height: 48px;
+  padding: 0 16px;
+  border-color: var(--signal-hair);
+  font: 700 15px/1.2 var(--font-sans);
+  text-transform: none;
+  letter-spacing: normal;
+  flex: none;
+}
+
+.peopleChips :focus-visible {
+  outline-offset: -3px;
+}
+
+.peopleSelects {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.peopleSelects select {
+  width: 100%;
+  min-height: 52px;
+  padding: 0 10px;
+  border: 1px solid var(--signal-hair);
+  border-radius: 16px;
+  background: var(--signal-tile);
+  font-size: 16px;
+}
+
+.peopleScreen .workCard {
+  border-radius: 22px;
+}
+
+.peopleWorkRow {
+  min-height: 74px;
+  padding: 10px 14px;
+  border-radius: 14px;
+}
+
+.workStatus {
+  max-width: 28%;
+  color: var(--signal-ink);
+  font: 700 11px/1.25 var(--font-mono);
+  text-transform: uppercase;
+  text-align: end;
+}
+
+.workStatus[data-alert='true'] {
+  color: var(--signal-danger);
+}
+
+.viewOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.peopleScreen .peopleExport {
+  min-height: 52px;
+  border: 1px dashed var(--signal-hair);
+  border-radius: 16px;
+}
+
+.settingsScreen {
+  display: grid;
+  min-width: 0;
+  gap: 0;
+  padding-block: 2px 14px;
+}
+
+.settingsHeading {
+  margin-bottom: 10px;
+}
+
+.settingsHeading h1 {
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.settingsScreen h2 {
+  margin: 12px 4px 6px;
+}
+
+.settingsCard {
+  padding: 4px 14px;
+  border-radius: 22px;
+}
+
+.settingsRow {
+  min-height: 56px;
+  padding: 8px 0;
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.settingsRow .queueDot {
+  margin-inline-end: 2px;
+}
+
+.eventsHeading > :is(div, h1) {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.eventsHeading h1 {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.roundPill,
+.captureEvent {
+  display: grid;
+  min-height: 44px;
+  place-items: center;
+  padding: 0 14px;
+  border: 1px solid var(--signal-hair);
+  border-radius: var(--signal-control-radius);
+  background: var(--signal-tile);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.captureEvent {
+  background: var(--signal-ink);
+  color: var(--signal-ground);
+}
+
+.eventWorkCard,
+.eventsScreen .workCard > ul {
+  padding-inline: 12px;
+}
+
+.eventWorkCard .workRow,
+.eventsScreen .workCard .workRow {
+  min-height: 50px;
+}
+
+.eventSwitch {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 2px;
+  border: 1px solid var(--signal-hair);
+  border-radius: 24px;
+  background: var(--signal-tile);
+}
+
+.eventSwitch a {
+  display: grid;
+  min-height: 44px;
+  place-items: center;
+  border-radius: 24px;
+  color: var(--signal-muted);
+  font: 700 11px/1.25 var(--font-mono);
+  text-transform: uppercase;
+}
+
+.eventSwitch a[aria-current='page'] {
+  background: var(--signal-ink);
+  color: var(--signal-ground);
+}
+
+.workStats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 8px 6px;
+  text-align: center;
+}
+
+.workStats > div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.workStats dt {
+  color: var(--signal-muted);
+  font-size: 11px;
+}
+
+.workStats dd {
+  font-size: 20px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.cardNumbers {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-block: 12px;
+}
+
+.cardNumbers dd {
+  font-size: 24px;
+}
+
+.cardsList {
+  display: grid;
+  gap: 8px;
+}
+
+.cardWorkRow {
+  width: auto;
+  justify-content: space-between;
+  padding: 4px 12px;
+}
+
+.cardWorkRow .cardControl {
+  gap: 6px;
+}
+
+.cardWorkRow .cardControl span {
+  min-width: 0;
+}
+
+.inlineActionStatus,
+.inlineActionError {
+  padding-inline: 12px;
+  font-size: 13px;
+}
+
+.inlineActionError {
+  color: var(--signal-danger);
+}
+
+.signalForms input:not([type='checkbox'], [type='radio'], [type='hidden'], [type='file']),
+.signalForms :is(textarea, select) {
+  min-height: 44px;
+  font-size: 16px;
+}
+
+@media (max-width: 350px) {
+  .score {
+    gap: 4px 8px;
+    padding-inline: 8px;
+  }
+
+  .peopleWorkRow {
+    gap: 8px;
+    padding-inline: 8px;
+  }
+}
+
+.shell .todayHeader .pageTitle {
+  font-size: 22px;
+}
+
+.shell .peopleHeading .screenTitle {
+  font-size: 32px;
+}
+
+.shell .settingsHeading h1,
+.shell .cardsScreen .screenTitle {
+  font-size: 26px;
+}
+
+.shell .eventsHeading h1 {
+  font-size: 20px;
+  line-height: 1.15;
+}
+
+.main:has(> :is(.dashboard, .peopleScreen)) {
+  --signal-gutter: 14px;
+}
+
+.shell:has(.dashboard) .dock {
+  width: min(calc(100% - 28px), 402px);
+}
+
+.shell .peopleFind input[type='search'] {
+  height: 56px;
+  min-height: 56px;
+  border-color: var(--signal-hair);
+  border-radius: 30px;
+}
+
+.shell .peopleSelects select {
+  height: 52px;
+  min-height: 52px;
+  border-color: var(--signal-hair);
+  font-weight: 700;
+}
+
+.shell .peopleChips button[aria-pressed='false'],
+.shell .viewOptions button[aria-pressed='false'] {
+  background: var(--signal-tile);
+}
+
+.shell :is(.peopleChips, .viewOptions) button {
+  min-height: 48px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.peopleWorkRow .avatar {
+  width: 42px;
+  height: 42px;
+  flex-basis: 42px;
+  border: 2px solid var(--signal-ground);
+}
+
+.cardsScreen {
+  gap: 10px;
+}
+
+.cardsScreen .cardNumbers {
+  padding: 14px;
+  border-radius: 22px;
+}
+
+.cardsScreen .workCard {
+  border-radius: 22px;
+  padding-inline: 14px;
+}
+
+.cardsScreen .cardNumbers dt {
+  font-size: 13px;
+}
+
+.shell .cardsScreen input[type='search'] {
+  min-height: 46px;
+  border-color: var(--signal-hair);
+  border-radius: 14px;
+}
+
+.cardWorkRow {
+  padding: 6px 0;
+}
+
+.shell .cardWorkRow a.cardControl {
+  width: 100%;
+  min-height: 44px;
+  padding-inline: 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+  font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.shell .cardWorkRow a.cardControl svg {
+  flex: none;
+  color: var(--signal-muted);
+}
+
+.shell .cardWorkRow button.cardControl {
+  min-height: 44px;
+  border: 1px solid var(--signal-hair);
+  background: transparent;
+  color: var(--signal-danger);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.shell .eventSwitch a {
+  letter-spacing: 0.08em;
+}
+
+.eventPreparation {
+  padding: 2px 12px;
+  border-radius: 16px;
+}
+
+.eventPreparation > div,
+.eventField {
+  display: grid;
+  gap: 4px;
+  padding-block: 8px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.eventPreparation dd,
+.eventPreparation .readOnlyValue {
+  min-height: 44px;
+  padding: 8px 11px;
+  border: 1px solid var(--signal-field);
+  border-radius: 12px;
+  color: var(--signal-muted);
+  font-size: 16px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.eventPreparation .readOnlyValue {
+  min-height: 66px;
+}
+
+.eventReadiness {
+  color: var(--signal-muted);
+  font-size: 13px;
+}
+
+.resultsGroup {
+  display: grid;
+  gap: 4px;
+}
+
+.resultsGroup h2 {
+  padding-inline: 4px;
+}
+
+.resultsGroup .eventWorkCard {
+  padding-inline: 12px;
+}
+
+.resultsGroup .workRow {
+  min-height: 40px;
+}
+
+.main:has(> .dashboard) {
+  padding-block-start: 13px;
+}
+
+.todayBoard {
+  gap: 9px;
+}
+
+.shell .eventsScreen .eventField label[for] {
+  color: var(--signal-ink);
+  font: 500 14px/1.3 var(--font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.settingsFormCard {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--signal-hair);
+  border-radius: 22px;
+  background: var(--signal-tile);
+  overflow-wrap: anywhere;
+}
+
+.settingsFormFields {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  margin-block-start: 8px;
+}
+
+.settingsHelp {
+  min-width: 0;
+  color: var(--signal-muted);
+  font-size: 13px;
+}
+
+.settingsHelp summary {
+  display: list-item;
+  min-height: 44px;
+  padding-block: 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.settingsHelp p {
+  margin-block-end: 6px;
+}
+
+.shell .settingsFormCard label:is([for]) {
+  font: 500 14px/1.3 var(--font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.shell .settingsFormCard input:placeholder-shown::placeholder,
+.shell .settingsFormCard textarea::placeholder {
+  color: var(--signal-muted);
+}
+
+.shell button.eventSubmit:disabled {
+  background: var(--signal-raised);
+  color: var(--signal-muted);
+  opacity: 1;
+}
+
+.profilePhoto {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+}
+
+.profilePhoto :is(img, .photoInitials) {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.profilePhoto .photoInitials {
+  display: grid;
+  place-items: center;
+  background: var(--signal-ink);
+  color: var(--signal-ground);
+  font-weight: 700;
+}
+
+.profilePhoto small {
+  display: block;
+  color: var(--signal-muted);
+  font-size: 13px;
+}
+
+.profilePhoto > :is(details, p) {
+  grid-column: 1 / -1;
+}
+
+.strictRow {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.strictRow span span {
+  font-size: 13px;
+}
+
+.followupChannel {
+  display: flex;
+  min-height: 60px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.followupChannel + .followupChannel {
+  border-top: 1px solid var(--signal-hair);
+}
+
+.shell .followupChannel label {
+  display: flex;
+  min-height: 44px;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  font: 500 15px/1.3 var(--font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.followupChannel input {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+
+.folded > .portfolioWorkRow {
+  min-height: 60px;
+  padding-inline: 14px;
+}
+
+.portfolioWorkRow small {
+  display: block;
+  color: var(--signal-muted);
+  font-size: 13px;
+}
+
+.accountSignOut {
+  border-top: 1px solid var(--signal-hair);
+}
+
+.shell .accountSignOut button {
+  width: 100%;
+  min-height: 44px;
+  color: var(--signal-ink);
+  font-size: 15px;
+  text-align: start;
+  text-decoration: none;
+}
+
+.settingsFormFields[data-leading='false'] {
+  margin-block-start: 0;
 }

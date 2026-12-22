@@ -16,10 +16,57 @@ import styles from '../signal.module.css';
  * event id), never a name, company or search text; the return position is the lead's own id
  * in the fragment, which never reaches the server.
  */
-export type PeopleFilter = Exclude<(typeof groupChips)[number]['key'], 'all'>;
-export type PeopleNav = { chip: PeopleChip; scope?: string; noContact?: boolean };
+export type PeopleFilter = Exclude<(typeof groupChips)[number]['key'], 'all'> | 'to-do';
+export type PeopleListChip = PeopleChip | 'to-do';
+export type PeopleSort = 'next' | 'latest' | 'name';
+export type PeopleNav = {
+  chip: PeopleListChip;
+  scope?: string;
+  noContact?: boolean;
+  sort?: PeopleSort;
+};
 
-const filterKeys: readonly string[] = groupChips.map(({ key }) => key).filter((k) => k !== 'all');
+export function parsePeopleSort(value: unknown): PeopleSort | undefined {
+  return value === 'next' || value === 'latest' || value === 'name' ? value : undefined;
+}
+
+export function peopleNeedsAction(lead: PeopleLead) {
+  if (lead.status === 'Reply now' || lead.stage === 'Requested' || lead.stage === 'Replied')
+    return true;
+  if (lead.stage && ['Closed', 'Booked', 'Sent', 'Met'].includes(lead.stage)) return false;
+  return Boolean(
+    lead.noContact || lead.attention || lead.stage === 'Ready' || lead.group === 'hot',
+  );
+}
+
+export function peopleChipMatches(lead: PeopleLead, chip: PeopleListChip) {
+  return chip === 'to-do' ? peopleNeedsAction(lead) : chipMatches(lead, chip);
+}
+
+function actionRank(lead: PeopleLead) {
+  if (lead.status === 'Reply now' || lead.stage === 'Requested' || lead.stage === 'Replied')
+    return 0;
+  if (peopleNeedsAction(lead)) return 1;
+  return lead.stage === 'Booked' ? 2 : 3;
+}
+
+export function sortPeople(leads: PeopleLead[], sort: PeopleSort) {
+  return [...leads].sort(
+    (a, b) =>
+      (sort === 'name'
+        ? a.name.localeCompare(b.name)
+        : sort === 'next'
+          ? actionRank(a) - actionRank(b)
+          : 0) ||
+      b.registeredAt - a.registeredAt ||
+      a.id.localeCompare(b.id),
+  );
+}
+
+const filterKeys: readonly string[] = [
+  'to-do',
+  ...groupChips.map(({ key }) => key).filter((k) => k !== 'all'),
+];
 
 export function parsePeopleFilter(value: unknown): PeopleFilter | undefined {
   return typeof value === 'string' && filterKeys.includes(value)
@@ -33,6 +80,7 @@ export function parsePeopleNav(params: {
   event?: unknown;
   filter?: unknown;
   noContact?: unknown;
+  sort?: unknown;
 }): PeopleNav | null {
   if (params.from !== 'people') return null;
   const event = z.uuid().safeParse(params.event).data;
@@ -41,11 +89,13 @@ export function parsePeopleNav(params: {
     ? { chip: filter, ...(event ? { scope: event } : {}) }
     : { chip: event ? `event:${event}` : 'all' };
   if (params.filter === 'no-contact' || params.noContact === '1') nav.noContact = true;
+  const sort = parsePeopleSort(params.sort);
+  if (sort) nav.sort = sort;
   return nav;
 }
 
 /** The same shape People's own page reads: ?filter= with an optional ?event= scope, or ?event=. */
-export function peopleQuery({ chip, scope, noContact }: PeopleNav): string {
+export function peopleQuery({ chip, scope, noContact, sort }: PeopleNav): string {
   const query = new URLSearchParams();
   if (chip.startsWith('event:')) {
     const id = z.uuid().safeParse(chip.slice('event:'.length)).data;
@@ -59,6 +109,7 @@ export function peopleQuery({ chip, scope, noContact }: PeopleNav): string {
     if (query.has('filter')) query.set('noContact', '1');
     else query.set('filter', 'no-contact');
   }
+  if (sort) query.set('sort', sort);
   return query.toString();
 }
 
@@ -78,7 +129,9 @@ export function leadHref(id: string, nav: PeopleNav) {
 
 export function matchesPeopleList(lead: PeopleLead, { chip, scope, noContact }: PeopleNav) {
   return (
-    chipMatches(lead, chip) && (!scope || lead.eventId === scope) && (!noContact || lead.noContact)
+    peopleChipMatches(lead, chip) &&
+    (!scope || lead.eventId === scope) &&
+    (!noContact || lead.noContact)
   );
 }
 
@@ -100,7 +153,9 @@ export function nextContact(
   nav: PeopleNav,
 ): NextContactState {
   const scoped = leads.filter((lead) => matchesPeopleList(lead, nav));
-  const ordered = eventSections(scoped, events).flatMap((section) => section.leads);
+  const ordered = nav.sort
+    ? sortPeople(scoped, nav.sort)
+    : eventSections(scoped, events).flatMap((section) => section.leads);
   const index = ordered.findIndex(({ id }) => id === currentId);
   if (index < 0) {
     return { position: null, total: ordered.length, next: ordered[0]?.id ?? null };
@@ -155,7 +210,7 @@ export function peopleListName(
 ) {
   const eventId = chip.startsWith('event:') ? chip.slice('event:'.length) : scope;
   const eventName = eventId ? eventNames.get(eventId) : undefined;
-  const label = groupChips.find(({ key }) => key === chip)?.label;
+  const label = chip === 'to-do' ? 'Needs you' : groupChips.find(({ key }) => key === chip)?.label;
   if (noContact)
     return ['No contact', chip !== 'all' && label, eventName].filter(Boolean).join(' · ');
   if (label && chip !== 'all') return eventName ? `${label} · ${eventName}` : label;

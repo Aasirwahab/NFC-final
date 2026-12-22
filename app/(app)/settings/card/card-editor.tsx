@@ -2,16 +2,18 @@
 
 import { useState, type ComponentProps, type FormEvent } from 'react';
 import { CardPreview } from '../card-preview';
-import { BusinessForm, ProfileForm } from '../settings-forms';
+import { ProfileForm } from '../settings-forms';
 import styles from '../../signal.module.css';
 
 export function CardEditor({
   profile,
   business,
+  live = false,
 }: {
+  live?: boolean;
   profile: ComponentProps<typeof ProfileForm>['profile'];
   business:
-    | (NonNullable<ComponentProps<typeof BusinessForm>['business']> & { logo_url: string | null })
+    | (NonNullable<ComponentProps<typeof ProfileForm>['business']> & { logo_url: string | null })
     | null;
 }) {
   const [draft, setDraft] = useState({
@@ -42,31 +44,37 @@ export function CardEditor({
 
   return (
     <div className={styles.signalScreen} onInput={updatePreview}>
-      <section aria-labelledby="public-card-preview">
-        <h2 id="public-card-preview" className={`${styles.label} mb-2`}>
-          Preview
-        </h2>
-        <CardPreview
-          name={draft.full_name}
-          title={draft.title}
-          company={draft.company_name}
-          photoUrl={profile?.photo_url}
-          logoUrl={business?.logo_url}
-        >
-          {contact.length ? (
-            <dl className="mt-3 grid gap-2">
-              {contact.map(([label, value]) => (
-                <div key={label}>
-                  <dt className={styles.label}>{label}</dt>
-                  <dd>{value}</dd>
-                </div>
-              ))}
-            </dl>
+      <ProfileForm profile={profile} business={business} />
+      <details className={styles.folded}>
+        <summary>
+          Card preview{' '}
+          {live ? (
+            <span className={styles.label} data-status="Live">
+              Card live
+            </span>
           ) : null}
-        </CardPreview>
-      </section>
-      <ProfileForm profile={profile} />
-      <BusinessForm business={business} />
+        </summary>
+        <div className={styles.foldedBody}>
+          <CardPreview
+            name={draft.full_name}
+            title={draft.title}
+            company={draft.company_name}
+            photoUrl={profile?.photo_url}
+            logoUrl={business?.logo_url}
+          >
+            {contact.length ? (
+              <dl className="mt-3 grid gap-2">
+                {contact.map(([label, value]) => (
+                  <div key={label}>
+                    <dt className={styles.label}>{label}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : null}
+          </CardPreview>
+        </div>
+      </details>
     </div>
   );
 }

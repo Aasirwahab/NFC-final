@@ -2,11 +2,20 @@
 
 import { useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus } from 'lucide-react';
+import { Mic } from 'lucide-react';
 import { apiSend } from '@/lib/http/client';
 import styles from './signal.module.css';
 
-export function DockActions({ children }: { children: (button: ReactNode) => ReactNode }) {
+export function DockActions({
+  children,
+  eventId,
+  label,
+}: {
+  children?: (button: ReactNode) => ReactNode;
+  eventId?: string;
+  label?: string;
+}) {
+  const filed = useRef(false);
   const router = useRouter();
   const pendingId = useRef<string | null>(null);
   const created = useRef<string | null>(null);
@@ -27,12 +36,18 @@ export function DockActions({ children }: { children: (button: ReactNode) => Rea
         });
         created.current = id;
       }
+      if (eventId && !filed.current) {
+        await apiSend(`/api/sessions/${created.current}/event`, 'POST', { event_id: eventId });
+        filed.current = true;
+      }
       router.push(`/sessions/${created.current}/edit`);
     } catch {
       setError(
-        created.current
-          ? 'Could not open the lead. Tap New lead to try again.'
-          : 'Could not create the lead. Tap New lead to try again.',
+        created.current && eventId && !filed.current
+          ? 'Lead saved. Tap Capture someone to retry adding it to this event.'
+          : created.current
+            ? 'Could not open the lead. Try again.'
+            : 'Could not create the lead. Try again.',
       );
     } finally {
       creating.current = false;
@@ -40,27 +55,29 @@ export function DockActions({ children }: { children: (button: ReactNode) => Rea
     }
   }
 
+  const button = (
+    <button
+      type="button"
+      className={label ? styles.captureEvent : styles.newLead}
+      aria-label={label ?? 'New lead'}
+      aria-busy={busy}
+      onClick={() => void createLead()}
+      disabled={busy}
+    >
+      {label ?? (busy ? <span aria-hidden="true">…</span> : <Mic size={25} aria-hidden="true" />)}
+    </button>
+  );
+
   return (
     <>
-      {children(
-        <button
-          type="button"
-          className={styles.newLead}
-          aria-label="New lead"
-          aria-busy={busy}
-          onClick={() => void createLead()}
-          disabled={busy}
-        >
-          {busy ? <span aria-hidden="true">…</span> : <Plus size={25} aria-hidden="true" />}
-        </button>,
-      )}
+      {children ? children(button) : button}
       {busy ? (
-        <span role="status" className={styles.dockStatus}>
+        <span role="status" className={label ? styles.inlineActionStatus : styles.dockStatus}>
           Creating lead…
         </span>
       ) : null}
       {error ? (
-        <p role="alert" className={styles.dockError}>
+        <p role="alert" className={label ? styles.inlineActionError : styles.dockError}>
           {error}
         </p>
       ) : null}

@@ -9,7 +9,7 @@ import { parseFollowupPrefs } from '@/lib/domain/followup-prefs';
 import { SetupButton } from '../rep-header-actions';
 import { ShowQr } from '@/components/show-qr';
 import styles from '../signal.module.css';
-import { parsePeopleFilter } from './next-contact';
+import { parsePeopleFilter, parsePeopleSort } from './next-contact';
 import { People } from './people-board';
 
 export const metadata = { title: 'People' };
@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function PeoplePage({ searchParams }: PageProps<'/people'>) {
   const rep = await requireRep();
-  const { event, filter, noContact } = await searchParams;
+  const { event, filter, noContact, sort } = await searchParams;
   const eventId = z.uuid().safeParse(event).data;
   const [events, profile, sessions] = await Promise.all([
     listEvents(rep.userId),
@@ -39,6 +39,7 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
       events={events}
       eventId={eventId}
       filter={parsePeopleFilter(filter)}
+      sort={parsePeopleSort(sort)}
       noContact={filter === 'no-contact' || noContact === '1'}
       action={
         <div className={styles.todayTools}>

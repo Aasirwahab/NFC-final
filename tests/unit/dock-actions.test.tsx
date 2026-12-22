@@ -42,3 +42,31 @@ it('ignores a second tap in flight and retries with the same lead id', async () 
   expect(send).toHaveBeenCalledTimes(2);
   expect(push).toHaveBeenCalledTimes(2);
 });
+
+it('retries filing in the selected event without creating another lead', async () => {
+  send.mockReset();
+  push.mockClear();
+  send.mockResolvedValueOnce({ id: 'fictional' });
+  send.mockRejectedValueOnce(new Error('Fictional move failure'));
+  send.mockResolvedValueOnce({});
+  let tap!: () => void;
+  function Probe() {
+    const dock = DockActions({ eventId: 'event-id', label: 'Capture someone' });
+    const children = Children.toArray(dock.props.children);
+    const button = children.find((child) => isValidElement(child) && child.type === 'button');
+    if (isValidElement<{ onClick: typeof tap }>(button)) tap = button.props.onClick;
+    return dock;
+  }
+  renderToStaticMarkup(<Probe />);
+  tap();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(push).not.toHaveBeenCalled();
+  tap();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(send.mock.calls).toEqual([
+    ['/api/sessions', 'POST', { session_id: expect.any(String) }],
+    ['/api/sessions/fictional/event', 'POST', { event_id: 'event-id' }],
+    ['/api/sessions/fictional/event', 'POST', { event_id: 'event-id' }],
+  ]);
+  expect(push).toHaveBeenCalledExactlyOnceWith('/sessions/fictional/edit');
+});

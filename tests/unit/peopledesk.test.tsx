@@ -152,3 +152,26 @@ describe('private search navigation', () => {
     expect(searchPosition('repA', nav, id(1))).toBeNull();
   });
 });
+
+describe('People sorting and event scope', () => {
+  it('puts requests first and keeps the chosen order in the next-contact links', () => {
+    const rows = [
+      lead(1, EVENT_A, { name: 'Zoe', stage: 'Sent' }),
+      lead(2, EVENT_A, { name: 'Mina', stage: 'Requested' }),
+      lead(3, EVENT_A, { name: 'Ali', stage: 'Ready' }),
+    ];
+    expect(nextContact(rows, events, id(2), { chip: 'all', sort: 'next' })).toEqual({
+      position: 1,
+      total: 3,
+      next: id(3),
+    });
+    expect(nextContact(rows, events, id(3), { chip: 'all', sort: 'name' }).next).toBe(id(2));
+    expect(leadHref(id(3), { chip: 'all', sort: 'name' })).toContain('&sort=name');
+  });
+
+  it('preserves the event when No contact is the selected chip', () => {
+    const nav = { chip: `event:${EVENT_A}` as const, noContact: true };
+    expect(peopleHref(nav)).toBe(`/people?event=${EVENT_A}&filter=no-contact`);
+    expect(parsePeopleNav({ from: 'people', event: EVENT_A, filter: 'no-contact' })).toEqual(nav);
+  });
+});

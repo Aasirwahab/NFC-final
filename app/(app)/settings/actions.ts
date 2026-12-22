@@ -62,8 +62,8 @@ export async function savePitchVoiceAction(
   // Turning review ON must not pull pages that are already live back to the holding page,
   // so the switch happens inside enable_review_before_live (approve what is live and set
   // the flag in one transaction). Here only the voice is saved.
-  const turningOn = parsed.data.review_before_live && !!before && !before.review_before_live;
-  const { review_before_live: _wanted, ...voice } = parsed.data;
+  const { review_before_live, ...voice } = parsed.data;
+  const turningOn = review_before_live && !!before && !before.review_before_live;
   const row = turningOn ? voice : parsed.data;
 
   // Update, not upsert: a rep with no profile yet has nothing to attach a voice to.
@@ -80,7 +80,7 @@ export async function savePitchVoiceAction(
   }
 
   revalidatePath('/settings');
-  revalidatePath('/settings/privacy');
+  revalidatePath('/settings/page-writing');
   revalidatePath('/settings/portfolio');
   return { saved: true };
 }
@@ -336,6 +336,7 @@ export async function savePlaybookAction(
 
   revalidatePath('/settings');
   revalidatePath('/settings/portfolio');
+  revalidatePath('/settings/topics');
   return { saved: true };
 }
 
@@ -350,6 +351,7 @@ export async function deletePlaybookAction(formData: FormData): Promise<void> {
     .eq('user_id', rep.userId);
   revalidatePath('/settings');
   revalidatePath('/settings/portfolio');
+  revalidatePath('/settings/topics');
 }
 
 /** Each rep owns the optional form shown on their prospect note page. */
@@ -374,7 +376,7 @@ export async function saveContactFormAction(
   if (error) return { error: 'Could not save your contact form.' };
   if (!data?.length) return { error: 'Save your name first, then set your contact form.' };
   revalidatePath('/settings');
-  revalidatePath('/settings/card');
+  revalidatePath('/settings/page-writing');
   return { saved: true };
 }
 

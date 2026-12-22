@@ -1,10 +1,10 @@
 import { getProfile } from '@/lib/db/rep';
 import { requireRep } from '@/lib/db/server';
 import { SetupHeading } from '../setup-elements';
-import { FollowupForm } from '../settings-forms';
+import { FollowupFirstCard, FollowupForm } from '../settings-forms';
 import styles from '../../signal.module.css';
 
-export const metadata = { title: 'How I follow up' };
+export const metadata = { title: 'Follow-up' };
 export const dynamic = 'force-dynamic';
 
 export default async function FollowupPage() {
@@ -13,8 +13,16 @@ export default async function FollowupPage() {
 
   return (
     <div className={`${styles.signalScreen} ${styles.signalForms}`}>
-      <SetupHeading>How I follow up</SetupHeading>
+      <SetupHeading>Follow-up</SetupHeading>
       <FollowupForm profile={profile} />
+      {profile?.followup_prefs === null ? (
+        <details className={styles.folded}>
+          <summary>Quick setup</summary>
+          <div className={styles.foldedBody}>
+            <FollowupFirstCard bookingUrl={profile.booking_url} />
+          </div>
+        </details>
+      ) : null}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import 'server-only';
 import { readMany } from '@/lib/db/read';
-import { getBusinessProfile, getProfile } from '@/lib/db/rep';
+import { getBusinessProfile, getProfile, parseNiches } from '@/lib/db/rep';
 import { serviceClient } from '@/lib/db/service';
 import { loadShowcase } from '@/lib/db/showcase';
 import { portfolioSections } from '@/lib/rep/portfolio';
@@ -40,4 +40,14 @@ export async function loadPortfolio(userId: string) {
     showcase,
     sections,
   };
+}
+
+export async function loadTopicSuggestions(userId: string, playbook: { problem: string }[]) {
+  const { data } = await serviceClient().from('events').select('niches').eq('user_id', userId);
+  const existing = new Set(playbook.map(({ problem }) => problem.trim().toLowerCase()));
+  return [
+    ...new Set(
+      (data ?? []).flatMap(({ niches }) => parseNiches(niches).flatMap(({ problems }) => problems)),
+    ),
+  ].filter((problem) => !existing.has(problem.trim().toLowerCase()));
 }

@@ -13,14 +13,13 @@ export const tabs = [
 
 export function RepNav() {
   const pathname = usePathname();
-  if (pathname.startsWith('/sessions/')) return null;
+  if (pathname !== '/dashboard') return null;
 
   function tab({ href, label, Icon }: (typeof tabs)[number]) {
     const selected = pathname === href || pathname.startsWith(`${href}/`);
     return (
-      <Link href={href} aria-current={selected ? 'page' : undefined}>
+      <Link href={href} aria-label={label} aria-current={selected ? 'page' : undefined}>
         <Icon size={20} aria-hidden="true" />
-        {label}
       </Link>
     );
   }

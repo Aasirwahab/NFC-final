@@ -97,20 +97,39 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
         due={due}
         followups={followups}
       />
-      {steps ? <FirstRunChecklist steps={steps} /> : null}
-      {!requestsRead.ok ? <PanelError label="Reply now" /> : null}
-
-      {sharedRead.ok ? (
-        <SharedDetailsList initial={sharedDetails} className={signal.todayCard} />
-      ) : (
-        <PanelError label="Shared details" />
-      )}
-
-      {!removalsRead.ok ? <PanelError label="Prospect removals" /> : null}
+      {bookings.length ? (
+        <details className={signal.folded}>
+          <summary>Meetings · {bookings.length}</summary>
+          <ul className={signal.foldedBody}>
+            {bookings.map((b) => (
+              <li key={b.id} className={signal.workRow}>
+                <span>
+                  <bdi>{b.name ?? b.email ?? 'Someone'}</bdi>
+                  <small>{formatInZone(b.startsAt, timezone)}</small>
+                </span>
+                {b.sessionId ? (
+                  <Link href={`/sessions/${b.sessionId}/edit`}>Conversation</Link>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      {sharedDetails.length ? (
+        <details className={signal.folded}>
+          <summary>Shared details · {sharedDetails.length}</summary>
+          <div className={signal.foldedBody}>
+            <SharedDetailsList initial={sharedDetails} />
+          </div>
+        </details>
+      ) : null}
       {removals.length > 0 ? (
-        <section className={signal.todayCard} aria-label="Prospect removals">
-          <h2 className="text-ink text-base font-semibold">Prospect removals</h2>
-          <ul className="text-ink-2 mt-2 flex flex-col gap-1.5 text-sm">
+        <details className={signal.folded} data-alert={removals.some((item) => item.restorable)}>
+          <summary>
+            <span>Prospect removals · {removals.length}</span>
+            {removals.some((item) => item.restorable) ? <strong>Restore</strong> : null}
+          </summary>
+          <ul className={signal.foldedBody}>
             {removals.map((removal) => (
               <li key={removal.id}>
                 {removal.status === 'pending'
@@ -135,40 +154,22 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
               </li>
             ))}
           </ul>
-        </section>
+        </details>
       ) : null}
-
-      {!bookingsRead.ok ? <PanelError label="Upcoming bookings" /> : null}
-      {bookings.length > 0 ? (
-        <section className={signal.todayCard}>
-          <h2 className="text-ink text-base font-semibold">
-            Upcoming bookings · {bookings.length}
-          </h2>
-          <ul className="mt-2 flex flex-col gap-1.5 text-sm">
-            {bookings.map((b) => (
-              <li key={b.id} className="flex flex-wrap items-baseline justify-between gap-x-3">
-                <span className="text-ink">
-                  <bdi>{b.name ?? b.email ?? 'Someone'}</bdi>
-                </span>
-                <span className="text-ink-2">
-                  {formatInZone(b.startsAt, timezone)}
-                  {b.sessionId ? (
-                    <>
-                      {' · '}
-                      <Link
-                        href={`/sessions/${b.sessionId}/edit`}
-                        className="underline underline-offset-2"
-                      >
-                        Conversation
-                      </Link>
-                    </>
-                  ) : null}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
+      {steps?.some(({ done }) => !done) ? (
+        <details className={signal.folded}>
+          <summary>
+            First steps · {steps.filter(({ done }) => done).length} of {steps.length} done
+          </summary>
+          <div className={signal.foldedBody}>
+            <FirstRunChecklist steps={steps} />
+          </div>
+        </details>
       ) : null}
+      {!requestsRead.ok ? <PanelError label="Replies" /> : null}
+      {!sharedRead.ok ? <PanelError label="Shared details" /> : null}
+      {!removalsRead.ok ? <PanelError label="Prospect removals" /> : null}
+      {!bookingsRead.ok ? <PanelError label="Meetings" /> : null}
     </div>
   );
 }
@@ -193,9 +194,14 @@ async function panel<T>(tag: string, read: () => Promise<T>): Promise<PanelRead<
 
 function PanelError({ label }: { label: string }) {
   return (
-    <section className={signal.todayCard} aria-label={label} role="status">
-      <h2 className="text-ink text-base font-semibold">{label}</h2>
-      <p className="text-ink-3 mt-1 text-sm">Couldn&rsquo;t load this right now.</p>
-    </section>
+    <details className={signal.folded} data-alert aria-label={label}>
+      <summary>
+        <span>{label}</span>
+        <strong>Couldn&rsquo;t load</strong>
+      </summary>
+      <p className={signal.foldedBody} role="status">
+        Refresh Today to try again.
+      </p>
+    </details>
   );
 }

@@ -25,6 +25,7 @@ type Card = {
 export function CardsOverview({ batches, cards }: { batches: Batch[]; cards: Card[] }) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
+  const guide = useRef<HTMLDetailsElement>(null);
   const submitting = useRef(false);
   const focusAfterSubmit = useRef<HTMLAnchorElement | HTMLButtonElement | null>(null);
   const dialogId = useId();
@@ -51,6 +52,19 @@ export function CardsOverview({ batches, cards }: { batches: Batch[]; cards: Car
       focusAfterSubmit.current = null;
     }
   }, [confirmation]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    function openGuide() {
+      if (window.location.hash === '#tap-guide' && guide.current) {
+        guide.current.open = true;
+        guide.current.scrollIntoView({ block: 'start' });
+      }
+    }
+    openGuide();
+    window.addEventListener('hashchange', openGuide);
+    return () => window.removeEventListener('hashchange', openGuide);
+  }, []);
 
   function cancelMarkLost() {
     if (submitting.current) return;
@@ -101,45 +115,25 @@ export function CardsOverview({ batches, cards }: { batches: Batch[]; cards: Car
 
   return (
     <>
-      <section className={`${styles.tile} ${styles.cardStock}`} aria-label="Card stock">
-        <div>
-          <p className={styles.label}>In stock</p>
-          <p className={`${styles.number} ${styles.stockNumber}`}>
-            {inStock}
-            <span className={styles.stockTotal}>
-              <span aria-hidden="true"> / </span>
-              <span className="sr-only"> of </span>
-              {current.length}
-            </span>
-          </p>
-        </div>
-        <dl className={styles.stockBreakdown}>
-          <div>
-            <dt className={styles.label}>Assigned</dt>
-            <dd className={styles.number}>{handedOut}</dd>
+      <dl
+        className={`${styles.workCard} ${styles.workStats} ${styles.cardNumbers}`}
+        aria-label="Card stock"
+      >
+        {(
+          [
+            ['In stock', inStock],
+            ['Assigned', handedOut],
+            ['Lost', lostCount],
+          ] as const
+        ).map(([label, count]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{count}</dd>
           </div>
-          <div>
-            <dt className={styles.label}>Lost</dt>
-            <dd className={styles.number}>{lostCount}</dd>
-          </div>
-        </dl>
-      </section>
+        ))}
+      </dl>
 
-      <section className={`${styles.tile} grid justify-items-start gap-3`}>
-        <CardCodeLookup className="w-full" />
-        <ShowQr label="My QR" variant="secondary" />
-      </section>
-
-      <section className="grid gap-2" aria-labelledby="card-list-heading">
-        <h2 id="card-list-heading" className={styles.label}>
-          Your cards
-        </h2>
-        {handedOut > 0 && (
-          <p className="text-ink-2 text-sm">
-            Unused card still with you? Tap the name → Details → Put this card back in stock. Mark
-            lost permanently retires the card and removes the lead from your active list.
-          </p>
-        )}
+      <section className={styles.cardsList} aria-label="Your cards">
         {cards.length > 0 ? (
           <input
             type="search"
@@ -162,7 +156,7 @@ export function CardsOverview({ batches, cards }: { batches: Batch[]; cards: Car
             (query ? `${matches.length} ${matches.length === 1 ? 'card' : 'cards'} found.` : null)}
         </div>
         {query && matches.length === 0 ? <p>No cards match this code.</p> : null}
-        <ul className="grid gap-2">
+        <ul className={styles.workCard}>
           {matches.map((card) => {
             const code = printedCode(card.code);
             const lost = card.status === 'voided';
@@ -170,10 +164,7 @@ export function CardsOverview({ batches, cards }: { batches: Batch[]; cards: Car
             const leadUnavailable = assigned && !card.session;
             const unavailableId = `${dialogId}-unavailable-${card.code}`;
             return (
-              <li
-                key={card.code}
-                className={`${styles.tile} flex flex-wrap items-center justify-between gap-x-4 gap-y-2`}
-              >
+              <li key={card.code} className={styles.cardWorkRow}>
                 <div className="min-w-0 flex-[1_1_8rem]">
                   <Link
                     href={
@@ -184,37 +175,31 @@ export function CardsOverview({ batches, cards }: { batches: Batch[]; cards: Car
                     prefetch={false}
                     className={`${styles.cardControl} font-semibold`}
                   >
-                    {assigned
-                      ? card.session
-                        ? leadLabel(card.session)
-                        : 'Lead unavailable'
-                      : code}{' '}
+                    <span>
+                      {code}
+                      {assigned ? (
+                        <small
+                          id={leadUnavailable ? unavailableId : undefined}
+                          data-status={leadUnavailable ? undefined : 'Live'}
+                        >
+                          {card.session ? (
+                            <>
+                              Assigned to <bdi>{leadLabel(card.session)}</bdi>
+                            </>
+                          ) : (
+                            'Lead unavailable'
+                          )}
+                        </small>
+                      ) : (
+                        <small>
+                          {lost ? 'Lost' : card.verified ? 'In stock' : 'Awaiting verification'}
+                        </small>
+                      )}
+                    </span>
                     <ChevronRight size={16} aria-hidden="true" />
                   </Link>
-                  {!lost ? (
-                    <p className={`text-ink-2 wrap-anywhere ${assigned ? 'font-mono' : ''}`}>
-                      {assigned
-                        ? `Card ${code}`
-                        : card.verified
-                          ? 'In stock'
-                          : 'Awaiting verification'}
-                    </p>
-                  ) : null}
-                  {leadUnavailable ? (
-                    <p id={unavailableId} className="text-ink-2">
-                      Lead unavailable
-                    </p>
-                  ) : null}
                 </div>
                 <div className={styles.cardRowActions}>
-                  {!leadUnavailable && (lost || assigned || card.verified) ? (
-                    <span
-                      className={styles.status}
-                      data-status={lost ? 'Lost' : assigned ? 'Live' : 'Free'}
-                    >
-                      {lost ? 'Lost' : assigned ? 'Live' : 'Free'}
-                    </span>
-                  ) : null}
                   {!lost ? (
                     <Button
                       type="button"
@@ -287,26 +272,47 @@ export function CardsOverview({ batches, cards }: { batches: Batch[]; cards: Car
         </dialog>
       ) : null}
 
-      <section className={styles.tile}>
-        <TapGuide />
-      </section>
+      <details ref={guide} className={styles.folded}>
+        <summary>Tap guide</summary>
+        <div className={styles.foldedBody}>
+          <TapGuide />
+        </div>
+      </details>
 
-      {batches.length > 0 ? (
-        <section className="grid gap-2">
-          <h2 className={styles.label}>Issued to you</h2>
-          <ul className="grid gap-2">
-            {batches.map((batch) => (
-              <li key={batch.id} className={styles.tile}>
-                <p className="font-medium">{batch.label || 'Card batch'}</p>
-                <p className="text-ink-2">
-                  {batch.size} cards ·{' '}
-                  {new Date(batch.created_at).toLocaleDateString('en-GB', { timeZone: 'UTC' })}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      <details className={styles.folded}>
+        <summary>More</summary>
+        <div className={styles.foldedBody}>
+          <p className={styles.label}>{current.length} cards issued</p>
+          <CardCodeLookup className="w-full" />
+          <ShowQr label="My QR" variant="secondary" />
+          {handedOut > 0 ? (
+            <p className="text-ink-2 text-sm">
+              To return an unused card to stock, open the person, choose Details, then Put this card
+              back in stock.
+            </p>
+          ) : null}
+          {batches.length ? (
+            <details className={styles.folded}>
+              <summary>Issued to you · {batches.length}</summary>
+              <ul className={styles.foldedBody}>
+                {batches.map((batch) => (
+                  <li key={batch.id} className={styles.workRow}>
+                    <span>
+                      {batch.label || 'Card batch'}
+                      <small>
+                        {batch.size} cards ·{' '}
+                        {new Date(batch.created_at).toLocaleDateString('en-GB', {
+                          timeZone: 'UTC',
+                        })}
+                      </small>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </div>
+      </details>
     </>
   );
 }

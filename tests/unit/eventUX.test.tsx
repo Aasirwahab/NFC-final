@@ -101,11 +101,11 @@ describe('runOnce', () => {
 });
 
 describe('EventForm readiness UI', () => {
-  it('shows the readiness hint, date hint and a disabled submit when empty', () => {
+  it('keeps the date required, optional setup folded and submit disabled when empty', () => {
     const markup = renderToStaticMarkup(<EventForm />).replace(/<!-- -->/g, '');
-    expect(markup).toContain('The day you will be at the stand.');
-    expect(markup).toContain('Add the event name and date to create this event.');
-    expect(markup).toContain('Optional, left blank: location, card goal and niches.');
+    expect(markup).toMatch(/<input(?=[^>]*type="date")(?=[^>]*required="")/);
+    expect(markup).toContain('Add the event name and date to continue.');
+    expect(markup).toMatch(/<details[^>]*><summary>More: card goal and niches<\/summary>/);
     expect(markup).toMatch(/<button(?=[^>]*type="submit")(?=[^>]*disabled="")/);
     expect(markup).toContain('aria-live="polite"');
   });

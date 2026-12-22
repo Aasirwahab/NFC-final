@@ -6,14 +6,7 @@ import { RepNav, tabs } from '@/app/(app)/rep-nav';
 import { People } from '@/app/(app)/people/people-board';
 import type { BoardSession, EventSummary } from '@/lib/db/rep';
 import { leadSubtitle } from '@/lib/rep/board';
-import {
-  defaultTodayTab,
-  splitOpened,
-  todayMode,
-  todaySections,
-  todayQueue,
-  type TodayLead,
-} from '@/lib/rep/today';
+import { todayMode, todaySections, todayQueue, type TodayLead } from '@/lib/rep/today';
 
 const pathname = vi.hoisted(() => ({ value: '/dashboard' }));
 vi.mock('next/navigation', () => ({
@@ -82,16 +75,16 @@ describe('Today sections', () => {
     session('fresh', { prospect_email: 'fresh@example.test' }),
   ];
 
-  it('live event links to results and People, with the reply first', () => {
+  it('live event links to its details, with the reply first', () => {
     const html = today(leads(), [summit('2026-12-08')]);
     expect(html).toMatch(/aria-haspopup="dialog"[^>]*>.*<bdi>Fleet Summit<\/bdi>/);
     expect(html).toContain('3 met');
     expect(html).toContain('href="/events/summit/results"');
-    expect(html).toMatch(/Next up.*Reply now/);
+    expect(html).toMatch(/Next up.*Asked for a call/);
     expect(html).toContain('Call Person');
-    expect(html).toContain('Needs you · 1');
-    expect(html).toContain('Just met today');
-    expect(html).toContain('See all 3 in People');
+    expect(html).toContain('Add what you talked about');
+    expect(html).toContain('Person fresh');
+    expect(html.match(/role="tabpanel"/g)).toHaveLength(1);
     expect(html).not.toContain('New this week');
     expect(html).not.toContain('All clear');
   });
@@ -99,12 +92,12 @@ describe('Today sections', () => {
   it('event just over: shows Event over and no third list', () => {
     const html = today(leads(), [summit('2026-12-07')]);
     expect(html).toContain('Event over');
-    expect(html).toMatch(/Next up.*Reply now/);
+    expect(html).toMatch(/Next up.*Asked for a call/);
     expect(html).not.toContain('Just met today');
     expect(html).not.toContain('New this week');
   });
 
-  it('quiet week keeps Needs you and New this week, and archives older people', () => {
+  it('quiet week keeps work and recent people, and archives older people', () => {
     const old = session('old', {
       registered_at: new Date(now.getTime() - 9 * day).toISOString(),
       prospect_email: 'fiction@example.test',
@@ -113,23 +106,29 @@ describe('Today sections', () => {
     expect(html).toContain('No event today');
     expect(html).toContain('3 met');
     expect(html).toContain('href="/events/summit/results"');
-    expect(html).toContain('New this week · 1');
+    expect(html).toContain('Person fresh');
     expect(html).not.toContain('Person old');
     expect(html).not.toContain('Just met today');
   });
 
   it('empty queue shows the all-clear tile', () => {
     const html = today(
-      [session('fresh', { prospect_email: 'fresh@example.test' })],
+      [
+        session('fresh', {
+          prospect_email: 'fresh@example.test',
+          followup_sent_at: now.toISOString(),
+        }),
+      ],
       [summit('2026-12-08')],
     );
     expect(html).toContain('All clear');
     expect(html).not.toContain('Next up');
     expect(html).not.toContain('Reply now');
-    expect(html).not.toContain('Needs you');
+    expect(html).toContain('To do (0)');
+    expect(html).toContain('Done (1)');
   });
 
-  it('compact cards: ask line without Today, lock note, channel icon, no chips or event line', () => {
+  it('compact hero links to the reply and keeps the private note on the lead', () => {
     const html = today(
       [
         session('ask', {
@@ -142,9 +141,9 @@ describe('Today sections', () => {
     );
     expect(html).toContain('LinkedIn');
     expect(html).not.toContain('Message on LinkedIn');
-    expect(html).toContain('>18:00</time>');
-    expect(html.split('aria-labelledby="today-next-up"')[1]).not.toContain('Today 18:00');
-    expect(html).toContain('Ops director signs off');
+    expect(html).toContain('Asked for LinkedIn');
+    expect(html).not.toContain('Ops director signs off');
+    expect(html).toContain('/sessions/ask/edit?tab=follow');
     expect(html).toContain('Message Mei');
     expect(html).toContain('<svg');
     expect(html).not.toContain('aria-label="Problems"');
@@ -153,7 +152,8 @@ describe('Today sections', () => {
 
   it('needs-you cards: plain action on the right and one status line', () => {
     const html = today(leads(), [summit('2026-12-08')]);
-    expect(html).toContain('Add notes');
+    expect(html).toContain('Add what you talked about');
+    expect(html).toContain('/sessions/needs/edit?tab=details');
     expect(html).not.toContain('Met 18:00');
     expect(html).toContain('just now');
   });
@@ -176,13 +176,13 @@ describe('Today sections', () => {
       ],
       [summit('2026-12-08')],
     );
-    expect(html).toContain('Needs you');
+    expect(html).toContain('To do');
     expect(html).not.toContain('Arsenal fan');
     expect(html).not.toContain('Secret');
     expect(html).not.toContain('Safe note');
   });
 
-  it('puts an open ask on a booked lead in Reply now with its meeting line', () => {
+  it('keeps a booked lead’s open ask at the top', () => {
     const html = today(
       [
         session('b', {
@@ -193,23 +193,28 @@ describe('Today sections', () => {
       ],
       [summit('2026-12-08')],
     );
-    expect(html).toMatch(/Next up.*Reply now/);
+    expect(html).toMatch(/Next up.*Asked for an email/);
     expect(html).toContain('Email Booked');
-    expect(html).toContain('Meeting · Wed 9 Dec · 15:00');
+    expect(html).toContain('/sessions/b/edit?tab=follow');
     expect(html).not.toContain('All clear');
   });
 
-  it('keeps the ask dot and the time together on the ask line', () => {
-    const html = today([session('a', { openRequest: asked('linkedin') })], []);
-    expect(html).toMatch(/askDot[^>]*><\/span>Asked for you · LinkedIn.*nowrap[^>]*>· <time/);
+  it('shows the replies row only for requests beyond the hero', () => {
+    const one = session('a', { openRequest: asked('linkedin') });
+    const two = session('b', { openRequest: asked('call'), openRequestIds: ['1', '2'] });
+    expect(today([one], [])).not.toContain('replies waiting');
+    const html = today([one, two], []);
+    expect(html).toMatch(/2 replies waiting.*Next up.*Person a.*Person b.*Asked for a call.*18:00/);
   });
 
-  it('links the quiet week to People as All people', () => {
-    const rows = Array.from({ length: 7 }, (_, i) => session(`w${i}`));
+  it('shows five rows then the remaining people behind See all', () => {
+    const rows = Array.from({ length: 9 }, (_, i) =>
+      session(`w${i}`, { prospect_email: 'x@example.test' }),
+    );
     const html = today(rows, []);
-    expect(html).toContain('All people');
-    expect(html).toContain('href="/people"');
-    expect(html).not.toContain('See all 7 in People');
+    const [first = '', overflow = ''] = html.split('See all · 8');
+    expect(first.match(/class="_todayWorkRow/g)).toHaveLength(5);
+    expect(overflow.match(/class="_todayWorkRow/g)).toHaveLength(3);
   });
 
   it('promotes New lead with the problem as subtitle', () => {
@@ -233,7 +238,7 @@ describe('Today sections', () => {
   it('opens a due reminder on the exact version it pinned, not the general composer', () => {
     const html = renderToStaticMarkup(
       <Today
-        sessions={[]}
+        sessions={[session('s1')]}
         events={[]}
         timezone="UTC"
         reviewBeforeLive={false}
@@ -272,70 +277,41 @@ describe('Today sections', () => {
   });
 });
 
-describe('Not opened sub-tab', () => {
-  it('shows no tabs when every card has been opened', () => {
-    const html = today([session('a'), session('b')], [summit('2026-12-08')]);
-    expect(html).not.toContain('role="tablist"');
+describe('To do and Done', () => {
+  const contact = (id: string) => ({ prospect_email: `${id}@example.test` });
+
+  it('counts an unsent follow-up as work and offers to write it', () => {
+    const html = today([session('a', contact('a'))], [summit('2026-12-08')]);
+    expect(html).toMatch(/Next up.*Person a.*Delivery.*Write to Person/);
+    expect(html).toContain('waiting on you');
+    expect(html).toContain('To do (0)');
+    expect(html).toContain('Nothing else to do.');
   });
 
-  it('moves unopened cards out of the active list and counts both', () => {
+  it('puts sent, booked and dropped people under Done, opened or not', () => {
     const html = today(
       [
-        session('a', { prospect_email: 'a@example.test' }),
-        session('b', {
+        session('todo', contact('todo')),
+        session('second', { ...contact('second'), first_viewed_at: null }),
+        session('sent', {
+          ...contact('sent'),
           first_viewed_at: null,
-          details_completed_at: null,
-          prospect_email: 'b@example.test',
+          followup_sent_at: now.toISOString(),
+        }),
+        session('dropped', { ...contact('dropped'), followup_outcome: 'dropped' }),
+        session('booked', {
+          ...contact('booked'),
+          bookings: [{ status: 'confirmed', starts_at: '2026-12-09T15:00:00Z' }] as never,
         }),
       ],
       [summit('2026-12-08')],
     );
     expect(html).toContain('role="tablist"');
-    expect(html).toContain('Active (1)');
-    expect(html).toContain('Not opened (1)');
-    expect(html).toContain('aria-selected="true"');
-    expect(html).toContain('Person a');
-    expect(html.split('role="tabpanel"')[1]).not.toContain('Person b');
-    expect(html).not.toContain('Needs you');
-  });
-
-  it('renders the unopened extra only in the Not opened panel', () => {
-    const html = renderToStaticMarkup(
-      <Today
-        sessions={[
-          session('a'),
-          session('b', { first_viewed_at: null, details_completed_at: null }),
-        ]}
-        events={[summit('2026-12-08')]}
-        timezone="UTC"
-        reviewBeforeLive={false}
-        now={now}
-        unopenedExtra={<p>UNOPENED-EXTRA</p>}
-      />,
-    );
-    expect(html).not.toContain('UNOPENED-EXTRA');
-  });
-});
-
-describe('splitOpened', () => {
-  const lead = (id: string, over: Partial<TodayLead>): TodayLead => ({
-    id,
-    eventId: 'e',
-    group: null,
-    askedAt: Infinity,
-    registeredAt: 0,
-    ...over,
-  });
-
-  it('splits on the first tap and keeps a lead that asked for you in Active', () => {
-    const { active, unopened } = splitOpened([
-      lead('tapped', { opened: true }),
-      lead('cold', { opened: false }),
-      lead('asked', { opened: false, asked: true }),
-      lead('unknown', {}),
-    ]);
-    expect(active.map((l) => l.id)).toEqual(['tapped', 'asked']);
-    expect(unopened.map((l) => l.id)).toEqual(['cold', 'unknown']);
+    expect(html).toMatch(/aria-selected="true"[^>]*>To do \(1\)/);
+    expect(html).toContain('Done (3)');
+    const list = html.split('role="tabpanel"')[1] ?? '';
+    expect(list).toContain('Person second');
+    expect(list).not.toMatch(/Person (sent|dropped|booked)/);
   });
 });
 
@@ -400,12 +376,13 @@ describe('Today queue', () => {
       due: ids('reply', 'due'),
       needs: ids('due', 'needs'),
       recovery: ids('reply', 'needs', 'recovery'),
+      send: ids('needs', 'send'),
     };
-    expect(todayQueue(groups)).toMatchObject({ count: 4, next: { id: 'reply', reason: 'reply' } });
+    expect(todayQueue(groups)).toMatchObject({ count: 5, next: { id: 'reply', reason: 'reply' } });
     expect(todayQueue({ ...groups, reply: [] }).next?.reason).toBe('due');
     expect(todayQueue({ ...groups, reply: [], due: [] }).next?.reason).toBe('recovery');
     expect(todayQueue({ ...groups, reply: [], due: [], needs: [] }).next?.reason).toBe('recovery');
-    expect(todayQueue({ reply: [], due: [], needs: [], recovery: [] })).toMatchObject({
+    expect(todayQueue({ reply: [], due: [], needs: [], recovery: [], send: [] })).toMatchObject({
       count: 0,
       next: undefined,
     });
@@ -432,8 +409,10 @@ describe('Today queue', () => {
       />,
     );
     expect(html).toContain('All clear');
-    expect(html).not.toMatch(/Next up|Needs you|Needs a way to reach them|reminder=draft/);
-    expect(today([{ ...dropped, openRequest: asked('email') }], [])).toMatch(/Next up.*Reply now/);
+    expect(html).not.toMatch(/Next up|No way to reach them|reminder=draft/);
+    expect(today([{ ...dropped, openRequest: asked('email') }], [])).toMatch(
+      /Next up.*Asked for an email/,
+    );
   });
 
   it('puts no-contact leads ahead of notes, opened first and then newest, once per person', () => {
@@ -454,14 +433,16 @@ describe('Today queue', () => {
       [],
     );
     expect(html).toMatch(/Next up.*Person opened newer/);
-    expect(html).toMatch(/Needs a way to reach them · 2.*Person opened older.*Person cold/);
-    expect(html).toContain('Needs you · 1');
-    for (const name of ['cold', 'opened older', 'opened newer', 'notes']) {
+    expect(html).toMatch(
+      /Person opened older.*No way to reach them.*Person notes.*Add what you talked about/,
+    );
+    expect(html).toContain('To do (3)');
+    for (const name of ['opened older', 'opened newer', 'notes', 'cold']) {
       expect(html.split(`<bdi>Person ${name}</bdi>`)).toHaveLength(2);
     }
   });
 
-  it('shows a meeting and the problem on a booked reply hero', () => {
+  it('keeps the booked reply’s action available', () => {
     const html = today(
       [
         session('booked', {
@@ -471,7 +452,7 @@ describe('Today queue', () => {
       ],
       [],
     );
-    expect(html).toMatch(/Next up.*Delivery.*Meeting · Wed 9 Dec · 15:00/);
+    expect(html).toMatch(/Next up.*Asked for an email.*sessions\/booked\/edit\?tab=follow/);
   });
 
   it('shows the top priority person once and keeps their reminder reachable', () => {
@@ -493,11 +474,11 @@ describe('Today queue', () => {
         ]}
       />,
     );
-    expect(html.match(/<bdi>Person urgent<\/bdi>/g)).toHaveLength(1);
+    expect(html.split('More reminders')[0]?.match(/<bdi>Person urgent<\/bdi>/g)).toHaveLength(1);
     expect(html).toMatch(/Next up.*Person urgent.*reminder=draft/);
   });
 
-  it.each([true, false])('keeps due reminders visible when Active is %s', (opened) => {
+  it.each([true, false])('keeps due reminders reachable when the hero was opened: %s', (opened) => {
     const html = renderToStaticMarkup(
       <Today
         sessions={[
@@ -526,11 +507,9 @@ describe('Today queue', () => {
         ]}
       />,
     );
-    expect(html).toMatch(
-      opened ? /aria-selected="true"[^>]*>Active/ : /aria-selected="true"[^>]*>Not opened/,
-    );
-    expect(html.split('role="tablist"')[0]).toContain('Follow up due · 1');
-    expect(html.split('role="tablist"')[0]).toContain('reminder=draft');
+    expect(html).toMatch(/aria-selected="true"[^>]*>To do \(1\)/);
+    expect(html).toContain('More reminders · 1');
+    expect(html).toContain('reminder=draft');
     expect(html).toMatch(/Next up.*Person urgent.*reminder=earlier/);
   });
 
@@ -573,16 +552,16 @@ describe('Today queue', () => {
 describe('navigation', () => {
   it('has Today, New lead and People and marks the current page', () => {
     expect(tabs.map((t) => t.label)).toEqual(['Today', 'People']);
-    pathname.value = '/people';
+    pathname.value = '/dashboard';
     const html = renderToStaticMarkup(<RepNav />);
     expect(html.match(/<a /g)).toHaveLength(2);
-    expect(html).toMatch(/aria-current="page" href="\/people"/);
+    expect(html).toMatch(/aria-current="page" href="\/dashboard"/);
     expect(html).toMatch(/Today.*aria-label="New lead".*People/);
   });
 
-  it('keeps New lead on Events and hides the full dock on sessions', () => {
+  it('hides the dock on Events and sessions', () => {
     pathname.value = '/events';
-    expect(renderToStaticMarkup(<RepNav />)).toContain('aria-label="New lead"');
+    expect(renderToStaticMarkup(<RepNav />)).toBe('');
     pathname.value = '/sessions/fictional/edit';
     expect(renderToStaticMarkup(<RepNav />)).toBe('');
   });
@@ -624,7 +603,7 @@ describe('RequestRefresh', () => {
         now={now}
       />,
     );
-    expect(html).toContain('Reply now');
+    expect(html).toContain('Asked for a call');
   });
 });
 
@@ -655,22 +634,18 @@ describe('leadSubtitle', () => {
   });
 });
 
-describe('defaultTodayTab', () => {
-  it('opens Not opened only when Active is empty and Not opened has leads', () => {
-    expect(defaultTodayTab(0, 3)).toBe('unopened');
-    expect(defaultTodayTab(2, 3)).toBe('active');
-    expect(defaultTodayTab(0, 0)).toBe('active');
-  });
-});
-
 describe('evening recovery on Today', () => {
-  it('shows one recovery hero and five more in recovery order, with the People filter', () => {
+  it('keeps opened recovery leads in queue order and keeps unopened leads in the list', () => {
     const old = '2026-11-26T18:00:00Z';
     const html = today(
       [
         session('newest'),
         session('old-complete', { registered_at: '2026-11-27T18:00:00Z' }),
-        session('opened-name', { registered_at: old, prospect_company: null }),
+        session('opened-name', {
+          registered_at: old,
+          prospect_company: null,
+          prospect_name: 'Ari',
+        }),
         session('unopened-new', { first_viewed_at: null }),
         session('unopened-first', {
           first_viewed_at: null,
@@ -688,24 +663,15 @@ describe('evening recovery on Today', () => {
       ],
       [summit(null)],
     );
-    const recovery = html.match(
-      /<section[^>]*aria-labelledby="today-no-contact".*?<\/section>/,
-    )?.[0];
-    expect(recovery).toBeDefined();
-    expect(recovery).toContain('Needs a way to reach them · 5');
     expect(html).toMatch(/Next up.*Person newest/);
-    expect(recovery).not.toContain('Person newest');
-    expect(recovery).toContain('Fleet Summit');
-    expect(recovery).toContain(old);
-    expect(recovery).toContain('/people?filter=no-contact');
-    expect(recovery?.match(/href="\/sessions\//g)).toHaveLength(5);
-    expect(recovery).toMatch(
-      /Person old-complete.*Person opened-name.*Person unopened-new.*Ari.*No name yet/,
-    );
-    expect(recovery).not.toContain('Fictional private memo');
-    expect(recovery).toContain('tab=details&amp;recovery=linkedin');
-    expect(recovery).toContain('tab=details#company');
-    expect(html.indexOf('role="tabpanel"')).toBeLessThan(html.indexOf(recovery!));
+    const list = html.split('role="tabpanel"')[1] ?? '';
+    expect(list).not.toContain('Person newest');
+    expect(list).toMatch(/Person old-complete.*Ari.*No way to reach them/);
+    expect(list.match(/href="\/sessions\//g)).toHaveLength(5);
+    expect(list).toContain('tab=details&amp;recovery=linkedin');
+    expect(list).toContain('tab=details#company');
+    expect(html).toContain('To do (5)');
+    expect(html).not.toContain('Fictional private memo');
   });
 
   it('renders no private note for a note-only capture and leaves the list after contact is saved', () => {
@@ -722,7 +688,7 @@ describe('evening recovery on Today', () => {
     expect(html).toContain('tab=details#email');
     expect(html).not.toContain('Fictional private memo');
     expect(today([{ ...noteOnly, prospect_phone: '+44 7700 900123' }], [])).not.toContain(
-      'Needs a way to reach them',
+      'No way to reach them',
     );
   });
 });

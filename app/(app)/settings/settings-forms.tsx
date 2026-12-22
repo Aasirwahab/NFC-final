@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect, useRef, useState } from 'react';
+import { useActionState, useEffect, useId, useRef, useState } from 'react';
 import { useFormStatus } from 'react-dom';
 import { ProspectContactForm } from '@/components/prospect-contact-form';
 import {
@@ -104,18 +104,35 @@ function Status({ state }: { state: SettingsState }) {
 function Panel({
   title,
   hint,
+  headingHidden = false,
   children,
 }: {
   title: string;
+  headingHidden?: boolean;
   hint?: string;
   children: React.ReactNode;
 }) {
   return (
-    <section className="border-line bg-surface shadow-card rounded-xl border p-4">
-      <h2 className="font-display text-ink font-semibold tracking-tight">{title}</h2>
-      {hint ? <p className="text-ink-2 mt-1 text-[13px] leading-snug">{hint}</p> : null}
-      <div className="mt-4 flex flex-col gap-4">{children}</div>
+    <section className={signal.settingsFormCard}>
+      <h2
+        className={headingHidden ? 'sr-only' : 'font-display text-ink font-semibold tracking-tight'}
+      >
+        {title}
+      </h2>
+      <div className={signal.settingsFormFields} data-leading={!headingHidden}>
+        {children}
+      </div>
+      {hint ? <HowItWorks>{hint}</HowItWorks> : null}
     </section>
+  );
+}
+
+function HowItWorks({ children }: { children: React.ReactNode }) {
+  return (
+    <details className={signal.settingsHelp}>
+      <summary>How it works</summary>
+      <p>{children}</p>
+    </details>
   );
 }
 
@@ -138,7 +155,14 @@ function DeviceTimezone({ current }: { current: string }) {
 
 export function ProfileForm({
   profile,
+  business,
 }: {
+  business: {
+    company_name: string;
+    tagline: string | null;
+    website: string | null;
+    services: string[];
+  } | null;
   profile: {
     full_name: string;
     title: string | null;
@@ -153,14 +177,21 @@ export function ProfileForm({
   } | null;
 }) {
   const [state, action] = useSettingsAction(saveProfileAction);
+  const [businessState, businessAction] = useSettingsAction(saveBusinessAction);
+  const form = useId();
+  const businessForm = useId();
 
   return (
-    <form action={action}>
-      <Panel title="You" hint="This is the face and name on every page your cards open.">
+    <div className={signal.signalScreen}>
+      <div className={signal.settingsFormCard}>
+        <PhotoUpload name={profile?.full_name ?? ''} photoUrl={profile?.photo_url ?? null} />
+      </div>
+      <Panel title="About you" headingHidden>
         <Field label="Full name" htmlFor="full_name">
           <Input
             id="full_name"
             name="full_name"
+            form={form}
             defaultValue={kept(state, 'full_name', profile?.full_name ?? '')}
             required
           />
@@ -170,74 +201,119 @@ export function ProfileForm({
           <Input
             id="title"
             name="title"
+            form={form}
             defaultValue={kept(state, 'title', profile?.title ?? '')}
           />
         </Field>
-
-        <PhotoUpload name={profile?.full_name ?? ''} photoUrl={profile?.photo_url ?? null} />
-
+        <Field label="Company" htmlFor="company_name">
+          <Input
+            id="company_name"
+            name="company_name"
+            form={businessForm}
+            defaultValue={kept(businessState, 'company_name', business?.company_name ?? '')}
+            required
+          />
+        </Field>
+        <Field label="Tagline" htmlFor="tagline">
+          <Input
+            id="tagline"
+            name="tagline"
+            form={businessForm}
+            defaultValue={kept(businessState, 'tagline', business?.tagline ?? '')}
+          />
+        </Field>
+        <Field
+          label="What you do"
+          htmlFor="services"
+          hint="One per line. The first three show on their page."
+        >
+          <Textarea
+            id="services"
+            name="services"
+            form={businessForm}
+            rows={4}
+            defaultValue={kept(businessState, 'services', (business?.services ?? []).join('\n'))}
+          />
+        </Field>
+        <Field label="Short bio" htmlFor="bio">
+          <Textarea
+            id="bio"
+            name="bio"
+            form={form}
+            rows={3}
+            defaultValue={kept(state, 'bio', profile?.bio ?? '')}
+          />
+        </Field>
+      </Panel>
+      <Panel title="Links and contact" headingHidden>
         <Field label="LinkedIn" htmlFor="linkedin_url">
           <Input
             id="linkedin_url"
             name="linkedin_url"
+            form={form}
             type="url"
             defaultValue={kept(state, 'linkedin_url', profile?.linkedin_url ?? '')}
           />
         </Field>
 
-        <Field
-          label="Phone"
-          hint="Shown as a Call button on your prospect pages. It goes on your contact card only when Phone is on in How I follow up. Leave it blank to leave it off."
-          htmlFor="phone"
-        >
+        <Field label="Website" htmlFor="website">
           <Input
-            id="phone"
-            name="phone"
-            type="tel"
-            defaultValue={kept(state, 'phone', profile?.phone ?? '')}
+            id="website"
+            name="website"
+            type="url"
+            form={businessForm}
+            defaultValue={kept(businessState, 'website', business?.website ?? '')}
           />
         </Field>
-
         <Field
           label="Booking link"
           hint={
             profile?.booking_url && !parseBookingUrl(profile.booking_url)
               ? 'Your saved link is not a valid https link, so booking is off. Replace it to turn booking on.'
-              : "Any https link where people can book time with you. Leave it empty if you don't use one."
+              : undefined
           }
           htmlFor="booking_url"
         >
           <Input
             id="booking_url"
             name="booking_url"
+            form={form}
             inputMode="url"
-            placeholder="https://calendly.com/you/intro"
             defaultValue={kept(state, 'booking_url', profile?.booking_url ?? '')}
           />
         </Field>
 
-        <Field
-          label="Email for your contact card"
-          hint="Shown as an Email button on your prospect pages and when a prospect saves your contact. Leave it blank to leave it off."
-          htmlFor="contact_email"
-        >
+        <Field label="Phone" htmlFor="phone">
+          <Input
+            id="phone"
+            name="phone"
+            form={form}
+            type="tel"
+            defaultValue={kept(state, 'phone', profile?.phone ?? '')}
+          />
+        </Field>
+
+        <Field label="Email for your contact card" htmlFor="contact_email">
           <Input
             id="contact_email"
             name="contact_email"
+            form={form}
             type="email"
             autoComplete="email"
             defaultValue={kept(state, 'contact_email', profile?.contact_email ?? '')}
           />
         </Field>
 
-        <Field
-          label="Page language"
-          hint="Which English your pitches are written in."
-          htmlFor="language"
-        >
+        <HowItWorks>
+          Leave a contact field blank to hide it. Phone also follows your Follow-up settings.
+        </HowItWorks>
+      </Panel>
+      <Panel title="Language" headingHidden>
+        <Field label="Page language" htmlFor="language">
           <select
             id="language"
             name="language"
+            form={form}
             defaultValue={kept(state, 'language', profile?.language ?? 'en-GB')}
             className="border-line bg-surface text-ink focus:border-accent focus:ring-accent/20 h-12 w-full rounded-lg border px-3 text-base focus:ring-2 focus:outline-none"
           >
@@ -245,21 +321,17 @@ export function ProfileForm({
             <option value="en-US">English (US)</option>
           </select>
         </Field>
-        <DeviceTimezone current={profile?.timezone ?? 'UTC'} />
-
-        <Field label="Short bio" htmlFor="bio">
-          <Textarea
-            id="bio"
-            name="bio"
-            rows={3}
-            defaultValue={kept(state, 'bio', profile?.bio ?? '')}
-          />
-        </Field>
-
-        <Status state={state} />
-        <SaveButton />
       </Panel>
-    </form>
+      <form id={form} action={action} className={signal.signalScreen}>
+        <DeviceTimezone current={profile?.timezone ?? 'UTC'} />
+        <Status state={state} />
+        <SaveButton label="Save profile" />
+      </form>
+      <form id={businessForm} action={businessAction} className={signal.signalScreen}>
+        <Status state={businessState} />
+        <SaveButton label="Save business" />
+      </form>
+    </div>
   );
 }
 
@@ -283,13 +355,9 @@ export function PitchVoiceForm({
   const [tone, setTone] = useState(profile?.pitch_tone ?? 'warm');
 
   return (
-    <form action={action}>
-      <Panel title="When a page goes live">
-        <p>
-          Your AI note goes live automatically, but if the AI can’t verify a claim, your standard
-          note goes live and the lead shows as “To check” on the board.
-        </p>
-        <label className="flex min-h-12 items-start gap-3">
+    <form action={action} className={signal.signalScreen}>
+      <div className={signal.settingsFormCard}>
+        <label className={signal.strictRow}>
           <input
             type="checkbox"
             name="review_before_live"
@@ -298,22 +366,17 @@ export function PitchVoiceForm({
                 ? 'review_before_live' in (state.values ?? {})
                 : (profile?.review_before_live ?? false)
             }
-            className="accent-accent mt-1 h-5 w-5 shrink-0"
+            className="accent-accent order-last size-6 shrink-0"
           />
           <span>
             <span className="text-ink font-medium">Strict mode</span>
             <span className="text-ink-3 block">Hold every new page for your review.</span>
           </span>
         </label>
-
-        <div className="border-line border-t pt-4">
-          <h3 className="font-semibold">How your notes sound</h3>
-          <p className="text-ink-3 mt-1">
-            Applies to every prospect note the AI writes for you. You can still edit any note.
-          </p>
-        </div>
+      </div>
+      <Panel title="How your notes sound">
         <fieldset id="pitch-tone">
-          <legend className="text-ink-2 text-sm font-medium">Tone</legend>
+          <legend className="sr-only">Tone</legend>
           <input type="hidden" name="pitch_tone" value={tone} />
           <div className="mt-2 flex flex-wrap gap-2">
             {TONES.map((t) => (
@@ -322,9 +385,9 @@ export function PitchVoiceForm({
                 type="button"
                 aria-pressed={tone === t.value}
                 onClick={() => setTone(t.value)}
-                className={`min-h-11 rounded-full border px-3 py-2 text-left text-[13px] font-medium ${
+                className={`${signal.channelChip} border px-3 py-2 text-left text-[13px] font-medium ${
                   tone === t.value
-                    ? 'border-accent bg-accent-soft text-accent'
+                    ? 'border-accent bg-accent text-white'
                     : 'border-line bg-surface text-ink-2'
                 }`}
               >
@@ -347,7 +410,6 @@ export function PitchVoiceForm({
             name="pitch_hook"
             maxLength={140}
             defaultValue={kept(state, 'pitch_hook', profile?.pitch_hook ?? '')}
-            placeholder="We turn missed enquiries into booked calls."
           />
         </Field>
 
@@ -361,12 +423,15 @@ export function PitchVoiceForm({
             name="pitch_avoid"
             maxLength={200}
             defaultValue={kept(state, 'pitch_avoid', profile?.pitch_avoid ?? '')}
-            placeholder="cheap, jargon, synergy"
           />
         </Field>
 
+        <HowItWorks>
+          With Strict mode off, notes go live automatically. If a claim cannot be verified, your
+          standard note goes live and you can check it on the board.
+        </HowItWorks>
         <Status state={state} />
-        <SaveButton label="Save publishing and voice" />
+        <SaveButton label="Save writing" />
       </Panel>
     </form>
   );
@@ -397,25 +462,6 @@ export function ContactFormEditor({ config, first }: { config: ContactForm; firs
       hint="Choose what prospects can share on your prospect note page. Filling in the form is optional. Their email or mobile number is required if they submit it."
     >
       <form action={action} className="flex min-w-0 flex-col gap-4">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Contact form presets">
-          {CONTACT_FORM_PRESETS.map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
-              className="border-line text-ink min-h-11 rounded-lg border px-3 text-sm"
-              onClick={() => {
-                setDraft(structuredClone(preset.config));
-                focusQuestion.current = null;
-                setPresetNotice('Preset applied. Save to use it.');
-              }}
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
-        <p aria-live="polite" className="text-ink-3 text-sm">
-          {presetNotice}
-        </p>
         <input type="hidden" name="contact_form" value={JSON.stringify(configToSave)} />
         <label className="flex min-h-11 items-center gap-3">
           <input
@@ -616,6 +662,28 @@ export function ContactFormEditor({ config, first }: { config: ContactForm; firs
             Add a question
           </button>
         </fieldset>
+        <details className={signal.settingsHelp}>
+          <summary>Presets</summary>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Contact form presets">
+            {CONTACT_FORM_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                className="border-line text-ink min-h-11 rounded-lg border px-3 text-sm"
+                onClick={() => {
+                  setDraft(structuredClone(preset.config));
+                  focusQuestion.current = null;
+                  setPresetNotice('Preset applied. Save to use it.');
+                }}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+          <p aria-live="polite" className="text-ink-3 text-sm">
+            {presetNotice}
+          </p>
+        </details>
         <Status state={state} />
         <div className="flex flex-wrap items-center gap-3">
           <SaveButton label="Save contact form" />
@@ -628,80 +696,15 @@ export function ContactFormEditor({ config, first }: { config: ContactForm; firs
           </button>
         </div>
       </form>
-      <div className="border-line min-w-0 border-t pt-4">
-        <h3 className="text-ink mb-3 text-sm font-semibold">Preview</h3>
+      <details className={signal.settingsHelp}>
+        <summary>Preview</summary>
         {draft.enabled ? (
           <ProspectContactForm config={configToSave} first={first} values={{}} preview />
         ) : (
           <p className="text-ink-3 text-sm">The contact form is hidden.</p>
         )}
-      </div>
+      </details>
     </Panel>
-  );
-}
-
-export function BusinessForm({
-  business,
-}: {
-  business: {
-    company_name: string;
-    tagline: string | null;
-    website: string | null;
-    services: string[];
-  } | null;
-}) {
-  const [state, action] = useSettingsAction(saveBusinessAction);
-
-  return (
-    <form action={action}>
-      <Panel
-        title="Your business"
-        hint="What you actually do. The pitch is never allowed to invent anything that is not here."
-      >
-        <Field label="Company name" htmlFor="company_name">
-          <Input
-            id="company_name"
-            name="company_name"
-            defaultValue={kept(state, 'company_name', business?.company_name ?? '')}
-            required
-          />
-        </Field>
-
-        <Field label="Tagline" htmlFor="tagline">
-          <Input
-            id="tagline"
-            name="tagline"
-            defaultValue={kept(state, 'tagline', business?.tagline ?? '')}
-          />
-        </Field>
-
-        <Field label="Website" htmlFor="website">
-          <Input
-            id="website"
-            name="website"
-            type="url"
-            defaultValue={kept(state, 'website', business?.website ?? '')}
-          />
-        </Field>
-
-        <Field
-          label="What you do"
-          hint="One per line. The first three show on the prospect's page."
-          htmlFor="services"
-        >
-          <Textarea
-            id="services"
-            name="services"
-            rows={4}
-            defaultValue={kept(state, 'services', (business?.services ?? []).join('\n'))}
-            placeholder={'Plant hire automation\nMaritime compliance reporting'}
-          />
-        </Field>
-
-        <Status state={state} />
-        <SaveButton />
-      </Panel>
-    </form>
   );
 }
 
@@ -1076,7 +1079,6 @@ function PlaybookEntry({ entry, draftEnabled }: { entry: PlaybookRow; draftEnabl
 
 const channelName = (channel: FollowupChannel) =>
   channel === 'call' ? 'Phone' : channelLabels[channel];
-const ordinal = ['1st', '2nd', '3rd'];
 
 function MoreApps() {
   return (
@@ -1092,13 +1094,6 @@ function MoreApps() {
   );
 }
 
-// The button is the 44px tap target; the 44x26 track is drawn inside it.
-const switchBase = 'relative h-11 w-11 shrink-0 disabled:opacity-40';
-const switchTrack =
-  'absolute inset-x-0 top-1/2 h-[26px] -translate-y-1/2 rounded-full border transition-colors ' +
-  'after:absolute after:top-[2px] after:left-[2px] after:size-5 after:rounded-full after:bg-current ' +
-  'after:transition-transform';
-
 /** "How I follow up": the booking link, then up to 3 channels in order. Up/Down, no dragging. */
 export function FollowupForm({
   profile,
@@ -1113,97 +1108,73 @@ export function FollowupForm({
   const rows = [...channels, ...FOLLOWUP_CHANNELS.filter((c) => !channels.includes(c))];
 
   return (
-    <form action={action} className="flex flex-col gap-4">
-      <Panel title="01 Booking link">
-        <div className="flex flex-col gap-1.5">
-          <p id="booking-help" className="text-ink-3 text-[13px] leading-snug">
-            Optional. Any https link where people can book time with you. Leave it empty if you
-            don’t use one.
-          </p>
-          <Input
-            id="booking_url"
-            name="booking_url"
-            aria-label="Booking link, optional"
-            aria-describedby="booking-help"
-            inputMode="url"
-            placeholder="https://calendly.com/you/intro"
-            defaultValue={kept(state, 'booking_url', profile?.booking_url ?? '')}
-          />
-        </div>
-      </Panel>
+    <form action={action} className={signal.signalScreen}>
       <input type="hidden" name="channels" value={channels.join(',')} />
-      <Panel title="02 My channels">
-        <fieldset>
-          <legend className="sr-only">Channels people can reach you on, in order</legend>
-          <p className="text-ink-2 py-2 text-sm" role="status">
-            {channels.length} of {MAX_FOLLOWUP_CHANNELS} on
-          </p>
-          {rows.map((channel) => {
-            const index = channels.indexOf(channel);
-            const on = index >= 0;
-            const name = channelName(channel);
-            return (
-              <div key={channel} className="border-line flex items-center gap-2 border-t py-2">
-                <div role="group" aria-label={`Reorder ${name}`} className="flex gap-1">
-                  {([-1, 1] as const).map((by) => (
-                    <button
-                      key={by}
-                      type="button"
-                      aria-label={`Move ${name} ${by < 0 ? 'up' : 'down'}`}
-                      disabled={!on || index + by < 0 || index + by >= channels.length}
-                      onClick={() => setChannels((current) => moveChannel(current, channel, by))}
-                      className="border-line flex size-11 items-center justify-center rounded-lg border disabled:opacity-30"
-                    >
-                      {by < 0 ? (
-                        <ChevronUp size={18} aria-hidden="true" />
-                      ) : (
-                        <ChevronDown size={18} aria-hidden="true" />
-                      )}
-                    </button>
-                  ))}
-                </div>
-                <span className="min-w-0 grow">
-                  <span
-                    id={`ch-${channel}`}
-                    className="text-ink block font-medium whitespace-nowrap"
-                  >
-                    {name}
-                  </span>
-                  <span className="text-ink-2 block text-xs tracking-wide whitespace-nowrap uppercase">
-                    {on ? `${ordinal[index]} choice` : 'Off'}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={on}
-                  aria-labelledby={`ch-${channel}`}
-                  aria-describedby="ch-help"
-                  disabled={!on && full}
-                  onClick={() => setChannels((current) => toggleChannel(current, channel))}
-                  className={switchBase}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`${switchTrack} ${
-                      on
-                        ? 'bg-ink text-surface border-ink after:translate-x-[18px]'
-                        : 'border-line text-ink-3 bg-transparent'
-                    }`}
-                  />
-                </button>
-              </div>
-            );
-          })}
-        </fieldset>
-        <p id="ch-help" className="text-ink-2 text-sm">
-          Up to 3, in this order. Turn one off to add another. Phone off also hides your number from
-          Save contact. You still see Call on anyone who asks for one.
+      <fieldset className={signal.settingsFormCard}>
+        <legend className="sr-only">Channels people can reach you on, in order</legend>
+        <p className="sr-only" role="status">
+          {channels.length} of {MAX_FOLLOWUP_CHANNELS} on
         </p>
-        <MoreApps />
-      </Panel>
+        {rows.map((channel) => {
+          const index = channels.indexOf(channel);
+          const on = index >= 0;
+          const name = channelName(channel);
+          return (
+            <div key={channel} className={signal.followupChannel}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={on}
+                  disabled={!on && full}
+                  onChange={() => setChannels((current) => toggleChannel(current, channel))}
+                />
+                <span>{name}</span>
+              </label>
+              <div role="group" aria-label={`Reorder ${name}`} className="flex gap-1">
+                {([-1, 1] as const).map((by) => (
+                  <button
+                    key={by}
+                    type="button"
+                    aria-label={`Move ${name} ${by < 0 ? 'up' : 'down'}`}
+                    disabled={!on || index + by < 0 || index + by >= channels.length}
+                    onClick={() => setChannels((current) => moveChannel(current, channel, by))}
+                    className={`${signal.roundControl} disabled:opacity-35`}
+                  >
+                    {by < 0 ? (
+                      <ChevronUp size={18} aria-hidden="true" />
+                    ) : (
+                      <ChevronDown size={18} aria-hidden="true" />
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </fieldset>
+      <p className={signal.eventReadiness}>
+        {channels.length ? `Offered first: ${channelName(channels[0]!)}.` : 'No channels selected.'}
+      </p>
       <Status state={state} />
       <SaveButton full />
+      <details className={signal.folded}>
+        <summary>More: booking and apps</summary>
+        <div className={signal.foldedBody}>
+          <Field label="Booking link (optional)" htmlFor="booking_url" hint="Use an https link.">
+            <Input
+              id="booking_url"
+              name="booking_url"
+              inputMode="url"
+              defaultValue={kept(state, 'booking_url', profile?.booking_url ?? '')}
+            />
+          </Field>
+          <MoreApps />
+          <HowItWorks>
+            Choose up to three channels. Turn one off to add another. Phone off hides your number
+            from Save contact. You can still see who asked for a call.
+          </HowItWorks>
+        </div>
+      </details>
     </form>
   );
 }

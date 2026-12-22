@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/field';
 import { apiSend } from '@/lib/http/client';
 import type { Niche } from '@/lib/db/rep';
-import { peopleHref } from '@/lib/rep/board';
 import styles from '../../signal.module.css';
 
 export type EventDraft = {
@@ -145,150 +144,137 @@ export function EventForm() {
         .filter((niche) => niche.name !== ''),
     });
 
-    router.push(peopleHref(event.id));
+    router.push(`/events/${event.id}/results?tab=prepare`);
   }
 
   return (
     <form
-      className={styles.signalScreen}
+      className={styles.eventsScreen}
       onSubmit={(event) => {
         event.preventDefault();
         if (!saving) void save();
       }}
     >
-      <Field label="Event name" hint="Shown to the people you meet." htmlFor="name">
-        <Input
-          id="name"
-          required
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Plant Hire Expo"
-        />
-      </Field>
+      <section className={`${styles.workCard} ${styles.eventPreparation}`}>
+        <Field label="Event name" htmlFor="name" className={styles.eventField}>
+          <Input id="name" required value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
 
-      <Field label="Date" hint="The day you will be at the stand." htmlFor="date">
-        <Input
-          id="date"
-          type="date"
-          required
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-        />
-      </Field>
-      <Field label="Location" htmlFor="location">
-        <Input
-          id="location"
-          value={location}
-          onChange={(e) => setLocation(e.target.value)}
-          placeholder="NEC Birmingham"
-        />
-      </Field>
-      <Field
-        label="Cards you aim to hand out (optional)"
-        hint="A goal, not a limit. Give out more or fewer."
-        htmlFor="target"
-      >
-        <Input
-          id="target"
-          type="number"
-          inputMode="numeric"
-          min={1}
-          value={target}
-          onChange={(e) => setTarget(e.target.value)}
-          placeholder="20"
-        />
-      </Field>
-
-      <div className="border-line-soft border-t pt-4">
-        <h2 className="text-ink-2 text-sm font-medium">Niches and the problems they raise</h2>
-        <p className="text-ink-3 mt-0.5 text-[13px] leading-snug">
-          What you tap at the event instead of typing. Be specific — &ldquo;idle machine
-          tracking&rdquo; writes a better page than &ldquo;efficiency&rdquo;.
-        </p>
-
-        <div className="mt-3 flex flex-col gap-3">
-          {niches.map((niche, nicheIndex) => (
-            <div key={nicheIndex} className="border-line bg-surface rounded-xl border p-3">
-              <div className="flex items-center gap-2">
-                <Input
-                  value={niche.name}
-                  onChange={(e) => updateNiche(nicheIndex, { name: e.target.value })}
-                  placeholder="Niche, e.g. plant hire"
-                  className="h-11"
-                  aria-label={`Niche ${nicheIndex + 1} name`}
-                />
-                {niches.length > 1 ? (
-                  <button
-                    type="button"
-                    onClick={() => setNiches((c) => c.filter((_, i) => i !== nicheIndex))}
-                    className="text-ink-3 hover:text-crit grid min-w-12 shrink-0 place-items-center"
-                    aria-label={`Remove niche ${nicheIndex + 1}`}
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                ) : null}
-              </div>
-
-              <div className="mt-2 flex flex-col gap-2 pl-1">
-                {niche.problems.map((problem, problemIndex) => (
-                  <div key={problemIndex} className="flex items-center gap-2">
-                    <span aria-hidden="true" className="bg-accent/40 h-1 w-1 rounded-full" />
-                    <Input
-                      value={problem}
-                      onChange={(e) => updateProblem(nicheIndex, problemIndex, e.target.value)}
-                      placeholder="A problem they actually describe"
-                      className="h-12"
-                      aria-label={`Problem ${problemIndex + 1} for niche ${nicheIndex + 1}`}
-                    />
-                  </div>
-                ))}
-
-                <button
-                  type="button"
-                  onClick={() => updateNiche(nicheIndex, { problems: [...niche.problems, ''] })}
-                  className="text-accent flex items-center gap-1 self-start pl-3 text-[13px] font-medium"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Add problem
-                </button>
-              </div>
-            </div>
-          ))}
-
-          <button
-            type="button"
-            onClick={() => setNiches((c) => [...c, { name: '', problems: [''] }])}
-            className="text-accent flex items-center gap-1 self-start text-[13px] font-medium"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add niche
-          </button>
-        </div>
-      </div>
+        <Field label="Date" htmlFor="date" className={styles.eventField}>
+          <Input
+            id="date"
+            type="date"
+            required
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+          />
+        </Field>
+        <Field label="Location (optional)" htmlFor="location" className={styles.eventField}>
+          <Input id="location" value={location} onChange={(e) => setLocation(e.target.value)} />
+        </Field>
+      </section>
 
       {error ? (
         <p className="bg-crit-bg text-crit rounded-lg px-3 py-2.5 text-sm font-medium" role="alert">
           {error}
         </p>
       ) : null}
-
-      <p
-        className="text-ink-3 text-[13px] leading-snug"
-        aria-live="polite"
-        data-testid="event-readiness"
+      <Button
+        type="submit"
+        size="block"
+        className={styles.eventSubmit}
+        disabled={saving || !readiness.ready}
       >
-        {readiness.ready
-          ? 'Ready to create.'
-          : `Add the ${joinList(readiness.missing)} to create this event.`}
-        {readiness.pastDate ? ' That date has already passed — check it.' : ''}
-        {readiness.blankOptional.length > 0
-          ? ` Optional, left blank: ${joinList(readiness.blankOptional)}.`
-          : ''}
-      </p>
-
-      <Button type="submit" size="block" disabled={saving || !readiness.ready}>
-        {saving ? 'Creating…' : 'Create event'}
+        {saving ? 'Creating…' : 'Create and start'}
       </Button>
+      <p className={styles.eventReadiness} aria-live="polite">
+        {readiness.pastDate
+          ? 'This date has passed.'
+          : readiness.ready
+            ? 'Ready to create.'
+            : `Add the ${joinList(readiness.missing)} to continue.`}
+      </p>
+      <details className={styles.folded}>
+        <summary>More: card goal and niches</summary>
+        <div className={styles.foldedBody}>
+          <Field
+            label="Cards you aim to hand out (optional)"
+            htmlFor="target"
+            className={styles.eventField}
+          >
+            <Input
+              id="target"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              value={target}
+              onChange={(e) => setTarget(e.target.value)}
+              placeholder="20"
+            />
+          </Field>
+
+          <h2 className={styles.label}>Who you expect, and their problems</h2>
+
+          <div className="mt-3 flex flex-col gap-3">
+            {niches.map((niche, nicheIndex) => (
+              <div key={nicheIndex} className="border-line bg-surface rounded-xl border p-3">
+                <div className="flex items-center gap-2">
+                  <Input
+                    value={niche.name}
+                    onChange={(e) => updateNiche(nicheIndex, { name: e.target.value })}
+                    placeholder="Niche, e.g. plant hire"
+                    className="h-11"
+                    aria-label={`Niche ${nicheIndex + 1} name`}
+                  />
+                  {niches.length > 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => setNiches((c) => c.filter((_, i) => i !== nicheIndex))}
+                      className="text-ink-3 hover:text-crit grid min-h-11 min-w-12 shrink-0 place-items-center"
+                      aria-label={`Remove niche ${nicheIndex + 1}`}
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  ) : null}
+                </div>
+
+                <div className="mt-2 flex flex-col gap-2 pl-1">
+                  {niche.problems.map((problem, problemIndex) => (
+                    <div key={problemIndex} className="flex items-center gap-2">
+                      <span aria-hidden="true" className="bg-accent/40 h-1 w-1 rounded-full" />
+                      <Input
+                        value={problem}
+                        onChange={(e) => updateProblem(nicheIndex, problemIndex, e.target.value)}
+                        placeholder="A problem they actually describe"
+                        className="h-12"
+                        aria-label={`Problem ${problemIndex + 1} for niche ${nicheIndex + 1}`}
+                      />
+                    </div>
+                  ))}
+
+                  <button
+                    type="button"
+                    onClick={() => updateNiche(nicheIndex, { problems: [...niche.problems, ''] })}
+                    className="text-accent flex min-h-11 items-center gap-1 self-start pl-3 text-[13px] font-medium"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add problem
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            <button
+              type="button"
+              onClick={() => setNiches((c) => [...c, { name: '', problems: [''] }])}
+              className="text-accent flex min-h-11 items-center gap-1 self-start text-[13px] font-medium"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add niche
+            </button>
+          </div>
+        </div>
+      </details>
     </form>
   );
 }
