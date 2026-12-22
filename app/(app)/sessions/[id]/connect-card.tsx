@@ -9,6 +9,7 @@ import {
   connectLeadCard,
   startCardConnection,
 } from '@/lib/capture/connect-card';
+import { useRun } from './edit/run';
 import signal from '../../signal.module.css';
 
 export function ConnectCard({
@@ -24,6 +25,7 @@ export function ConnectCard({
   const intentStarted = useRef(false);
   const heading = useId();
   const field = useId();
+  const run = useRun();
   const router = useRouter();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -42,7 +44,8 @@ export function ConnectCard({
     try {
       await connectLeadCard(id, code);
       dialog.current?.close();
-      router.refresh();
+      if (run) run.refresh();
+      else router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not connect the card. Try again.');
     } finally {

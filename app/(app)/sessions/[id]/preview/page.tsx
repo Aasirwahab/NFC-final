@@ -4,7 +4,7 @@ import { ProspectView } from '@/app/c/[code]/prospect-view';
 import { previewForRep, shownPitch } from '@/lib/db/landing';
 import { getSessionForRep } from '@/lib/db/rep';
 import { leadTitle } from '@/lib/rep/board';
-import { LeadTabs } from '../lead-tabs';
+import Link from 'next/link';
 import { ConnectCard } from '../connect-card';
 import { requireRep } from '@/lib/db/server';
 import { serviceClient } from '@/lib/db/service';
@@ -62,7 +62,9 @@ export default async function PreviewPage({ params }: PageProps<'/sessions/[id]/
           <bdi>{title}</bdi>
         </h1>
       </header>
-      <LeadTabs id={id} current="page" />
+      <Link className="inline-flex items-center underline" href={`/sessions/${id}/edit?tab=page`}>
+        ‹ Back to lead
+      </Link>
     </>
   );
 

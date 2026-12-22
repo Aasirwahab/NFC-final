@@ -1,0 +1,651 @@
+.root {
+  --ink: var(--signal-ink);
+  --tile: var(--signal-tile);
+  --line: var(--signal-hair);
+  --red: var(--signal-live);
+  font: 15px/1.35 var(--font-sans);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.root [hidden] {
+  display: none !important;
+}
+.root :is(button, summary) {
+  cursor: pointer;
+}
+.root :is(button, summary, a) {
+  min-height: 44px;
+  min-width: 44px;
+}
+.root :is(input:not([type='radio'], [type='checkbox'], [type='file']), textarea, select) {
+  font: 400 16px/1.35 var(--font-sans);
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border-radius: 16px;
+  background: var(--tile);
+  border: 1px solid var(--line);
+  padding: 9px 11px;
+  color: var(--ink);
+}
+.root :is(input, textarea)::placeholder {
+  color: var(--signal-muted);
+  opacity: 1;
+}
+.root h1 {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.22;
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.root h1 i {
+  font: 900 28px/1 monospace;
+  background: radial-gradient(currentColor 1.45px, transparent 1.7px) 0 0/3px 3px;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.stack,
+.lead,
+.panel,
+.body,
+.capture,
+.footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.lead,
+.capture {
+  max-width: 430px;
+  margin: auto;
+  padding: 8px 12px calc(env(safe-area-inset-bottom) + 8px);
+}
+:global(main):has(> .root) {
+  padding: 0;
+  width: 100%;
+}
+.lead {
+  gap: 10px;
+  padding-bottom: calc(32px + env(safe-area-inset-bottom));
+}
+.capture {
+  position: fixed;
+  inset: env(safe-area-inset-top) 0 var(--save-bar-inset, 0px);
+  padding-bottom: calc(8px + var(--save-bar-safe, env(safe-area-inset-bottom)));
+  overflow: auto;
+}
+.body {
+  flex: 1;
+  min-height: 100px;
+  overflow: auto;
+  scrollbar-width: none;
+}
+.body > * {
+  flex-shrink: 0;
+}
+.top,
+.row,
+.channels,
+.steps,
+.identity,
+.stats {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+.top {
+  justify-content: space-between;
+  font-size: 13px;
+}
+.row,
+.channels,
+.stats {
+  align-items: stretch;
+}
+.row > *,
+.channels > *,
+.stats > * {
+  flex: 1;
+  min-width: 0;
+}
+.pill,
+.primary,
+.next,
+.suggestions button,
+.channels button,
+.top > span > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 12px;
+  min-height: 44px;
+  border-radius: 28px;
+  background: var(--tile);
+  color: var(--ink);
+  font-weight: 700;
+  border: 1px solid var(--line);
+  line-height: 1.25;
+}
+.row .pill {
+  padding: 0 4px;
+}
+.primary,
+.channels button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--tile);
+  border: 0;
+}
+.footer .primary,
+.next {
+  min-height: 56px;
+  font-size: 18px;
+}
+.next {
+  border: 2px solid var(--ink);
+  font-size: 16px;
+}
+.steps {
+  gap: 4px;
+}
+.label,
+.panel > summary,
+.fold,
+.steps button {
+  font: 700 11px/1.5 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--signal-muted);
+}
+.steps button {
+  flex: 1;
+  text-align: left;
+  border-top: 5px dotted var(--signal-field);
+  color: var(--ink);
+}
+.steps [aria-current='step'] {
+  border-top: 5px solid var(--red);
+}
+.camera {
+  position: relative;
+  flex: 1;
+  min-height: 164px;
+  background: #0e0f11;
+  border-radius: 26px;
+  overflow: hidden;
+  color: white;
+  text-align: center;
+  padding: 14px 10px;
+}
+.camera[data-small='true'] {
+  min-height: 96px;
+  flex: none;
+  height: 96px;
+}
+.camera video,
+.camera canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.camera strong,
+.camera span {
+  position: relative;
+  display: block;
+  text-shadow: 0 1px 5px black;
+  font-size: 18px;
+}
+.camera span {
+  font-size: 13px;
+  margin-top: 6px;
+}
+.camera button {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  background: white;
+  color: #0e0f11;
+}
+.camera[data-small='true'] button {
+  left: auto;
+  right: 8px;
+  transform: none;
+}
+.camera .shutter {
+  height: 68px;
+  width: 68px;
+  border-radius: 50%;
+  border: 4px solid white;
+  background: #d71921;
+  box-shadow: inset 0 0 0 4px #0e0f11;
+}
+.say,
+.mine,
+.pick,
+.empty {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  background: var(--tile);
+  border: 2px solid var(--ink);
+  border-radius: 30px;
+  padding: 3px 3px 3px 8px;
+}
+.root .say textarea,
+.root .mine textarea {
+  border: 0;
+  background: transparent;
+  resize: none;
+  field-sizing: content;
+  max-height: 140px;
+}
+.root .mic {
+  display: grid;
+  place-items: center;
+  list-style: none;
+  color: white;
+  background: #d71921;
+  border-radius: 50%;
+  font-size: 19px;
+}
+.mic::-webkit-details-marker {
+  display: none;
+}
+.dictate {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  z-index: 2;
+  background: var(--tile);
+  padding: 12px;
+  max-height: 45dvh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.mine {
+  border-radius: 16px;
+  background: var(--signal-raised);
+  padding-block: 0;
+}
+.empty {
+  background: none;
+  border: 2px dotted var(--signal-field);
+  border-radius: 16px;
+  min-height: 44px;
+  color: var(--signal-muted);
+}
+.pick {
+  border-radius: 16px;
+  border: 1px solid var(--line);
+}
+.pick span {
+  flex: 1;
+}
+.pick small {
+  display: block;
+  font-size: 12px;
+}
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.suggestions button {
+  border: 2px dashed var(--signal-field);
+  background: transparent;
+}
+.link {
+  text-decoration: underline;
+  font-weight: 600;
+  color: var(--signal-muted);
+}
+.root .sheet {
+  position: fixed;
+  inset: auto 0 var(--save-bar-inset, 0px);
+  margin: auto;
+  width: 100%;
+  max-width: 430px;
+  max-height: calc(94dvh - var(--save-bar-inset, 0px));
+  border-radius: 26px 26px 0 0;
+  background: var(--tile);
+  color: var(--ink);
+  padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
+  overflow: auto;
+}
+.sheet::backdrop {
+  background: #0007;
+}
+.sheet .primary {
+  min-height: 44px;
+}
+.identity {
+  gap: 12px;
+}
+.identity > :first-child {
+  width: 56px;
+  height: 56px;
+}
+.identity > div {
+  min-width: 0;
+}
+.identity p {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 4px;
+}
+.panel,
+.fold,
+.progress {
+  padding: 14px;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: var(--tile);
+}
+.panel > summary,
+.fold {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  list-style: none;
+}
+.panel > summary::after,
+.fold::after {
+  content: '+';
+}
+.panel[open] > summary::after {
+  content: '−';
+}
+.fold {
+  min-height: 66px !important;
+}
+.progress {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.progress li {
+  padding-top: 4px;
+  border-top: 5px dotted var(--signal-field);
+}
+.progress li[data-filled='true'] {
+  border-top: 5px solid var(--red);
+}
+.progress span {
+  display: block;
+  letter-spacing: 0;
+}
+.channels button {
+  padding: 0 2px;
+  font-size: 13px;
+}
+.stats span {
+  text-align: center;
+  background: var(--signal-ground);
+  border-radius: 14px;
+  padding: 8px;
+}
+.stats b {
+  display: block;
+  font-size: 24px;
+}
+@media (max-width: 370px) {
+  .root h1 {
+    font-size: 20px;
+  }
+  .row .pill,
+  .channels button {
+    font-size: 12px;
+  }
+  .top .pill {
+    padding-inline: 6px;
+  }
+  .progress {
+    padding: 9px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .root * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+.root .body h1 {
+  font-size: clamp(18px, 5.6vw, 24px);
+  gap: 8px;
+}
+.root h1 i {
+  flex: none;
+  white-space: nowrap;
+}
+.root .steps button {
+  font: 700 11px/1.35 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+.root .footer button {
+  min-height: 56px;
+}
+.root .say textarea,
+.root .mine textarea {
+  border: none !important;
+  background: transparent !important;
+}
+.root .body input,
+.root .panel textarea {
+  border: 1px solid var(--line) !important;
+}
+.root .identity > :first-child {
+  display: grid;
+  place-items: center;
+  background: var(--signal-raised);
+  border-radius: 50%;
+  flex: none;
+  font-weight: 700;
+}
+.root .panel [aria-label='Follow up'] :is(button, a):not(dialog *) {
+  border-radius: 28px;
+}
+.root .panel [aria-label='Follow up'] [class*='primary'] {
+  min-height: 52px;
+}
+.root .panel [aria-label='Follow up'] textarea {
+  margin-top: 6px;
+}
+.root .panel .stack > div:has(> button[aria-haspopup]) > button {
+  border: 1px solid var(--line);
+  font-size: 15px;
+  justify-content: center;
+}
+.root .sheet .primary {
+  flex: none;
+}
+.root .lead .top nav {
+  max-width: 100%;
+  width: 100%;
+}
+.root .footer small {
+  font-size: 12px;
+}
+.root .camera strong {
+  background: #0008;
+  border-radius: 10px;
+}
+.root .camera[data-small='true'] button {
+  min-height: 44px;
+}
+.root .body > div:empty {
+  display: none;
+}
+.root .dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: var(--red);
+}
+.root .capture .body h1 {
+  font-size: clamp(17px, 5.5vw, 24px);
+  letter-spacing: -0.025em;
+}
+.root .identity h1 {
+  font-size: 24px;
+}
+.root .capture .steps button {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.root .camera button.shutter {
+  min-height: 68px;
+}
+.root .panel > summary,
+.root .fold {
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+.root .camera span {
+  background: #0009;
+}
+.root .body > .row {
+  flex: none;
+}
+.root .panel [aria-label='Booking'] > div {
+  flex-wrap: wrap;
+}
+.root .panel [aria-label='Booking'] button {
+  white-space: normal;
+  min-width: min(100%, 104px);
+}
+.root .panel [aria-label='Booking'] {
+  min-width: 0;
+}
+.root .sheet .stack > button {
+  flex-shrink: 0;
+}
+.root .sheet .stack {
+  gap: 8px;
+}
+.root .camera canvas {
+  object-fit: contain;
+}
+.root .panel :is(input, textarea) {
+  max-width: 100%;
+}
+
+.root .top nav a {
+  flex: none;
+  white-space: nowrap;
+}
+.root .top nav a:first-child {
+  margin-right: auto;
+  padding-inline: 12px;
+}
+.root .top > span > button {
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 44px;
+  height: 44px;
+  padding-inline: 12px;
+}
+.clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.root :is(input, textarea, select):focus {
+  outline: 2px solid var(--ink) !important;
+  outline-offset: -2px !important;
+  box-shadow: none !important;
+}
+.root :is(.say, .mine) textarea:focus {
+  outline: 0 !important;
+}
+.matches {
+  margin-top: 4px;
+  border-radius: 16px;
+  background: var(--tile);
+  border: 1px solid var(--line);
+  padding-inline: 10px 0;
+}
+.matches li,
+.matches button,
+.matches a,
+.notice,
+.notice a {
+  display: flex;
+  align-items: center;
+}
+.matches li + li {
+  border-top: 1px solid var(--line);
+}
+.root .matches button {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+  gap: 4px;
+  height: 51px;
+  font-size: 13px;
+}
+.matches button > span {
+  flex: 1;
+  min-width: 0;
+}
+.matches strong,
+.matches span span,
+.notice span {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.matches span span,
+.matches small {
+  color: var(--signal-muted);
+  font-size: 12px;
+}
+.matches small {
+  font-weight: 600;
+  font-size: 11px;
+}
+.matches a,
+.matches li:last-child button,
+.notice {
+  justify-content: center;
+}
+.root .matches li:last-child button {
+  height: 44px;
+  text-decoration: underline;
+}
+.notice {
+  gap: 6px;
+  padding-inline: 10px;
+  background: var(--ink);
+  color: var(--tile);
+  border-radius: 24px;
+  font-size: 14px;
+}
+.root .notice button,
+.notice a {
+  font-weight: 700;
+  min-height: 44px;
+  color: inherit;
+}
+
+@media (max-width: 370px) {
+  .root .camera strong {
+    font-size: 15px;
+  }
+}

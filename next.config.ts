@@ -38,7 +38,7 @@ export const securityHeaders = [
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
-  { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=()' },
+  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
   { key: 'Content-Security-Policy', value: cspEnforced },
   { key: 'Content-Security-Policy-Report-Only', value: cspReportOnly },
 ];
@@ -54,9 +54,9 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: '/:path*', headers: securityHeaders },
-      // Only the rep editor needs audio. Public card pages keep microphone disabled.
+      // Client navigation retains the initial document policy across rep pages.
       {
-        source: '/sessions/:id/edit',
+        source: '/:rep(dashboard|sessions|people|settings|events|cards)/:path*',
         headers: [
           { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=()' },
         ],

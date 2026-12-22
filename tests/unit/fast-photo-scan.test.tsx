@@ -11,7 +11,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DetailsForm } from '@/app/(app)/sessions/[id]/edit/details-form';
 import { ScanRecovery } from '@/app/(app)/sessions/[id]/edit/scan-recovery';
-import { Input, Textarea } from '@/components/ui/field';
+import { Textarea } from '@/components/ui/field';
 import { shrinkToJpeg } from '@/lib/browser/image';
 import { readQrFromPhoto } from '@/lib/browser/qr-photo';
 import { NO_CARD } from '@/lib/capture/card-fields';
@@ -22,6 +22,10 @@ import type { Row } from '@/lib/db/types';
 import { ApiError, apiSend, apiUpload, NetworkError } from '@/lib/http/client';
 
 vi.mock('react', { spy: true });
+const advanceRun = vi.hoisted(() => vi.fn());
+vi.mock('@/app/(app)/sessions/[id]/edit/run', () => ({
+  useRun: () => ({ next: advanceRun, refresh: router.refresh }),
+}));
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('@/app/(app)/sessions/[id]/lead-tabs', async (importOriginal) => ({
@@ -85,6 +89,7 @@ function form(
     }),
   );
   const scanner = fields.find(({ props }) => typeof props.onScan === 'function')!;
+  fields.push(...elements(scanner.props.fields as ReactNode));
   const renderScanner = () =>
     elements(
       draw(() => {
@@ -94,7 +99,7 @@ function form(
     );
   const selectPhoto = (nodes = renderScanner()) => {
     const picker = nodes.find(
-      ({ type, props }) => type === 'input' && props.capture === 'environment',
+      ({ type, props }) => type === 'input' && props.type === 'file' && !props.capture,
     )!;
     return (
       picker.props.onChange as (event: {
@@ -108,7 +113,7 @@ function form(
 }
 
 function editName(fields: ReturnType<typeof elements>) {
-  const change = fields.find(({ type, props }) => type === Input && props.id === 'name')!.props
+  const change = fields.find(({ type, props }) => type === 'input' && props.id === 'name')!.props
     .onChange as (event: { target: { value: string }; nativeEvent: { inputType: string } }) => void;
   change({ target: { value: 'Typed Example' }, nativeEvent: { inputType: 'insertText' } });
   change({ target: { value: '' }, nativeEvent: { inputType: 'deleteContentBackward' } });
@@ -298,7 +303,7 @@ const otherProfile = 'https://www.linkedin.com/in/jo-example';
 
 function liveForm(
   extra: Partial<Row<'sessions'>> = {},
-  { online = true, full = false, denied = false } = {},
+  { online = true, full = false, denied = false, lookup = false } = {},
 ) {
   vi.useFakeTimers();
   const store = new Map<string, string>();
@@ -374,7 +379,7 @@ function liveForm(
     pending.forEach((effect) => effect());
     return result;
   }
-  const current = () => form(true, { prospect_name: 'Ada Example', ...extra }, false, render);
+  const current = () => form(true, { prospect_name: 'Ada Example', ...extra }, lookup, render);
   const nodes = () => current().fields;
   function click(label: string) {
     const button = nodes().find(({ props }) => props.children === label && props.onClick);
@@ -383,11 +388,6 @@ function liveForm(
   }
   function edit(id: string, value: string) {
     const fields = nodes();
-    if (id === 'quick-note') {
-      const note = fields.find(({ props }) => typeof props.onFill === 'function')!;
-      (note.props.setValue as (v: string) => void)(value);
-      return;
-    }
     const field = fields.find(({ props }) => props.id === id)!;
     (field.props.onChange as (e: unknown) => void)({
       target: { value },
@@ -408,10 +408,12 @@ it('asks once per save attempt and keeps the no-contact message after further ed
   vi.mocked(apiSend).mockResolvedValue({});
   const rep = liveForm({ prospect_name: 'Ada Example', prospect_website: 'ada.example' });
   rep.click('Save');
-  expect(rep.nodes().some(({ props }) => props.children === 'How can you reach them?')).toBe(true);
+  expect(
+    rep.nodes().some(({ props }) => props.title === 'How can you reach them?' && props.open),
+  ).toBe(true);
   expect(apiSend).not.toHaveBeenCalled();
   rep.click('Add phone or email');
-  expect(rep.focus).toHaveBeenCalled();
+  expect(rep.nodes().some(({ props }) => props.title === 'Who is it?' && props.open)).toBe(true);
   rep.click('Save');
   rep.click('Save anyway');
   await Promise.resolve();
@@ -546,7 +548,7 @@ it('does not automatically save a link read by AI from a photo', async () => {
     draw(() => (scanner.type as (props: typeof scanner.props) => ReactNode)(scanner.props)),
   );
   await (
-    nodes.find(({ props }) => props.capture === 'environment')!.props.onChange as (
+    nodes.find(({ props }) => props.type === 'file' && !props.capture)!.props.onChange as (
       event: unknown,
     ) => Promise<void>
   )({ target: { files: [photo], value: '' } });
@@ -741,26 +743,20 @@ it('warns on arrival when storage allows reads but refuses writes', () => {
 it('focuses the labelled contact prompt, then clears it when a contact exists', () => {
   const rep = liveForm();
   rep.click('Save');
-  const group = rep.nodes().find(({ props }) => props.role === 'group' && props.tabIndex === -1);
-  expect(
-    rep
-      .nodes()
-      .find(({ type, props }) => type === 'h2' && props.id === group?.props['aria-labelledby'])
-      ?.props.children,
-  ).toBe('How can you reach them?');
-  (group?.props.ref as (node: unknown) => void)({ focus: rep.focus });
-  expect(rep.focus).toHaveBeenCalled();
+  const prompt = () => rep.nodes().find(({ props }) => props.title === 'How can you reach them?')!;
+  expect(prompt().props.open).toBe(true);
+  expect(renderToStaticMarkup(prompt())).toContain('aria-label="How can you reach them?"');
   rep.edit('email', 'ada@example.com');
   rep.nodes();
   rep.edit('email', '');
-  expect(rep.nodes().some(({ props }) => props.children === 'Save anyway')).toBe(false);
+  expect(prompt().props.open).toBe(false);
 });
 
 it.each(['unmount', 'closing'])('does not navigate after a save when %s', async (event) => {
   const pending = Promise.withResolvers<object>();
   vi.mocked(apiSend).mockReturnValueOnce(pending.promise);
   const rep = liveForm({ prospect_email: 'ada@example.com' });
-  rep.click('Save & done');
+  rep.click('Save');
   if (event === 'unmount') rep.unmount();
   else Object.assign(window, { insignarClosing: true });
   pending.resolve({});
@@ -816,4 +812,52 @@ it('skips draft writes while closing', () => {
   window.dispatchEvent(new Event('pagehide'));
   rep.unmount();
   expect(rep.write).not.toHaveBeenCalledWith('insignar:draft:fictional-scan', expect.anything());
+});
+
+it('keeps late profile and scan responses out of the next keyed form', async () => {
+  const answer = Promise.withResolvers<{ profile: LinkedInProfile }>();
+  vi.mocked(apiSend).mockReturnValueOnce(answer.promise);
+  const a = liveForm({ id: 'person-a', linkedin_url: profile }, { lookup: true });
+  const scan = a.scanner().onScan as (fields: ScanFields) => void;
+  scan({ ...NO_CARD, linkedin: profile });
+  expect(apiSend).toHaveBeenCalledOnce();
+  a.unmount();
+  const b = liveForm({ id: 'person-b', prospect_name: 'Second', prospect_company: '' });
+  answer.resolve({ profile: { name: 'First', company: 'Late', headline: null, title: null } });
+  await answer.promise;
+  scan({ ...NO_CARD, company: 'Later', linkedin: profile });
+  expect(apiSend).toHaveBeenCalledOnce();
+  const field = (id: string) => b.nodes().find((n) => n.props.id === id)?.props.value;
+  expect(field('name')).toBe('Second');
+  expect(field('company')).toBe('');
+  expect(b.write.mock.calls.some(([key]) => key.includes('person-a'))).toBe(false);
+});
+it('saves in place without changing the address', async () => {
+  const rep = liveForm({ prospect_email: 'qa@example.org' });
+  const history = { pushState: vi.fn(), replaceState: vi.fn() };
+  Object.assign(window, { history });
+  vi.mocked(apiSend).mockResolvedValueOnce({});
+  rep.click('Save');
+  await Promise.resolve();
+  expect(advanceRun).toHaveBeenCalledWith('fictional-scan', 'Ada Example');
+  expect(rep.nodes().some((n) => n.props.open)).toBe(false);
+  expect(router.push).not.toHaveBeenCalled();
+  expect(history.pushState).not.toHaveBeenCalled();
+  expect(history.replaceState).not.toHaveBeenCalled();
+});
+
+it('advances on a clean scan once and respects a return to Who', () => {
+  const rep = liveForm({ prospect_name: '' });
+  const current = () => rep.nodes().find((n) => n.props['aria-current'] === 'step')?.props.children;
+  const scan = () =>
+    (rep.scanner().onScan as (c: ScanFields) => void)({
+      ...NO_CARD,
+      name: 'New Name',
+      company: 'Firm',
+    });
+  scan();
+  expect(current()).toBe('Topics');
+  rep.click('Who');
+  scan();
+  expect(current()).toBe('Who');
 });

@@ -1,0 +1,94 @@
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, it, vi } from 'vitest';
+import { DetailsForm } from '@/app/(app)/sessions/[id]/edit/details-form';
+import {
+  firstUsable,
+  contactChange,
+  destinationFor,
+  promote,
+  tomorrow,
+} from '@/app/(app)/sessions/[id]/edit/session-layout';
+import { primaryProblem } from '@/lib/domain/pitch';
+import type { Row } from '@/lib/db/types';
+vi.mock('next/navigation', () => ({ useRouter: () => ({}) }));
+it('keeps both addresses when changing the primary contact', () => {
+  expect(contactChange('07777777777', 'a@example.org', '07777777777')).toEqual({
+    phone: '07777777777',
+    email: 'a@example.org',
+  });
+  expect(contactChange('0777', 'a@example.org', '')).toEqual({
+    phone: '0777',
+    email: 'a@example.org',
+  });
+  expect(contactChange('jo', 'jo@ex', '')).toEqual({ phone: '', email: 'jo' });
+});
+it('makes the promoted topic lead without changing the stored list', () => {
+  const list = ['first', 'second', 'third'];
+  const problems = promote(list, 1);
+  expect(primaryProblem({ problems, customProblems: 'other' })).toBe('second');
+  expect(list[0]).toBe('first');
+  expect(promote(list, 0)).toEqual(list);
+});
+it.each([
+  ['?tab=follow#company', 'company'],
+  ['?tab=details#connect-card', 'connect-card'],
+  ['?recovery=linkedin', 'linkedin'],
+  ['?tab=page', 'page'],
+  ['?reminder=version', 'follow'],
+  ['?tab=details#email', 'email'],
+  ['#website', 'website'],
+  ['', ''],
+])('resolves %s', (url, id) =>
+  expect(destinationFor(new URL('https://test.invalid/' + url))).toBe(id),
+);
+it('sets the next calendar day across year boundaries', () =>
+  expect(tomorrow(new Date(2026, 11, 31, 23))).toEqual(new Date(2027, 0, 1, 9)));
+function screen(done: boolean) {
+  return renderToStaticMarkup(
+    <DetailsForm
+      session={
+        {
+          id: 'id',
+          problems: [],
+          prospect_name: '王小明',
+          details_completed_at: done ? '2026-01-01' : null,
+          memorable_info: 'private-marker',
+        } as unknown as Row<'sessions'>
+      }
+      niches={[]}
+      fallbackProblems={[]}
+      eventName={null}
+      cardCode=""
+      events={[]}
+      lookupEnabled={false}
+      scanEnabled={false}
+      aiEnabled={false}
+      justRegistered={false}
+      lead="progress-marker"
+      reach="draft-marker"
+    />,
+  );
+}
+it('orders two capture steps and the entry actions', () => {
+  const html = screen(false);
+  expect(html).toMatch(
+    /Who\?.*Start camera.*LinkedIn link.*Type it.*Photos.*What did you talk about\?.*Speak or type.*Only you.*Your own/s,
+  );
+  expect(html).not.toContain('Call now');
+});
+it('puts progress, page, follow-up and private context in reading order', () => {
+  const html = screen(true);
+  expect(html).toMatch(
+    /王小明.*progress-marker.*Edit page.*draft-marker.*Talked about.*private-marker.*How to reach them.*Edit details/s,
+  );
+  expect(html).not.toContain('aria-label="Lead"');
+  expect(html).not.toContain('What happens next');
+  expect(html.indexOf('id="more"')).toBeLessThan(html.indexOf('id="connect-card"'));
+});
+
+it('skips search-only and missing targets in rep order', () => {
+  const channels = ['linkedin', 'whatsapp', 'email'] as const;
+  expect(firstUsable(channels, (c) => c === 'email')).toBe('email');
+  expect(firstUsable(channels, (c) => c !== 'linkedin')).toBe('whatsapp');
+  expect(firstUsable(channels, () => false)).toBeNull();
+});

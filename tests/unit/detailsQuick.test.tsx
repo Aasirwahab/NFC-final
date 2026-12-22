@@ -30,21 +30,12 @@ function revisited(extra: Partial<Row<'sessions'>>, lookupEnabled = false, recov
     />,
   );
 }
-it('keeps manual shortcuts before scanning and provides their destinations even without AI', () => {
+it('keeps manual fields and quick access without AI', () => {
   const html = revisited({});
-  expect(html).toContain('aria-label="Enter details manually"');
-  expect(html.indexOf('Enter details manually')).toBeLessThan(
-    html.indexOf('Scan LinkedIn or contact QR'),
-  );
-  for (const id of ['name', 'email', 'linkedin', 'quick-note'])
+  expect(html).toMatch(/Start camera.*LinkedIn link.*Type it.*Photos.*>Save</s);
+  for (const id of ['name', 'email', 'company', 'linkedin', 'phone', 'website', 'quick-note'])
     expect(html).toContain('id="' + id + '"');
-  expect(html).toMatch(
-    /id="name".*id="company".*id="phone".*id="email".*id="linkedin".*<details.*id="website"/,
-  );
-  expect(html.split('id="company"')[1]?.split('id="linkedin"')[0]).not.toContain('<details');
-  expect(html).toContain('Save &amp; done');
 });
-
 it('shows the missing contact reminder when a saved lead is reopened', () => {
   expect(
     revisited({
@@ -52,7 +43,7 @@ it('shows the missing contact reminder when a saved lead is reopened', () => {
       prospect_website: 'ada.example',
       details_completed_at: '2026-12-10T09:00:00Z',
     }),
-  ).toContain('Saved. No way to reach Ada Example yet.');
+  ).toContain('No contact details yet');
 });
 
 it.each([
@@ -65,7 +56,7 @@ it.each([
       prospect_name: 'Ada Example',
       details_completed_at: '2026-12-10T09:00:00Z',
     }),
-  ).not.toContain('No way to reach');
+  ).not.toContain('No contact details yet');
 });
 
 it('offers an explicit repeat search next to an empty LinkedIn field on a saved lead', () => {

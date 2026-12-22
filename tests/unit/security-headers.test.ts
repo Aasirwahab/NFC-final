@@ -16,7 +16,7 @@ describe('next.config security headers', () => {
     expect(h['X-Frame-Options']).toBe('DENY');
     expect(h['Content-Security-Policy']).toContain("frame-ancestors 'none'");
     expect(h['Strict-Transport-Security']).toBe('max-age=63072000; includeSubDomains');
-    expect(h['Permissions-Policy']).toBe('camera=(self), microphone=(), geolocation=()');
+    expect(h['Permissions-Policy']).toBe('camera=(), microphone=(), geolocation=()');
   });
 
   it('keeps the full CSP report-only and lets the Cal.com embed frame load', async () => {
@@ -40,9 +40,12 @@ describe('next.config security headers', () => {
     expect(nextConfig.poweredByHeader).toBe(false);
   });
 });
-it('scopes the microphone exception to the editor after the default deny rule', async () => {
+it('scopes the microphone exception to rep pages after the default deny rule', async () => {
   const rules = await nextConfig.headers!();
   const policies = rules.filter((r) => r.headers.some((h) => h.key === 'Permissions-Policy'));
-  expect(policies.map((r) => r.source)).toEqual(['/:path*', '/sessions/:id/edit']);
+  expect(policies.map((r) => r.source)).toEqual([
+    '/:path*',
+    '/:rep(dashboard|sessions|people|settings|events|cards)/:path*',
+  ]);
   expect(policies[1]?.headers[0]?.value).toContain('microphone=(self)');
 });
