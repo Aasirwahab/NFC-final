@@ -50,6 +50,7 @@ import {
   type ScanFields,
 } from '@/lib/capture/reconcile';
 import {
+  captureDraftKey,
   draftAction,
   sameDraft,
   serializeCaptureDraft,
@@ -85,6 +86,7 @@ import {
 } from '@/lib/lookup/picker-state';
 import type { ProfileLookup } from '@/lib/lookup/linkedin';
 import { ApiError, apiSend, apiUpload, dailyLimitMessage, NetworkError } from '@/lib/http/client';
+import { startRecoverySearch } from '@/lib/rep/recovery';
 import { linkedinProfileHref } from '@/lib/domain/linkedin';
 import { linkedinAnswerStillWanted } from '@/lib/capture/reconcile';
 import type { LinkedInProfile } from '@/lib/lookup/linkedin-profile';
@@ -125,6 +127,7 @@ function LeadDetailsForm({
   booking,
   hot = false,
   initialTab = 'details',
+  recoverySearch = false,
   hasFollowUp = false,
   children,
 }: {
@@ -155,6 +158,7 @@ function LeadDetailsForm({
   hot?: boolean;
   /** The tab the server chose: ?tab= if given, else Follow up when there is something to follow up. */
   initialTab?: 'follow' | 'details';
+  recoverySearch?: boolean;
   hasFollowUp?: boolean;
   children?: React.ReactNode;
 }) {
@@ -183,7 +187,8 @@ function LeadDetailsForm({
   }, [website]);
   // The website check links here with #website: open its field before scrolling.
   useEffect(() => {
-    if (window.location.hash === '#email') document.getElementById('email')?.focus();
+    if (window.location.hash === '#email') jumpToField('email');
+    if (window.location.hash === '#company') jumpToField('company');
     if (window.location.hash !== '#website' || !moreDetails.current) return;
     moreDetails.current.open = true;
     document.getElementById('website')?.scrollIntoView({ block: 'center' });
@@ -300,7 +305,7 @@ function LeadDetailsForm({
 
   // An unsaved draft survives the phone locking, the app being backgrounded to check a
   // face on LinkedIn, or the tab being reclaimed. Kept on this phone until saved.
-  const draftKey = `insignar:draft:${session.id}`;
+  const draftKey = captureDraftKey(session.id);
   const lastWrittenDraft = useRef<string | null>(null);
   const flushPendingDraft = useRef<(() => void) | null>(null);
   const mounted = useRef(true);
@@ -478,14 +483,24 @@ function LeadDetailsForm({
   const siteLookup = useRef<LookupPickerApi | null>(null);
   const profileLookup = useRef<LookupPickerApi | null>(null);
 
+  useEffect(() => {
+    if (!recoverySearch || tab !== 'details') return;
+    return startRecoverySearch(() => {
+      jumpToField('linkedin');
+      if (lookupEnabled) profileLookup.current?.runIfChanged();
+    });
+  }, [lookupEnabled, recoverySearch, session.id, tab]);
+
   // Look-ups run in the background: after a pause in typing, on leaving the name or company
   // box, or after a card scan. The rep only ever taps the right answer; nothing is filled in.
   // What the rep has picked so far (industry, problems): business text that helps Jev order
   // namesakes. Read from a ref so a lookup that starts later sees the newest ticks.
   const contextRef = useRef<{ niche?: string; problems?: string[] }>({});
   const pickedContext = () => contextRef.current;
+  const autoLookup =
+    lookupEnabled && !session.details_completed_at && !savedJson && !recoverySearch;
   const searchOnLeave = (which: 'name' | 'company') => {
-    if (!lookupEnabled || session.details_completed_at) return;
+    if (!autoLookup) return;
     if (which === 'company') siteLookup.current?.runIfChanged();
     if (profileSearchable(name, company)) profileLookup.current?.runIfChanged();
   };
@@ -493,13 +508,13 @@ function LeadDetailsForm({
   // Searches also start on their own after a short pause in typing, so the rep never has
   // to tap anything; runIfChanged skips a question already asked or a field already filled.
   useEffect(() => {
-    if (!lookupEnabled || session.details_completed_at) return;
+    if (!autoLookup) return;
     const timer = setTimeout(() => {
       if (company.trim().length >= 2) siteLookup.current?.runIfChanged();
       if (profileSearchable(name, company)) profileLookup.current?.runIfChanged();
     }, 1200);
     return () => clearTimeout(timer);
-  }, [name, company, lookupEnabled, session.details_completed_at]);
+  }, [name, company, autoLookup]);
 
   const quickSelect = useMemo(() => {
     const suggestions = chipProblemsForAll(niches, selectedNiches, fallbackProblems);
@@ -629,6 +644,12 @@ function LeadDetailsForm({
 
   // The button to open their profile shows only for a real LinkedIn profile link.
   const profileLink = classifyLink(linkedin);
+  const canSearchAgain = Boolean(
+    lookupEnabled &&
+    (session.details_completed_at || savedJson || recoverySearch) &&
+    !linkedin.trim() &&
+    profileSearchable(name, company),
+  );
   const connectHref =
     profileLink?.kind === 'linkedin' ? linkedinProfileHref(profileLink.value) : null;
 
@@ -650,7 +671,7 @@ function LeadDetailsForm({
     });
   }
 
-  function jumpToField(id: 'name' | 'email' | 'linkedin' | 'phone' | 'quick-note') {
+  function jumpToField(id: 'name' | 'company' | 'email' | 'linkedin' | 'phone' | 'quick-note') {
     if (typeof document === 'undefined') return;
     const field = document.getElementById(id);
     field?.focus({ preventScroll: true });
@@ -1230,6 +1251,7 @@ function LeadDetailsForm({
               }
               // A QR code already gave us the link, so there is nothing to search for.
               if (
+                autoLookup &&
                 !card.linkedin &&
                 !now.linkedin.trim() &&
                 profileSearchable(fullName, companyName)
@@ -1324,6 +1346,15 @@ function LeadDetailsForm({
                 >
                   Connect <span aria-hidden="true">↗</span>
                 </a>
+              ) : canSearchAgain ? (
+                <button
+                  type="button"
+                  onClick={() => profileLookup.current?.run()}
+                  aria-label="Search again for their LinkedIn"
+                  className={`${signal.label} ${signal.textAction} ${signal.textActionTight}`}
+                >
+                  Search again
+                </button>
               ) : null
             }
           >
@@ -1346,6 +1377,39 @@ function LeadDetailsForm({
               placeholder="https://linkedin.com/in/…"
             />
           </Field>
+          {lookupEnabled ? (
+            <LookupPicker
+              failureLabel="LinkedIn search"
+              busyText="Looking for their LinkedIn…"
+              foundText="Is this them?"
+              emptyMessage="No match found. Paste their LinkedIn link or scan their QR."
+              filled={linkedin.trim() !== ''}
+              disabled={!profileSearchable(name, company)}
+              queryText={(b) => `${b.name}${b.company ? ` at ${b.company}` : ''}`}
+              path="/api/lookup/linkedin"
+              body={() => ({
+                name: name.trim(),
+                altName: altNameFor(name),
+                company: company.trim() || undefined,
+                ...pickedContext(),
+              })}
+              toItems={(response: ProfileLookup) =>
+                response.candidates.map((c) => ({
+                  key: c.url,
+                  checkUrl: c.url,
+                  primary: c.headline.replace(/\s*\|\s*LinkedIn.*$/i, ''),
+                  secondary: c.snippet || undefined,
+                  badge: profileBadge(c.url === response.likelyUrl, c.label),
+                  likely: c.url === response.likelyUrl,
+                  value: c.url,
+                }))
+              }
+              timeoutMs={LINKEDIN_LOOKUP_TIMEOUT_MS}
+              retryInline={!canSearchAgain}
+              onPick={editLinkedin}
+              onReady={setProfileApi}
+            />
+          ) : null}
         </div>
 
         <div className="mt-4 flex flex-col gap-4">
@@ -1630,39 +1694,6 @@ function LeadDetailsForm({
             </p>
           ) : null}
 
-          {/* Lookups run in the background; their suggestions show here, near what was typed. */}
-          {lookupEnabled ? (
-            <LookupPicker
-              failureLabel="LinkedIn search"
-              busyText="Looking for their LinkedIn…"
-              foundText="Is this them?"
-              emptyMessage="No match found. Paste their LinkedIn link or scan their QR."
-              filled={linkedin.trim() !== ''}
-              disabled={!profileSearchable(name, company)}
-              queryText={(b) => `${b.name}${b.company ? ` at ${b.company}` : ''}`}
-              path="/api/lookup/linkedin"
-              body={() => ({
-                name: name.trim(),
-                altName: altNameFor(name),
-                company: company.trim() || undefined,
-                ...pickedContext(),
-              })}
-              toItems={(response: ProfileLookup) =>
-                response.candidates.map((c) => ({
-                  key: c.url,
-                  checkUrl: c.url,
-                  primary: c.headline.replace(/\s*\|\s*LinkedIn.*$/i, ''),
-                  secondary: c.snippet || undefined,
-                  badge: profileBadge(c.url === response.likelyUrl, c.label),
-                  likely: c.url === response.likelyUrl,
-                  value: c.url,
-                }))
-              }
-              timeoutMs={LINKEDIN_LOOKUP_TIMEOUT_MS}
-              onPick={editLinkedin}
-              onReady={setProfileApi}
-            />
-          ) : null}
           {lookupEnabled ? (
             <LookupPicker
               failureLabel="Website search"

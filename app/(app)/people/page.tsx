@@ -15,7 +15,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function PeoplePage({ searchParams }: PageProps<'/people'>) {
   const rep = await requireRep();
-  const { event, filter } = await searchParams;
+  const { event, filter, noContact } = await searchParams;
   const eventId = z.uuid().safeParse(event).data;
   const [events, profile, sessions] = await Promise.all([
     listEvents(rep.userId),
@@ -37,6 +37,7 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
       events={events}
       eventId={eventId}
       filter={parsePeopleFilter(filter)}
+      noContact={filter === 'no-contact' || noContact === '1'}
       action={
         <div className={styles.exportRow}>
           <a href="/api/leads/export" className={styles.textAction}>

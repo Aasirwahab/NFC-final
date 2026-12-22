@@ -11,6 +11,7 @@ import {
   type PeopleChip,
   type PeopleLead,
 } from '@/lib/rep/people';
+import { needsContact } from '@/lib/rep/recovery';
 import type { PeopleFilter } from './next-contact';
 import styles from '../signal.module.css';
 
@@ -96,6 +97,7 @@ export function peopleLeads(
         stage,
         nextAction,
         channels,
+        noContact: needsContact(session),
         lastActivity,
         id: lead.id,
         eventId: lead.eventId,
@@ -132,6 +134,7 @@ export function People({
   events,
   eventId,
   filter,
+  noContact,
   timezone,
   reviewBeforeLive,
   phoneOff = false,
@@ -143,6 +146,7 @@ export function People({
   events: EventSummary[];
   eventId?: string;
   filter?: PeopleFilter;
+  noContact?: boolean;
   timezone: string;
   reviewBeforeLive: boolean;
   phoneOff?: boolean;
@@ -164,11 +168,12 @@ export function People({
       </div>
       <LeadList
         owner={owner}
-        key={`${chip}:${scope ?? ''}`}
+        key={`${chip}:${scope ?? ''}:${Boolean(noContact)}`}
         leads={leads}
         events={events.map(({ id, name, event_date }) => ({ id, name, eventDate: event_date }))}
         chip={chip}
         scope={scope}
+        noContact={noContact}
       />
     </section>
   );

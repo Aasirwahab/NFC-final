@@ -1,3 +1,5 @@
+export const captureDraftKey = (sessionId: string) => `insignar:draft:${sessionId}`;
+
 export type CaptureDraft = {
   name: string;
   company: string;

@@ -17,7 +17,7 @@ import styles from '../signal.module.css';
  * in the fragment, which never reaches the server.
  */
 export type PeopleFilter = Exclude<(typeof groupChips)[number]['key'], 'all'>;
-export type PeopleNav = { chip: PeopleChip; scope?: string };
+export type PeopleNav = { chip: PeopleChip; scope?: string; noContact?: boolean };
 
 const filterKeys: readonly string[] = groupChips.map(({ key }) => key).filter((k) => k !== 'all');
 
@@ -32,16 +32,20 @@ export function parsePeopleNav(params: {
   from?: unknown;
   event?: unknown;
   filter?: unknown;
+  noContact?: unknown;
 }): PeopleNav | null {
   if (params.from !== 'people') return null;
   const event = z.uuid().safeParse(params.event).data;
   const filter = parsePeopleFilter(params.filter);
-  if (filter) return event ? { chip: filter, scope: event } : { chip: filter };
-  return { chip: event ? `event:${event}` : 'all' };
+  const nav: PeopleNav = filter
+    ? { chip: filter, ...(event ? { scope: event } : {}) }
+    : { chip: event ? `event:${event}` : 'all' };
+  if (params.filter === 'no-contact' || params.noContact === '1') nav.noContact = true;
+  return nav;
 }
 
 /** The same shape People's own page reads: ?filter= with an optional ?event= scope, or ?event=. */
-export function peopleQuery({ chip, scope }: PeopleNav): string {
+export function peopleQuery({ chip, scope, noContact }: PeopleNav): string {
   const query = new URLSearchParams();
   if (chip.startsWith('event:')) {
     const id = z.uuid().safeParse(chip.slice('event:'.length)).data;
@@ -50,6 +54,10 @@ export function peopleQuery({ chip, scope }: PeopleNav): string {
     query.set('filter', chip);
     const id = z.uuid().safeParse(scope).data;
     if (id) query.set('event', id);
+  }
+  if (noContact) {
+    if (query.has('filter')) query.set('noContact', '1');
+    else query.set('filter', 'no-contact');
   }
   return query.toString();
 }
@@ -68,6 +76,12 @@ export function leadHref(id: string, nav: PeopleNav) {
   return `/sessions/${id}/edit?from=people${query ? `&${query}` : ''}`;
 }
 
+export function matchesPeopleList(lead: PeopleLead, { chip, scope, noContact }: PeopleNav) {
+  return (
+    chipMatches(lead, chip) && (!scope || lead.eventId === scope) && (!noContact || lead.noContact)
+  );
+}
+
 export type NextContactState = {
   /** 1-based place of the open lead in the list; null when it has left the list. */
   position: number | null;
@@ -83,11 +97,9 @@ export function nextContact(
   leads: PeopleLead[],
   events: PeopleEvent[],
   currentId: string,
-  { chip, scope }: PeopleNav,
+  nav: PeopleNav,
 ): NextContactState {
-  const scoped = leads.filter(
-    (lead) => chipMatches(lead, chip) && (!scope || lead.eventId === scope),
-  );
+  const scoped = leads.filter((lead) => matchesPeopleList(lead, nav));
   const ordered = eventSections(scoped, events).flatMap((section) => section.leads);
   const index = ordered.findIndex(({ id }) => id === currentId);
   if (index < 0) {
@@ -137,10 +149,15 @@ export function NextContact({
 }
 
 /** The name People shows for the list: the chip label, or the event for an event chip/scope. */
-export function peopleListName({ chip, scope }: PeopleNav, eventNames: Map<string, string>) {
+export function peopleListName(
+  { chip, scope, noContact }: PeopleNav,
+  eventNames: Map<string, string>,
+) {
   const eventId = chip.startsWith('event:') ? chip.slice('event:'.length) : scope;
   const eventName = eventId ? eventNames.get(eventId) : undefined;
   const label = groupChips.find(({ key }) => key === chip)?.label;
+  if (noContact)
+    return ['No contact', chip !== 'all' && label, eventName].filter(Boolean).join(' · ');
   if (label && chip !== 'all') return eventName ? `${label} · ${eventName}` : label;
   return eventName ?? 'People';
 }
