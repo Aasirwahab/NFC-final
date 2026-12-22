@@ -562,8 +562,19 @@
 .clamped {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.pageHead {
+  display: flex;
+  min-height: 20px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pageHead .link {
+  margin-block: -12px;
 }
 .root :is(input, textarea, select):focus {
   outline: 2px solid var(--ink) !important;

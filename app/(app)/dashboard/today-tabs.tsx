@@ -7,15 +7,11 @@ import styles from '../signal.module.css';
 export function TodayTabs({
   replies,
   hero,
-  todoCount,
-  doneCount,
   todo,
   done,
 }: {
   replies: number;
   hero: ReactNode;
-  todoCount: number;
-  doneCount: number;
   todo: ReactNode;
   done: ReactNode;
 }) {
@@ -31,8 +27,8 @@ export function TodayTabs({
     });
   }
   const items = [
-    { key: 'todo', label: `To do (${todoCount})` },
-    { key: 'done', label: `Done (${doneCount})` },
+    { key: 'todo', label: 'To do' },
+    { key: 'done', label: 'Done' },
   ] as const;
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {

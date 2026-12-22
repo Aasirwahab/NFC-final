@@ -124,8 +124,6 @@ describe('Today sections', () => {
     expect(html).toContain('All clear');
     expect(html).not.toContain('Next up');
     expect(html).not.toContain('Reply now');
-    expect(html).toContain('To do (0)');
-    expect(html).toContain('Done (1)');
   });
 
   it('compact hero links to the reply and keeps the private note on the lead', () => {
@@ -212,7 +210,7 @@ describe('Today sections', () => {
       session(`w${i}`, { prospect_email: 'x@example.test' }),
     );
     const html = today(rows, []);
-    const [first = '', overflow = ''] = html.split('See all · 8');
+    const [first = '', overflow = ''] = html.split('See all');
     expect(first.match(/class="_todayWorkRow/g)).toHaveLength(5);
     expect(overflow.match(/class="_todayWorkRow/g)).toHaveLength(3);
   });
@@ -284,7 +282,6 @@ describe('To do and Done', () => {
     const html = today([session('a', contact('a'))], [summit('2026-12-08')]);
     expect(html).toMatch(/Next up.*Person a.*Delivery.*Write to Person/);
     expect(html).toContain('waiting on you');
-    expect(html).toContain('To do (0)');
     expect(html).toContain('Nothing else to do.');
   });
 
@@ -307,8 +304,7 @@ describe('To do and Done', () => {
       [summit('2026-12-08')],
     );
     expect(html).toContain('role="tablist"');
-    expect(html).toMatch(/aria-selected="true"[^>]*>To do \(1\)/);
-    expect(html).toContain('Done (3)');
+    expect(html).toMatch(/aria-selected="true"[^>]*>To do</);
     const list = html.split('role="tabpanel"')[1] ?? '';
     expect(list).toContain('Person second');
     expect(list).not.toMatch(/Person (sent|dropped|booked)/);
@@ -436,7 +432,6 @@ describe('Today queue', () => {
     expect(html).toMatch(
       /Person opened older.*No way to reach them.*Person notes.*Add what you talked about/,
     );
-    expect(html).toContain('To do (3)');
     for (const name of ['opened older', 'opened newer', 'notes', 'cold']) {
       expect(html.split(`<bdi>Person ${name}</bdi>`)).toHaveLength(2);
     }
@@ -507,7 +502,7 @@ describe('Today queue', () => {
         ]}
       />,
     );
-    expect(html).toMatch(/aria-selected="true"[^>]*>To do \(1\)/);
+    expect(html).toMatch(/aria-selected="true"[^>]*>To do</);
     expect(html).toContain('More reminders · 1');
     expect(html).toContain('reminder=draft');
     expect(html).toMatch(/Next up.*Person urgent.*reminder=earlier/);
@@ -670,7 +665,6 @@ describe('evening recovery on Today', () => {
     expect(list.match(/href="\/sessions\//g)).toHaveLength(5);
     expect(list).toContain('tab=details&amp;recovery=linkedin');
     expect(list).toContain('tab=details#company');
-    expect(html).toContain('To do (5)');
     expect(html).not.toContain('Fictional private memo');
   });
 

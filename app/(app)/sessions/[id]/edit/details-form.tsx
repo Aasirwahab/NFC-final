@@ -1314,7 +1314,9 @@ function LeadDetailsForm({
           <div className={s.identity}>
             <LeadPhoto url={photo ?? ''} name={session.prospect_name ?? ''} />
             <div>
-              <h1 dir="auto">{title}</h1>
+              <h1 dir="auto">
+                <span className={s.clamped}>{title}</span>
+              </h1>
               <p className={s.label}>
                 {[session.prospect_company, eventName, hot ? 'Viewed' : null]
                   .filter(Boolean)
@@ -1326,17 +1328,18 @@ function LeadDetailsForm({
           {requests}
           {lead}
           <section className={s.panel} id="page">
-            <h2 className={s.label}>
-              {live ? (
-                <>
-                  <i className={s.dot} />
-                  Their page is live
-                </>
-              ) : (
-                'Their page'
-              )}
-            </h2>
-            {pitch && <PageText key={pitch} text={pitch} />}
+            <PageText key={pitch} text={pitch ?? ''}>
+              <h2 className={s.label}>
+                {live ? (
+                  <>
+                    <i className={s.dot} />
+                    Their page is live
+                  </>
+                ) : (
+                  'Their page'
+                )}
+              </h2>
+            </PageText>
             <div className={s.row}>
               {canRewrite &&
                 hasConversation(session) &&
@@ -1753,30 +1756,28 @@ function LeadDetailsForm({
               append={setCustomProblems}
             />
           </div>
-          {picked.length ? (
-            picked.map((x, i) => (
-              <div className={s.pick} key={x}>
-                <b>{i + 1}</b>
-                <span>
-                  {x}
-                  {!i && <small>Leads their page</small>}
-                </span>
-                {i > 0 && (
-                  <button
-                    aria-label={'Move up ' + x}
-                    onClick={() => setProblems(promote(picked, i))}
-                  >
-                    ↑
+          {picked.length
+            ? picked.map((x, i) => (
+                <div className={s.pick} key={x}>
+                  <b>{i + 1}</b>
+                  <span>
+                    {x}
+                    {!i && <small>Leads their page</small>}
+                  </span>
+                  {i > 0 && (
+                    <button
+                      aria-label={'Move up ' + x}
+                      onClick={() => setProblems(promote(picked, i))}
+                    >
+                      ↑
+                    </button>
+                  )}
+                  <button aria-label={'Remove ' + x} onClick={() => toggleProblem(x)}>
+                    ×
                   </button>
-                )}
-                <button aria-label={'Remove ' + x} onClick={() => toggleProblem(x)}>
-                  ×
-                </button>
-              </div>
-            ))
-          ) : (
-            <p className={s.empty}>Say what you talked about, or tap one below.</p>
-          )}
+                </div>
+              ))
+            : null}
           <label className={s.mine}>
             <Lock size={16} />
             <Textarea
@@ -1803,7 +1804,7 @@ function LeadDetailsForm({
             'Five is the most. Remove one first.'
           ) : (
             <>
-              <h2 className={s.label}>Did this come up too?</h2>
+              {suggestions.length > 0 && <h2 className={s.label}>Did this come up too?</h2>}
               <div className={s.suggestions}>
                 {suggestions.map((x) => (
                   <button key={x} onClick={() => toggleProblem(x)}>
@@ -2283,7 +2284,8 @@ function LeadDetailsForm({
     </div>
   );
 }
-function PageText({ text }: { text: string }) {
+/** The heading and Read all share a line, so the follow-up stays high on the screen. */
+function PageText({ text, children }: { text: string; children: React.ReactNode }) {
   const ref = useRef<HTMLParagraphElement>(null);
   const [expanded, expand] = useState(false);
   const [long, measure] = useState(false);
@@ -2298,13 +2300,18 @@ function PageText({ text }: { text: string }) {
   }, [expanded]);
   return (
     <>
-      <p dir="auto" className={expanded ? undefined : s.clamped} ref={ref}>
-        {text}
-      </p>
-      {long && (
-        <button className={s.link} aria-expanded={expanded} onClick={() => expand(!expanded)}>
-          {expanded ? 'Show less' : 'Read all'}
-        </button>
+      <div className={s.pageHead}>
+        {children}
+        {long && (
+          <button className={s.link} aria-expanded={expanded} onClick={() => expand(!expanded)}>
+            {expanded ? 'Show less' : 'Read all'}
+          </button>
+        )}
+      </div>
+      {text && (
+        <p dir="auto" className={expanded ? undefined : s.clamped} ref={ref}>
+          {text}
+        </p>
       )}
     </>
   );

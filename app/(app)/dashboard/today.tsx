@@ -211,8 +211,6 @@ export function Today({
       <TodayTabs
         replies={waiting}
         hero={hero ? <NextUp row={hero} phoneOff={phoneOff} /> : null}
-        todoCount={todo.length}
-        doneCount={done.length}
         todo={<TodayRows rows={toRows(todo)} empty={next ? 'Nothing else to do.' : 'All clear.'} />}
         done={<TodayRows rows={toRows(done)} empty="Nobody here yet." />}
       />
@@ -326,7 +324,7 @@ function TodayRows({ rows, empty }: { rows: Row[]; empty: string }) {
       <ul>{rows.slice(0, 5).map(renderRow)}</ul>
       {rows.length > 5 ? (
         <details className={styles.folded}>
-          <summary>See all · {rows.length}</summary>
+          <summary>See all</summary>
           <ul>{rows.slice(5).map(renderRow)}</ul>
         </details>
       ) : null}
