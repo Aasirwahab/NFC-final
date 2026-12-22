@@ -368,7 +368,7 @@ export function PeopleView({
           </div>
           <button
             type="button"
-            className={styles.chip}
+            className={`${styles.chip} self-start justify-self-start`}
             aria-pressed={Boolean(noContact)}
             onClick={() => onChange({ noContact: !noContact, limit: RESULT_PAGE })}
           >

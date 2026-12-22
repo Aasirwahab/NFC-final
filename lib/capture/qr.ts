@@ -5,7 +5,7 @@ import {
   isLinkedInWebsite,
   type CardFields,
 } from '@/lib/capture/card-fields';
-import { profileUrl } from '@/lib/lookup/linkedin';
+import { profileUrl } from '@/lib/lookup/profile-url';
 
 /**
  * What a QR code in a photo is worth to the form. The text inside is DATA from a stranger's

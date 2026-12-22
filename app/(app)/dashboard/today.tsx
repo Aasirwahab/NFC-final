@@ -222,21 +222,30 @@ export function Today({
           />
           {recovery.slice(0, 5).map((lead) => {
             const { label, target } = recoveryAction(lead.prospect_name, lead.prospect_company);
+            const company = lead.prospect_company?.trim();
             return (
               <Link
                 key={lead.id}
                 href={tabHref(lead.id, 'details') + target}
-                className={`${styles.tile} flex min-h-11 flex-col items-start gap-1 wrap-anywhere`}
+                className={`${styles.tile} flex min-h-11 items-center justify-between gap-3`}
               >
-                <bdi className="font-semibold">{lead.prospect_name?.trim() || 'No name yet'}</bdi>
-                {lead.prospect_company?.trim() ? <bdi>{lead.prospect_company.trim()}</bdi> : null}
-                <span className={styles.label}>
-                  <bdi>{context.eventNames.get(lead.event_id) ?? 'No event'}</bdi> ·{' '}
-                  <time dateTime={lead.registered_at}>
-                    {context.formatTimestamp(Date.parse(lead.registered_at))}
-                  </time>
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold">
+                    <bdi>{lead.prospect_name?.trim() || 'No name yet'}</bdi>
+                  </span>
+                  <span className="text-ink-2 block truncate text-sm">
+                    {company ? (
+                      <>
+                        <bdi>{company}</bdi> ·{' '}
+                      </>
+                    ) : null}
+                    <bdi>{context.eventNames.get(lead.event_id) ?? 'No event'}</bdi> ·{' '}
+                    <time dateTime={lead.registered_at}>
+                      {context.formatTimestamp(Date.parse(lead.registered_at))}
+                    </time>
+                  </span>
                 </span>
-                <span className="text-accent text-sm">{label}</span>
+                <span className="text-accent max-w-28 flex-none text-right text-sm">{label}</span>
               </Link>
             );
           })}

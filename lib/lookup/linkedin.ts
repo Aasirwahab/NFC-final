@@ -9,6 +9,9 @@ import {
   type SearchResults,
 } from '@/lib/search/types';
 import { decisionText, RESULT_RULE } from './decision';
+import { profileUrl } from './profile-url';
+
+export { profileUrl };
 
 /**
  * "Which LinkedIn profile is theirs?" Search-result text only: we NEVER load
@@ -145,19 +148,6 @@ export function nameRelation(typed: string, candidateName: string): NameRelation
 }
 
 // -------------------------------------------------------------- results
-
-/** Canonical form of a profile link; null for anything that is not a person's profile. */
-export function profileUrl(raw: string): string | null {
-  try {
-    const u = new URL(raw);
-    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
-    if (!/(^|\.)linkedin\.com$/i.test(u.hostname)) return null;
-    const m = u.pathname.match(/^\/in\/([^/?#]+)/i);
-    return m ? `https://www.linkedin.com/in/${m[1]}` : null;
-  } catch {
-    return null;
-  }
-}
 
 /** "Name - Role - Company | LinkedIn" -> the pieces. */
 export function splitHeadline(title: string): { name: string; rest: string } {

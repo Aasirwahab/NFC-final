@@ -268,8 +268,10 @@ export function LookupPicker({
                     : 'border-line bg-surface [@media(hover:hover)_and_(pointer:fine)]:hover:border-ink-3'
                 }`}
               >
-                <span className="flex items-center justify-between gap-2">
-                  <span className="text-ink text-[15px] font-medium break-all">{item.primary}</span>
+                <span className="flex flex-wrap items-center justify-between gap-x-2">
+                  <span className="text-ink min-w-0 text-[15px] font-medium wrap-anywhere">
+                    {item.primary}
+                  </span>
                   {item.badge ? (
                     <span className="text-ink-3 shrink-0 font-mono text-[10px] tracking-[0.08em] uppercase">
                       {item.badge}
