@@ -1,0 +1,30 @@
+/** Only methods handled by withRep. HEAD uses the GET handler. */
+const SINGLE_AUTH_API: [methods: string[], path: RegExp][] = [
+  [
+    ['GET'],
+    /^\/api\/(?:cards\/batch\/[^/]+\/export|events\/[^/]+\/export|leads\/export|requests)$/,
+  ],
+  [['GET', 'POST'], /^\/api\/(?:events|sessions)$/],
+  [['GET', 'DELETE'], /^\/api\/cards\/screen\/[^/]+$/],
+  [['DELETE'], /^\/api\/card-leads\/[^/]+$/],
+  [
+    ['POST'],
+    /^\/api\/(?:capture\/(?:card|note)|cards\/(?:batch|lost|screen)|lookup\/(?:company|linkedin-profile|linkedin)|playbook\/draft|prospect-removals\/[^/]+\/restore)$/,
+  ],
+  [['POST'], /^\/api\/sessions\/(?:register|tap-register)$/],
+  // The two static registration routes take precedence over [id].
+  [['PATCH', 'DELETE'], /^\/api\/sessions\/(?!(?:register|tap-register)$)[^/]+$/],
+  [['PUT', 'DELETE'], /^\/api\/sessions\/[^/]+\/pitch$/],
+  [['POST', 'DELETE'], /^\/api\/sessions\/[^/]+\/(?:booked|profile)$/],
+  [
+    ['POST'],
+    /^\/api\/sessions\/[^/]+\/(?:card|channel|event|followup\/(?:compose|met|sent)|pitch\/(?:approve|rating)|profile\/retry|re-enrich|release|requests\/[^/]+\/done|void|website)$/,
+  ],
+];
+
+export const usesSingleApiAuth = (path: string, method: string, enabled: boolean) =>
+  enabled &&
+  SINGLE_AUTH_API.some(
+    ([methods, pattern]) =>
+      methods.includes(method === 'HEAD' ? 'GET' : method) && pattern.test(path),
+  );

@@ -38,6 +38,14 @@ export const serverEnvSchema = z
     NEXT_PUBLIC_SUPABASE_ANON_KEY: required,
     NEXT_PUBLIC_APP_URL: required.url(),
 
+    /** Let withRep handle session refresh on opted-in API routes. */
+    API_SINGLE_AUTH: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+
     // Bearer secrets on the worker and cron routes (§15.3).
     WORKER_SECRET: required.min(24, 'use at least 24 characters'),
     CRON_SECRET: required.min(24, 'use at least 24 characters'),

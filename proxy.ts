@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { usesSingleApiAuth } from '@/lib/auth/single-auth-routes';
 import { REP_DEVICE_COOKIE } from '@/lib/domain/audience';
 import { isMalformedSessionPath } from '@/lib/domain/ids';
 
@@ -66,6 +67,10 @@ export async function proxy(request: NextRequest) {
   // A bad session id is a 404 from the first byte (see isMalformedSessionPath).
   if (isMalformedSessionPath(path)) {
     return NextResponse.rewrite(new URL('/page-not-found', request.url), { status: 404 });
+  }
+
+  if (usesSingleApiAuth(path, request.method, process.env.API_SINGLE_AUTH === 'true')) {
+    return NextResponse.next();
   }
 
   let response = NextResponse.next({ request });
