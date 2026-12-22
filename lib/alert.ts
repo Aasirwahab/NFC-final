@@ -54,6 +54,15 @@ export function reasonKey(details: Record<string, unknown>): string {
   return '';
 }
 
+/** Search providers with the same failure still need separate staff alerts. */
+export function alertDedupKey(event: string, details: Record<string, unknown>): string {
+  const reason = reasonKey(details);
+  if (event !== 'search_unavailable' || typeof details.provider !== 'string') {
+    return reason;
+  }
+  return `${scrubValue(details.provider)}:${reason}`.slice(0, 120);
+}
+
 /** Short scalars only, nothing that looks like a secret or personal detail. */
 export function safeDetails(
   details: Record<string, unknown>,
@@ -73,7 +82,7 @@ async function record(event: string, details: Record<string, unknown>): Promise<
     const { serviceClient } = await import('./db/service');
     await serviceClient().rpc('record_staff_alert', {
       p_event: event.slice(0, 64),
-      p_key: reasonKey(details),
+      p_key: alertDedupKey(event, details),
       p_details: safeDetails(details),
     });
   } catch {

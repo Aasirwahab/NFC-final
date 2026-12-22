@@ -74,3 +74,16 @@ describe('alert', () => {
     });
   });
 });
+
+it('records each search provider and reason even when email is unavailable', async () => {
+  m.notify.mockResolvedValue('skipped');
+  alert('search_unavailable', { provider: 'serper', reason: 'http_401' });
+  alert('search_unavailable', { provider: 'serpapi', reason: 'http_401' });
+  alert('search_unavailable', { provider: 'serper', reason: 'http_402' });
+  await Promise.all(m.after.mock.calls.map(([send]) => send));
+  expect(m.rpc.mock.calls.map(([, fields]) => fields.p_key)).toEqual([
+    'serper:http_401',
+    'serpapi:http_401',
+    'serper:http_402',
+  ]);
+});

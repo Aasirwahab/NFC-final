@@ -18,6 +18,7 @@ import { SearchNextContact } from '../../../people/search-queue';
 import { nextContact, parsePeopleNav, peopleListName } from '../../../people/next-contact';
 import { serviceClient } from '@/lib/db/service';
 import { env } from '@/lib/env';
+import { lookupSearchConfigured } from '@/lib/search/server';
 import { chatUsesMock, visionModel } from '@/lib/ai/models';
 import { requireRep } from '@/lib/db/server';
 import { PageActivity } from './page-activity';
@@ -384,7 +385,7 @@ export default async function EditSessionPage({
           cardCode={card?.code ?? ''}
           cardActivity={card?.code ? cardActivity : undefined}
           events={events.map((e) => ({ id: e.id, name: e.name }))}
-          lookupEnabled={Boolean(env.SEARCH_PROVIDER)}
+          lookupEnabled={lookupSearchConfigured()}
           timingsEnabled={env.TIMINGS_ENABLED}
           scanEnabled={visionModel() !== null}
           fastScan={visionModel('fallback') !== null}

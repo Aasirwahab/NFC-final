@@ -5,6 +5,8 @@ import { env } from '@/lib/env';
 import { listOpenAlerts } from '@/lib/ops/alerts';
 import { CodeSearch } from './code-search';
 import { AlertsCard } from './alerts-card';
+import { EventControls } from './event-controls';
+import { eventLiveUntil } from '@/lib/search/event';
 
 export const metadata = { title: 'Operator console' };
 
@@ -19,7 +21,11 @@ function todo(rep: OpsRep): string[] {
 export default async function OpsHome({ searchParams }: PageProps<'/ops'>) {
   await requireStaff();
   const { error } = await searchParams;
-  const [reps, alerts] = await Promise.all([listReps(), listOpenAlerts()]);
+  const [reps, alerts, eventEnd] = await Promise.all([
+    listReps(),
+    listOpenAlerts(),
+    eventLiveUntil(),
+  ]);
   const systemChecks: [string, boolean][] = [
     ['Pitch model', Boolean(env.MODEL_API_KEY && env.MODEL_PITCH !== 'mock')],
     ['Chat model', Boolean(env.MODEL_API_KEY && env.MODEL_CHAT !== 'mock')],
@@ -42,6 +48,12 @@ export default async function OpsHome({ searchParams }: PageProps<'/ops'>) {
           Pilot scorecard
         </Link>
       </p>
+
+      <EventControls
+        liveUntil={
+          eventEnd ? new Date(eventEnd).toISOString().slice(0, 16).replace('T', ' ') : null
+        }
+      />
 
       {error ? (
         <p className="text-crit mt-3 text-[13px]" role="alert">

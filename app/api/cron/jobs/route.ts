@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { alert } from '@/lib/alert';
 import { env } from '@/lib/env';
 import { serviceClient } from '@/lib/db/service';
@@ -14,6 +14,7 @@ import {
   setMarker,
 } from '@/lib/security/once';
 import { supabaseJobStore } from '@/lib/jobs/store';
+import { runEventSearch } from '@/lib/search/event';
 import { bearerMatches } from '@/lib/security/bearer';
 
 /**
@@ -197,6 +198,8 @@ export async function GET(request: Request) {
       running: kick.running,
     });
   }
+
+  after(() => runEventSearch().catch(() => {}));
 
   return NextResponse.json({
     reaped: reaped.length,
