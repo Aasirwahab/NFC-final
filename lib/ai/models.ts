@@ -4,7 +4,12 @@ import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { env } from '@/lib/env';
 import { reportAiProviderFailure } from './provider-alert';
 import { mockChatModel, mockPitchModel, mockResearchModel } from './mock';
-import { modelSettings, openRouterReasoning, type ModelJob } from './registry';
+import {
+  modelSettings,
+  openRouterReasoning,
+  scanFallbackSettings,
+  type ModelJob,
+} from './registry';
 
 export type ResolvedModel = ReturnType<typeof modelSettings> & { model: LanguageModel };
 
@@ -21,7 +26,8 @@ function withProviderAlerts(model: LanguageModel, id: string): LanguageModel {
         try {
           return await method.apply(target, args);
         } catch (error) {
-          reportAiProviderFailure(error, id);
+          const options = args[0] as { abortSignal?: AbortSignal } | undefined;
+          if (!options?.abortSignal?.aborted) reportAiProviderFailure(error, id);
           throw error;
         }
       };
@@ -94,9 +100,9 @@ export function chatUsesMock(job: 'chat' | 'note' | 'plan' | 'rewrite' = 'chat')
   return modelSettings(job).id === 'mock';
 }
 
-/** The card-reading model, or null when card scanning is not configured. */
-export function visionModel(): ResolvedModel | null {
-  const settings = modelSettings('scan');
-  if (settings.id === 'mock' || (!gateway && !openRouter)) return null;
+/** The requested card-reading model, or null when it is not configured. */
+export function visionModel(which: 'primary' | 'fallback' = 'primary'): ResolvedModel | null {
+  const settings = which === 'primary' ? modelSettings('scan') : scanFallbackSettings();
+  if (!settings || settings.id === 'mock' || (!gateway && !openRouter)) return null;
   return liveModel(settings);
 }

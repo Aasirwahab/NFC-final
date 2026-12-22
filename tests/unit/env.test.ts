@@ -234,6 +234,36 @@ describe('build gate (scripts/check-env.ts)', () => {
 });
 
 describe('job model settings', () => {
+  it('accepts minimal reasoning and an optional fallback model for scanning', () => {
+    expect(serverEnvSchema.parse(valid)).toMatchObject({ MODEL_SCAN_FALLBACK_THINKING: 'default' });
+    expect(
+      serverEnvSchema.parse({
+        ...valid,
+        MODEL_PROVIDER: 'openrouter',
+        MODEL_API_KEY: 'key',
+        MODEL_SCAN_THINKING: 'minimal',
+        MODEL_SCAN_FALLBACK: 'test/fallback',
+        MODEL_SCAN_FALLBACK_THINKING: 'off',
+      }),
+    ).toMatchObject({
+      MODEL_SCAN_THINKING: 'minimal',
+      MODEL_SCAN_FALLBACK: 'test/fallback',
+      MODEL_SCAN_FALLBACK_THINKING: 'off',
+    });
+  });
+
+  it('requires provider access and OpenRouter for non-default fallback thinking', () => {
+    const result = serverEnvSchema.safeParse({
+      ...valid,
+      MODEL_SCAN_FALLBACK: 'test/fallback',
+      MODEL_SCAN_FALLBACK_THINKING: 'minimal',
+    });
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual([
+      ['MODEL_API_KEY'],
+      ['MODEL_SCAN_FALLBACK_THINKING'],
+    ]);
+  });
+
   it('rejects non-default thinking on the gateway', () => {
     const result = serverEnvSchema.safeParse({ ...valid, MODEL_PLAN_THINKING: 'off' });
     expect(result.error?.issues).toContainEqual(

@@ -57,14 +57,16 @@ const PROFILE_INSTRUCTIONS = [
   'Never guess, complete or infer any field.',
 ].join('\n');
 
-async function readImage<S extends z.ZodType>(input: {
-  model: LanguageModel;
-  jpeg: Uint8Array;
-  instructions: string;
-  prompt: string;
-  schema: S;
-  event: string;
-}): Promise<z.infer<S>> {
+type ScanInput = { model: LanguageModel; jpeg: Uint8Array; signal?: AbortSignal };
+
+async function readImage<S extends z.ZodType>(
+  input: ScanInput & {
+    instructions: string;
+    prompt: string;
+    schema: S;
+    event: string;
+  },
+): Promise<z.infer<S>> {
   try {
     const { output } = await generateText({
       model: input.model,
@@ -79,26 +81,26 @@ async function readImage<S extends z.ZodType>(input: {
         },
       ],
       output: Output.object({ schema: input.schema }),
-      abortSignal: AbortSignal.timeout(25_000),
+      abortSignal: input.signal ?? AbortSignal.timeout(25_000),
+      // The second reader is the retry on the fast path.
+      ...(input.signal ? { maxRetries: 0 } : {}),
     });
     return output as z.infer<S>;
   } catch (error) {
+    if (input.signal?.aborted) throw new CardReaderUnavailableError();
     // Reason only, never the image or what was on it.
     console.warn(
       JSON.stringify({
         event: input.event,
         reason: error instanceof Error ? error.name : 'unknown',
-        status: (error as { statusCode?: number }).statusCode ?? null,
+        status: (error as { statusCode?: number } | null)?.statusCode ?? null,
       }),
     );
     throw new CardReaderUnavailableError();
   }
 }
 
-export async function readCard(input: {
-  model: LanguageModel;
-  jpeg: Uint8Array;
-}): Promise<CardFields> {
+export async function readCard(input: ScanInput): Promise<CardFields> {
   const output = await readImage({
     ...input,
     instructions: CARD_INSTRUCTIONS,
@@ -124,10 +126,7 @@ export function cleanProfileScan(raw: z.infer<typeof profileOutputSchema>): Prof
 }
 
 /** Read a LinkedIn profile screenshot into the form's fields, for the rep to CHECK. */
-export async function readProfileScan(input: {
-  model: LanguageModel;
-  jpeg: Uint8Array;
-}): Promise<ProfileScanFields> {
+export async function readProfileScan(input: ScanInput): Promise<ProfileScanFields> {
   const output = await readImage({
     ...input,
     instructions: PROFILE_INSTRUCTIONS,
@@ -136,4 +135,63 @@ export async function readProfileScan(input: {
     event: 'profile_scan_failed',
   });
   return cleanProfileScan(output);
+}
+
+type ScanModel = { id: string; model: LanguageModel };
+type ScanAnswer = { id: string; fields: CardFields | ProfileScanFields };
+
+export function readWithFallback(
+  reader: (input: ScanInput) => Promise<CardFields | ProfileScanFields>,
+  jpeg: Uint8Array,
+  primary: ScanModel,
+  fallback: ScanModel,
+): Promise<ScanAnswer> {
+  return new Promise((resolve, reject) => {
+    const running = new Set<AbortController>();
+    let empty: ScanAnswer | undefined;
+    let fallbackStarted = false;
+    let finished = false;
+
+    const hedge = setTimeout(startFallback, 2500);
+    const deadline = setTimeout(() => finish(empty), 5000);
+
+    function finish(answer?: ScanAnswer) {
+      finished = true;
+      clearTimeout(hedge);
+      clearTimeout(deadline);
+      for (const controller of running) controller.abort();
+      if (answer) resolve(answer);
+      else reject(new CardReaderUnavailableError());
+    }
+
+    function startFallback() {
+      if (fallbackStarted) return;
+      fallbackStarted = true;
+      start(fallback);
+    }
+
+    function start({ id, model }: ScanModel) {
+      const controller = new AbortController();
+      running.add(controller);
+
+      function settled(fields?: ScanAnswer['fields']) {
+        running.delete(controller);
+        if (finished) return;
+        if (fields) {
+          const answer = { id, fields };
+          if (Object.values(fields).some(Boolean)) {
+            finish(answer);
+            return;
+          }
+          empty ??= answer;
+        }
+        if (!fallbackStarted) startFallback();
+        else if (running.size === 0) finish(empty);
+      }
+
+      void reader({ model, jpeg, signal: controller.signal }).then(settled, () => settled());
+    }
+
+    start(primary);
+  });
 }

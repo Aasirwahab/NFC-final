@@ -25,10 +25,11 @@ function blankAsUnset<T extends z.ZodTypeAny>(schema: T) {
 }
 
 const modelThinking = blankAsUnset(
-  z.enum(['default', 'off', 'low', 'medium', 'high']).default('default'),
+  z.enum(['default', 'off', 'minimal', 'low', 'medium', 'high']).default('default'),
 );
 const thinkingKeys = [
   'MODEL_SCAN_THINKING',
+  'MODEL_SCAN_FALLBACK_THINKING',
   'MODEL_NOTE_THINKING',
   'MODEL_RESEARCH_THINKING',
   'MODEL_PLAN_THINKING',
@@ -93,6 +94,8 @@ export const serverEnvSchema = z
     MODEL_PLAN: blankAsUnset(z.string().optional()),
     MODEL_REWRITE: blankAsUnset(z.string().optional()),
     MODEL_SCAN_THINKING: modelThinking,
+    MODEL_SCAN_FALLBACK: blankAsUnset(z.string().optional()),
+    MODEL_SCAN_FALLBACK_THINKING: modelThinking,
     MODEL_NOTE_THINKING: modelThinking,
     MODEL_RESEARCH_THINKING: modelThinking,
     MODEL_PLAN_THINKING: modelThinking,
@@ -304,6 +307,7 @@ export const serverEnvSchema = z
       vars.MODEL_CHAT,
       vars.MODEL_RESEARCH,
       vars.MODEL_VISION,
+      vars.MODEL_SCAN_FALLBACK,
       vars.MODEL_NOTE,
       vars.MODEL_PLAN,
       vars.MODEL_REWRITE,

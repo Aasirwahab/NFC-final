@@ -8,9 +8,17 @@ import {
   type Backup,
 } from '@/lib/browser/scan-backup';
 
-function LocalPhoto({ image, label }: { image: Blob; label: string }) {
+function LocalPhoto({
+  image,
+  label,
+  initiallyShown = false,
+}: {
+  image: Blob;
+  label: string;
+  initiallyShown?: boolean;
+}) {
   const picture = useRef<HTMLImageElement>(null);
-  const [show, setShow] = useState(false);
+  const [show, setShow] = useState(initiallyShown);
   useEffect(() => {
     const node = picture.current;
     if (!node || !show) return;
@@ -51,12 +59,14 @@ export function ScanRecovery({
   sessionId,
   file,
   profile,
+  showCurrentPhoto,
   onRetry,
   scanning,
 }: {
   sessionId: string;
   file: File | null;
   profile: boolean;
+  showCurrentPhoto?: boolean;
   scanning: boolean;
   onRetry: (file: File, profile: boolean) => void;
 }) {
@@ -122,7 +132,14 @@ export function ScanRecovery({
   if (!file && !saved && !error) return null;
   return (
     <fieldset disabled={busy || scanning} className="my-2 text-sm">
-      {file && <LocalPhoto key="current" image={file} label="current photo" />}
+      {file && (
+        <LocalPhoto
+          key="current"
+          image={file}
+          label="current photo"
+          initiallyShown={showCurrentPhoto}
+        />
+      )}
       {saved ? (
         <>
           <p>

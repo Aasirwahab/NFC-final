@@ -2,7 +2,12 @@ import { fail, json, withRep } from '@/lib/api';
 import { spendDailyBudget } from '@/lib/security/budget';
 import { readBytesCapped } from '@/lib/http/body';
 import { visionModel } from '@/lib/ai/models';
-import { CardReaderUnavailableError, readCard, readProfileScan } from '@/lib/capture/card';
+import {
+  CardReaderUnavailableError,
+  readCard,
+  readProfileScan,
+  readWithFallback,
+} from '@/lib/capture/card';
 import { isJpeg } from '@/lib/profile/photo';
 import { checkRateLimit } from '@/lib/security/rate-limit';
 import type { RepIdentity } from '@/lib/db/server';
@@ -41,11 +46,17 @@ async function scanCard(rep: RepIdentity, request: Request) {
   const over = await spendDailyBudget(rep.userId, 'cardScan');
   if (over) return over;
 
-  timer?.model(vision.id);
   timer?.step('vision');
   try {
     const reader =
       new URL(request.url).searchParams.get('source') === 'profile' ? readProfileScan : readCard;
+    const fallback = visionModel('fallback');
+    if (fallback) {
+      const answer = await readWithFallback(reader, bytes, vision, fallback);
+      timer?.model(answer.id);
+      return json(answer.fields);
+    }
+    timer?.model(vision.id);
     return json(await reader({ model: vision.model, jpeg: bytes }));
   } catch (error) {
     if (error instanceof CardReaderUnavailableError) return fail('scan_unavailable', 502);

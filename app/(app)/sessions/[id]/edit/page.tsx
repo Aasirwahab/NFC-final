@@ -387,6 +387,7 @@ export default async function EditSessionPage({
           lookupEnabled={Boolean(env.SEARCH_PROVIDER)}
           timingsEnabled={env.TIMINGS_ENABLED}
           scanEnabled={visionModel() !== null}
+          fastScan={visionModel('fallback') !== null}
           aiEnabled={!chatUsesMock('note')}
           justRegistered={registered === '1'}
         >

@@ -107,6 +107,7 @@ export function DetailsForm({
   events,
   lookupEnabled,
   scanEnabled,
+  fastScan = false,
   timingsEnabled,
   aiEnabled,
   justRegistered,
@@ -131,6 +132,7 @@ export function DetailsForm({
   lookupEnabled: boolean;
   /** True when photos without a contact QR can be sent to the card reader. */
   scanEnabled: boolean;
+  fastScan?: boolean;
   timingsEnabled?: boolean;
   aiEnabled: boolean;
   justRegistered: boolean;
@@ -206,6 +208,12 @@ export function DetailsForm({
     resize.observe(bar);
     return () => resize.disconnect();
   }, []);
+
+  // Track edits even when the rep types and then clears the field before the scan returns.
+  const scanEdits = useRef(new Set<ReconciledField | 'memorable'>());
+  function markScanEdit(field: ReconciledField | 'memorable') {
+    if (fastScan) scanEdits.current.add(field);
+  }
 
   // After a card scan: fields that agree with the card, and ones that differ (the rep decides).
   const [cardSnap, setCardSnap] = useState<Partial<Record<ReconciledField, string | null>>>({});
@@ -480,7 +488,7 @@ export function DetailsForm({
   // One search for the link's own address fills name, job title and company the same way a
   // card scan does: empty fields are filled, differing ones become a question, nothing is
   // overwritten. A stale answer (the link changed meanwhile) is dropped.
-  async function fillFromLinkedin(url: string) {
+  async function fillFromLinkedin(url: string, edited?: typeof scanEdits.current) {
     const link = classifyLink(url);
     if (!lookupEnabled || link?.kind !== 'linkedin') return;
     // Only the newest request may touch the form; an older one finishing late is ignored.
@@ -501,7 +509,10 @@ export function DetailsForm({
     }
     if (linkedinRequest.current !== mine) return; // superseded: the newer request owns the note
     const now = latest.current;
-    if (!linkedinAnswerStillWanted(link.value, now.linkedin)) {
+    if (
+      (edited && edited !== scanEdits.current) ||
+      !linkedinAnswerStillWanted(link.value, now.linkedin)
+    ) {
       setFromLinkedin(null);
       return;
     }
@@ -519,9 +530,9 @@ export function DetailsForm({
       },
       { ...NO_CARD, name: profile.name, company: profile.company },
     );
-    if (result.fill.name) setName(result.fill.name);
-    if (result.fill.company) setCompany(result.fill.company);
-    if (profile.title) {
+    if (result.fill.name && !edited?.has('name')) setName(result.fill.name);
+    if (result.fill.company && !edited?.has('company')) setCompany(result.fill.company);
+    if (profile.title && !edited?.has('memorable')) {
       setMemorable((m) => withJobTitle(m, profile.title));
     }
     const asked = result.conflicts.map((c): CardConflict => ({ ...c, from: 'linkedin' }));
@@ -545,14 +556,18 @@ export function DetailsForm({
   // Only on paste: typing "www.e" on the way to "www.example.com" must not be moved mid-word,
   // and a link never replaces a different value the rep already has.
   function changeText(field: 'name' | 'company', value: string, pasted: boolean) {
+    markScanEdit(field);
     const link = pasted ? classifyLink(value) : null;
     const taken = link?.kind === 'linkedin' ? linkedin : link?.kind === 'website' ? website : '';
     const free = !taken.trim() || taken.trim() === link?.value;
     if (link?.kind === 'linkedin' && free) {
+      markScanEdit('linkedin');
       setLinkedin(link.value);
       if (!latest.current.name.trim()) void fillFromLinkedin(link.value);
-    } else if (link?.kind === 'website' && free) setWebsite(link.value);
-    else return field === 'name' ? setName(value) : setCompany(value);
+    } else if (link?.kind === 'website' && free) {
+      markScanEdit('website');
+      setWebsite(link.value);
+    } else return field === 'name' ? setName(value) : setCompany(value);
     if (field === 'name') setName('');
     else setCompany('');
   }
@@ -998,6 +1013,10 @@ export function DetailsForm({
           }}
           sessionId={session.id}
           scanEnabled={scanEnabled}
+          fastScan={fastScan}
+          onChoosePhoto={() => {
+            scanEdits.current = new Set();
+          }}
           timingsEnabled={timingsEnabled}
           onScan={(card: ScanFields) => {
             // Never overwrite typing: fill what is empty NOW, tick what agrees, ask about the rest.
@@ -1014,13 +1033,19 @@ export function DetailsForm({
               card,
             );
             const f = result.fill;
+            const edited = fastScan ? scanEdits.current : undefined;
+            if (edited) {
+              for (const field of edited) {
+                if (field !== 'memorable') delete f[field];
+              }
+            }
             if (f.name) setName(f.name);
             if (f.company) setCompany(f.company);
             if (f.email) setEmail(f.email);
             if (f.phone) setPhone(f.phone);
             if (f.website) setWebsite(f.website);
             if (f.linkedin) setLinkedin(f.linkedin);
-            if (card.title) {
+            if (card.title && !edited?.has('memorable')) {
               setMemorable((m) => withJobTitle(m, card.title));
             }
             setCardSnap(card);
@@ -1038,7 +1063,7 @@ export function DetailsForm({
             // A LinkedIn QR gave the link: one search for it fills name, job title and company.
             const scannedLinkedin =
               f.linkedin ?? (result.matched.includes('linkedin') ? card.linkedin : null);
-            if (card.linkedin && scannedLinkedin) void fillFromLinkedin(scannedLinkedin);
+            if (card.linkedin && scannedLinkedin) void fillFromLinkedin(scannedLinkedin, edited);
             if (lookupEnabled) {
               if (!card.website && !now.website.trim() && companyName.length >= 2) {
                 siteLookup.current?.run({ name: companyName });
@@ -1105,7 +1130,10 @@ export function DetailsForm({
               type="tel"
               inputMode="tel"
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
+              onChange={(e) => {
+                markScanEdit('phone');
+                setPhone(e.target.value);
+              }}
             />
           </Field>
         </div>
@@ -1235,7 +1263,10 @@ export function DetailsForm({
             dir="auto"
             rows={1}
             value={memorable}
-            onChange={(e) => setMemorable(e.target.value)}
+            onChange={(e) => {
+              markScanEdit('memorable');
+              setMemorable(e.target.value);
+            }}
             maxLength={500}
             aria-describedby="private-hint"
           />
@@ -1318,7 +1349,10 @@ export function DetailsForm({
                 type="email"
                 inputMode="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  markScanEdit('email');
+                  setEmail(e.target.value);
+                }}
               />
             </Field>
 
@@ -1345,6 +1379,7 @@ export function DetailsForm({
                 inputMode="url"
                 value={linkedin}
                 onChange={(e) => {
+                  markScanEdit('linkedin');
                   setFromLinkedin(null);
                   setLinkedin(e.target.value);
                 }}
@@ -1361,7 +1396,10 @@ export function DetailsForm({
               <Input
                 id="website"
                 value={website}
-                onChange={(e) => setWebsite(e.target.value)}
+                onChange={(e) => {
+                  markScanEdit('website');
+                  setWebsite(e.target.value);
+                }}
                 placeholder="e.g. theircompany.co.uk"
                 inputMode="url"
                 autoCapitalize="none"
@@ -1737,11 +1775,15 @@ function CardScan({
   confirm,
   sessionId,
   scanEnabled,
+  fastScan,
+  onChoosePhoto,
   timingsEnabled,
   onScan,
 }: {
   sessionId: string;
   scanEnabled: boolean;
+  fastScan: boolean;
+  onChoosePhoto: () => void;
   timingsEnabled?: boolean;
   linkedin: string;
   onManual: (id: 'email' | 'linkedin' | 'phone') => void;
@@ -1768,7 +1810,9 @@ function CardScan({
   async function scan(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (file) await read(file, event.target === profilePicker.current);
+    if (!file) return;
+    if (fastScan) onChoosePhoto();
+    await read(file, event.target === profilePicker.current);
   }
   async function read(file: File, profile: boolean) {
     const timing = browserTiming(timingsEnabled === true, 'scan');
@@ -1924,6 +1968,7 @@ function CardScan({
         sessionId={sessionId}
         file={scanning ? null : retry}
         profile={isProfile}
+        showCurrentPhoto={fastScan}
         onRetry={(f, profile) => void read(f, profile)}
         scanning={scanning}
       />
@@ -1955,9 +2000,9 @@ function CardScan({
           <button
             type="button"
             className="mr-4 min-h-11 underline"
-            onClick={() => void read(retry, isProfile)}
+            onClick={() => read(retry, isProfile)}
           >
-            Retry photo
+            {fastScan ? 'Try again' : 'Retry photo'}
           </button>
           <a
             className="mr-4 underline"

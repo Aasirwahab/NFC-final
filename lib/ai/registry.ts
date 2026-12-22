@@ -22,6 +22,15 @@ export function modelSettings(job: ModelJob) {
   return { id, thinking, version: modelVersion(id, thinking) };
 }
 
+export function scanFallbackSettings(): ReturnType<typeof modelSettings> | null {
+  const id = env.MODEL_SCAN_FALLBACK;
+  if (!id) return null;
+  const thinking = env.MODEL_SCAN_FALLBACK_THINKING ?? 'default';
+  const primary = modelSettings('scan');
+  if (primary.id === 'mock' || (id === primary.id && thinking === primary.thinking)) return null;
+  return { id, thinking, version: modelVersion(id, thinking) };
+}
+
 export function modelVersion(id: string, thinking: ModelThinking): string {
   return thinking === 'default' ? id : `${id}:thinking=${thinking}`;
 }
