@@ -5,6 +5,7 @@ export type PeopleLead = {
   stage?: string;
   nextAction?: string;
   channels?: string[];
+  noContact?: boolean;
   lastActivity?: number;
   id: string;
   eventId: string;

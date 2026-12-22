@@ -99,7 +99,10 @@ describe('Today sections', () => {
   });
 
   it('quiet week: no strip, Needs you and New this week, latest first', () => {
-    const old = session('old', { registered_at: new Date(now.getTime() - 9 * day).toISOString() });
+    const old = session('old', {
+      registered_at: new Date(now.getTime() - 9 * day).toISOString(),
+      prospect_email: 'fiction@example.test',
+    });
     const html = today([...leads(), old], [summit('2026-11-20')]);
     expect(html).not.toContain(' met</span>');
     expect(html).not.toContain('Details');
@@ -129,7 +132,7 @@ describe('Today sections', () => {
     expect(html).toContain('LinkedIn');
     expect(html).not.toContain('Message on LinkedIn');
     expect(html).toContain('>18:00</time>');
-    expect(html).not.toContain('Today 18:00');
+    expect(html.split('aria-labelledby="today-reply-now"')[1]).not.toContain('Today 18:00');
     expect(html).toContain('Ops director signs off');
     expect(html).toContain('Message Mei');
     expect(html).toContain('<svg');
@@ -261,7 +264,7 @@ describe('Not opened sub-tab', () => {
     expect(html).toContain('Not opened (1)');
     expect(html).toContain('aria-selected="true"');
     expect(html).toContain('Person a');
-    expect(html).not.toContain('Person b');
+    expect(html.split('role="tabpanel"')[1]).not.toContain('Person b');
     expect(html).not.toContain('Needs you');
   });
 
@@ -446,5 +449,64 @@ describe('defaultTodayTab', () => {
     expect(defaultTodayTab(0, 3)).toBe('unopened');
     expect(defaultTodayTab(2, 3)).toBe('active');
     expect(defaultTodayTab(0, 0)).toBe('active');
+  });
+});
+
+describe('evening recovery on Today', () => {
+  it('shows the first five, in recovery order, outside the Today tabs', () => {
+    const old = '2026-11-26T18:00:00Z';
+    const html = today(
+      [
+        session('newest'),
+        session('old-complete', { registered_at: old }),
+        session('opened-name', { registered_at: old, prospect_company: null }),
+        session('unopened-new', { first_viewed_at: null }),
+        session('unopened-first', {
+          first_viewed_at: null,
+          prospect_name: 'Ari',
+          prospect_company: null,
+        }),
+        session('unopened-note', {
+          first_viewed_at: null,
+          prospect_name: null,
+          prospect_company: null,
+          memorable_info: 'Fictional private memo',
+        }),
+      ],
+      [summit(null)],
+    );
+    const recovery = html.match(
+      /<section[^>]*aria-labelledby="today-no-contact".*?<\/section>/,
+    )?.[0];
+    expect(recovery).toBeDefined();
+    expect(recovery).toContain('Needs a way to reach them · 6');
+    expect(recovery).toContain('Fleet Summit');
+    expect(recovery).toContain(old);
+    expect(recovery).toContain('/people?filter=no-contact');
+    expect(recovery?.match(/href="\/sessions\//g)).toHaveLength(5);
+    expect(recovery).toMatch(
+      /Person newest.*Person old-complete.*Person opened-name.*Person unopened-new.*Ari/,
+    );
+    expect(recovery).not.toContain('Fictional private memo');
+    expect(recovery).toContain('tab=details&amp;recovery=linkedin');
+    expect(recovery).toContain('tab=details#company');
+    expect(html.indexOf('role="tablist"')).toBeGreaterThan(html.indexOf(recovery!));
+  });
+
+  it('renders no private note for a note-only capture and leaves the list after contact is saved', () => {
+    const noteOnly = session('note', {
+      prospect_name: null,
+      prospect_company: null,
+      memorable_info: 'Fictional private memo',
+      registered_at: '2026-11-26T18:00:00Z',
+    });
+    const html = today([noteOnly], []);
+    expect(html).toContain('No name yet');
+    expect(html).toContain('Add phone or email');
+    expect(html).toContain('tab=details#email');
+    expect(html).not.toContain('Fictional private memo');
+    expect(today([{ ...noteOnly, prospect_phone: '+44 7700 900123' }], [])).not.toContain(
+      'Needs a way to reach them',
+    );
   });
 });

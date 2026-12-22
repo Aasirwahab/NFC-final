@@ -471,3 +471,34 @@ it('buckets many leads of one event without losing any', () => {
   );
   expect(section?.leads).toHaveLength(50);
 });
+
+it('opens No contact by URL and combines it with search, event and status', async () => {
+  const { parsePeopleNav, peopleQuery } = await import('@/app/(app)/people/next-contact');
+  const eventId = '354ef36d-108a-4bf7-9a34-c204c2997751';
+  const nav = parsePeopleNav({ from: 'people', filter: 'no-contact' });
+  expect(nav).toEqual({ chip: 'all', noContact: true });
+  expect(peopleQuery(nav!)).toBe('filter=no-contact');
+
+  const scoped = parsePeopleNav({
+    from: 'people',
+    filter: 'waiting',
+    event: eventId,
+    noContact: '1',
+  });
+  expect(scoped).toEqual({ chip: 'waiting', scope: eventId, noContact: true });
+  const html = view(
+    [
+      lead('match', { noContact: true, eventId }),
+      lead('unreachable', { noContact: true, eventId }),
+      lead('contacted', { noContact: false, eventId }),
+      lead('other-event', { noContact: true }),
+      lead('other-status', { noContact: true, eventId, group: 'hot' }),
+    ],
+    { ...scoped!, search: 'match' },
+  );
+  expect(html).toMatch(/aria-pressed="true"[^>]*>No contact · 1/);
+  expect(html).toContain('lead-match');
+  expect(html.split('No other matches.')[0]).not.toContain('lead-unreachable');
+  for (const id of ['contacted', 'other-event', 'other-status'])
+    expect(html).not.toContain('lead-' + id);
+});

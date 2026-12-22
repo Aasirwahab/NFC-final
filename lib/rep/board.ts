@@ -47,7 +47,7 @@ export function boardLeadState(session: LeadStateSession, reviewBeforeLive: bool
   };
 }
 
-function isActiveBooking({ status }: { status: string }): boolean {
+export function isActiveBooking({ status }: { status: string }): boolean {
   return status === 'confirmed' || status === 'rescheduled';
 }
 

@@ -96,6 +96,7 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
         </aside>
       ) : null}
       <Today
+        owner={rep.userId}
         sessions={sessions}
         events={events}
         timezone={timezone}

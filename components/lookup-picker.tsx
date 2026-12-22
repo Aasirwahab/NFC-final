@@ -53,8 +53,10 @@ export function LookupPicker({
   timeoutMs = path === '/api/lookup/company' ? COMPANY_LOOKUP_TIMEOUT_MS : LOOKUP_TIMEOUT_MS,
   emptyMessage,
   failureLabel,
+  retryInline = true,
 }: {
   failureLabel?: string;
+  retryInline?: boolean;
   /** Replaces "Nothing found for …" when the search answered with no candidates. */
   emptyMessage?: string;
   /** One muted line while a search runs ("Looking for their LinkedIn…"). */
@@ -93,6 +95,7 @@ export function LookupPicker({
   const latest = useRef(0);
   const inFlight = useRef<AbortController | null>(null);
   const lastQuery = useRef<string | null>(null);
+  const runningQuery = useRef<string | null>(null);
   // The newest props, for a handle a parent calls later (a blur, a scan).
   const live = useRef({ body, queryText, disabled, filled, busy });
   useEffect(() => {
@@ -119,6 +122,9 @@ export function LookupPicker({
     const sent = override ?? live.current.body();
     if (path === '/api/lookup/linkedin' && profileSearchHint(sent.name, sent.company)) return;
     const query = live.current.queryText(sent);
+    // A double tap must not pay for the same search twice (a scan's override carries new facts).
+    if (!override && runningQuery.current === query) return;
+    runningQuery.current = query;
     lastQuery.current = query;
     // A slow answer to an older request must never replace a newer one.
     const mine = ++latest.current;
@@ -159,7 +165,10 @@ export function LookupPicker({
       lastQuery.current = null;
       setFailure(classifyFailure(caught, navigator.onLine));
     } finally {
-      if (mine === latest.current) setBusy(false);
+      if (mine === latest.current) {
+        runningQuery.current = null;
+        setBusy(false);
+      }
     }
   }
 
@@ -217,14 +226,19 @@ export function LookupPicker({
                 askedFor,
                 emptyMessage,
                 path === '/api/lookup/company',
-              )}{' '}
-          <button
-            type="button"
-            onClick={() => void run()}
-            className="text-ink-2 underline underline-offset-2"
-          >
-            Search again
-          </button>
+              )}
+          {retryInline ? (
+            <>
+              {' '}
+              <button
+                type="button"
+                onClick={() => void run()}
+                className="text-ink-2 underline underline-offset-2"
+              >
+                Search again
+              </button>
+            </>
+          ) : null}
         </p>
       ) : null}
 

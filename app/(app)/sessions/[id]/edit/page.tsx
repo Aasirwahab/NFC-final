@@ -87,9 +87,11 @@ export default async function EditSessionPage({
     from,
     event: eventParam,
     filter: filterParam,
+    noContact,
+    recovery,
   } = await searchParams;
   // Opened from a People list: only its shape (chip key, event id) rides in the URL.
-  const peopleNav = parsePeopleNav({ from, event: eventParam, filter: filterParam });
+  const peopleNav = parsePeopleNav({ from, event: eventParam, filter: filterParam, noContact });
 
   const session = await getSessionForRep(rep.userId, id);
   if (!session) notFound();
@@ -372,6 +374,7 @@ export default async function EditSessionPage({
           booking={showBooking ? <MarkBooked sessionId={id} booked={booked} /> : null}
           hot={hot}
           initialTab={initialTab}
+          recoverySearch={recovery === 'linkedin' || recovery === 'searched'}
           hasFollowUp={
             Boolean(env.FOLLOWUP_COMPOSER_ENABLED) ||
             Boolean(session.details_completed_at) ||

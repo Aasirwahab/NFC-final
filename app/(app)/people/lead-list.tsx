@@ -6,7 +6,13 @@ import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } fro
 import { rememberSearch, searchPosition } from './search-queue';
 import { CrmTable } from './crm-table';
 import { PersonFace } from './person-face';
-import { leadAnchor, leadHref, peopleHref, type PeopleNav } from './next-contact';
+import {
+  leadAnchor,
+  leadHref,
+  matchesPeopleList,
+  peopleHref,
+  type PeopleNav,
+} from './next-contact';
 import {
   NO_EVENT,
   PREVIEW_ROWS,
@@ -24,11 +30,8 @@ import {
 } from '@/lib/rep/people';
 import styles from '../signal.module.css';
 
-export type PeopleViewState = {
+export type PeopleViewState = PeopleNav & {
   search: string;
-  chip: PeopleChip;
-  /** Keeps a "Needs you" link scoped to its event until another chip is chosen. */
-  scope?: string;
   /** How many search results are drawn; the count above them is always the full count. */
   limit?: number;
   /** Section open or closed by the rep; unset sections follow the default (only the first is open). */
@@ -232,18 +235,25 @@ export function PeopleView({
   }
   const input = useRef<HTMLInputElement>(null);
   const chipRow = useRef<HTMLDivElement>(null);
-  const { search, chip, scope } = state;
-  const nav = useMemo<PeopleNav>(() => ({ chip, scope }), [chip, scope]);
+  const { search, chip, scope, noContact } = state;
+  const nav = useMemo<PeopleNav>(() => ({ chip, scope, noContact }), [chip, scope, noContact]);
   const limit = state.limit ?? RESULT_PAGE;
   const searching = search.trim() !== '';
-  const scoped = useMemo(
+  const byGroup = useMemo(
     () => leads.filter((lead) => chipMatches(lead, chip) && (!scope || lead.eventId === scope)),
     [leads, chip, scope],
+  );
+  const scoped = useMemo(
+    () => (noContact ? byGroup.filter((lead) => lead.noContact) : byGroup),
+    [byGroup, noContact],
   );
   const matches = useMemo(
     () => (searching ? filterLeads(scoped, search) : []),
     [scoped, search, searching],
   );
+  const noContactCount = (searching ? filterLeads(byGroup, search) : byGroup).filter(
+    (lead) => lead.noContact,
+  ).length;
   // The sections depend on the lead set and chip, not on what is typed.
   const sections = useMemo(() => eventSections(scoped, events), [scoped, events]);
   const chips = useMemo(
@@ -356,6 +366,14 @@ export function PeopleView({
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            className={styles.chip}
+            aria-pressed={Boolean(noContact)}
+            onClick={() => onChange({ noContact: !noContact, limit: RESULT_PAGE })}
+          >
+            No contact · {noContactCount}
+          </button>
         </>
       ) : null}
 
@@ -464,17 +482,20 @@ export function LeadList({
   events,
   chip,
   scope,
+  noContact,
 }: {
   leads: PeopleLead[];
   events: PeopleEvent[];
   owner?: string;
   chip: PeopleChip;
   scope?: string;
+  noContact?: boolean;
 }) {
   const [state, setState] = useState<PeopleViewState>({
     search: '',
     chip,
     scope,
+    noContact,
     open: {},
     expanded: {},
   });
@@ -484,10 +505,11 @@ export function LeadList({
   // into view and focus its link. The fragment never reaches the server.
   useEffect(() => {
     const id = /^#lead-([0-9a-f-]{36})$/i.exec(window.location.hash)?.[1];
-    const match = owner && id ? searchPosition(owner, { chip, scope }, id) : null;
+    const nav = { chip, scope, noContact };
+    const match = owner && id ? searchPosition(owner, nav, id) : null;
     if (match) {
       const index = filterLeads(
-        leads.filter((l) => chipMatches(l, chip) && (!scope || l.eventId === scope)),
+        leads.filter((l) => matchesPeopleList(l, nav)),
         match.search,
       ).findIndex((l) => l.id === id);
       returning.current = index < 0 ? null : (id ?? null);
@@ -500,7 +522,7 @@ export function LeadList({
       return;
     }
     const lead = id ? leads.find((l) => l.id === id) : undefined;
-    if (!lead || !chipMatches(lead, chip) || (scope && lead.eventId !== scope)) return;
+    if (!lead || !matchesPeopleList(lead, nav)) return;
     const section = events.some((e) => e.id === lead.eventId) ? lead.eventId : NO_EVENT;
     returning.current = lead.id;
     setState((current) => ({
@@ -528,11 +550,11 @@ export function LeadList({
 
   // Keep the address on the chosen list (no search text) so browser Back lands on it too.
   useEffect(() => {
-    const href = peopleHref({ chip: state.chip, scope: state.scope });
+    const href = peopleHref({ chip: state.chip, scope: state.scope, noContact: state.noContact });
     if (window.location.pathname + window.location.search !== href) {
       window.history.replaceState(window.history.state, '', href);
     }
-  }, [state.chip, state.scope]);
+  }, [state.chip, state.scope, state.noContact]);
 
   return (
     <div
@@ -540,10 +562,8 @@ export function LeadList({
       onClickCapture={(e) => {
         if (!owner || !(e.target instanceof Element) || !e.target.closest('a[href^="/sessions/"]'))
           return;
-        const nav = { chip: state.chip, scope: state.scope };
-        const rows = leads.filter(
-          (l) => chipMatches(l, nav.chip) && (!nav.scope || l.eventId === nav.scope),
-        );
+        const nav = { chip: state.chip, scope: state.scope, noContact: state.noContact };
+        const rows = leads.filter((l) => matchesPeopleList(l, nav));
         const crm = e.target.closest('[data-crm-view]');
         const ids = crm
           ? Array.from(

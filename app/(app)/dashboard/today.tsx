@@ -7,6 +7,9 @@ import { TodayTabs } from './today-tabs';
 import type { BoardSession, EventSummary } from '@/lib/db/rep';
 import { boardDateContext, boardTimestamp, peopleHref } from '@/lib/rep/board';
 import { splitOpened, todayMode, todaySections, type DueFollowup } from '@/lib/rep/today';
+import { recoveryAction, recoveryLeads } from '@/lib/rep/recovery';
+import { peopleHref as peopleListHref } from '../people/next-contact';
+import { PhoneDrafts } from './phone-drafts';
 import { tabHref } from '@/lib/domain/lead-tabs';
 import { composerChannelLabels, type ComposerChannel } from '@/lib/followup/composer';
 import styles from '../signal.module.css';
@@ -14,6 +17,7 @@ import styles from '../signal.module.css';
 type Lead = ReturnType<typeof buildLead>;
 
 export function Today({
+  owner,
   sessions,
   events,
   timezone,
@@ -26,6 +30,7 @@ export function Today({
 }: {
   /** Composer reminders that are due (v0.4; empty when the composer is off). */
   due?: DueFollowup[];
+  owner?: string;
   sessions: BoardSession[];
   events: EventSummary[];
   timezone: string;
@@ -73,6 +78,7 @@ export function Today({
   };
   const sections = todaySections(split.active, options);
   const unopenedSections = todaySections(split.unopened, options);
+  const recovery = recoveryLeads(sessions);
   const metCount = sections.metCount + unopenedSections.metCount;
 
   const lists = (sections: ReturnType<typeof todaySections<Lead>>, isActive: boolean) => {
@@ -206,6 +212,45 @@ export function Today({
             <span className={styles.label}>Event over</span>
           )}
         </div>
+      ) : null}
+
+      {recovery.length ? (
+        <section className={styles.leadGroup} aria-labelledby="today-no-contact">
+          <SectionHead
+            id="today-no-contact"
+            title={`Needs a way to reach them · ${recovery.length}`}
+          />
+          {recovery.slice(0, 5).map((lead) => {
+            const { label, target } = recoveryAction(lead.prospect_name, lead.prospect_company);
+            return (
+              <Link
+                key={lead.id}
+                href={tabHref(lead.id, 'details') + target}
+                className={`${styles.tile} flex min-h-11 flex-col items-start gap-1 wrap-anywhere`}
+              >
+                <bdi className="font-semibold">{lead.prospect_name?.trim() || 'No name yet'}</bdi>
+                {lead.prospect_company?.trim() ? <bdi>{lead.prospect_company.trim()}</bdi> : null}
+                <span className={styles.label}>
+                  <bdi>{context.eventNames.get(lead.event_id) ?? 'No event'}</bdi> ·{' '}
+                  <time dateTime={lead.registered_at}>
+                    {context.formatTimestamp(Date.parse(lead.registered_at))}
+                  </time>
+                </span>
+                <span className="text-accent text-sm">{label}</span>
+              </Link>
+            );
+          })}
+          <Link className={styles.seeAll} href={peopleListHref({ chip: 'all', noContact: true })}>
+            See all <span className="sr-only">people with no contact</span>
+            <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+        </section>
+      ) : null}
+      {owner && sessions.length ? (
+        <PhoneDrafts
+          key={owner}
+          leads={sessions.map(({ id, prospect_name }) => ({ id, name: prospect_name }))}
+        />
       ) : null}
 
       {split.unopened.length ? (
