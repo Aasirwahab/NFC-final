@@ -2371,6 +2371,7 @@ details[open] > .portfolioSummary svg {
 
 .todayIdentity {
   min-width: 0;
+  text-align: start;
 }
 
 .todayIdentity strong,

@@ -748,6 +748,17 @@ export function ReachBy({
                 More
                 <ChevronDown size={16} aria-hidden="true" />
               </Button>
+              {done === 'copied' ? null : (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="min-h-11 min-w-0 flex-1"
+                  disabled={busy}
+                  onClick={() => void markSent('met')}
+                >
+                  Met them, nothing to send
+                </Button>
+              )}
             </div>
           </>
         )}
@@ -811,22 +822,6 @@ export function ReachBy({
           <span>
             <span className="block font-semibold">Share another way…</span>
             <span className="text-ink-2 block text-sm">Opens your phone’s share sheet</span>
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            sheet.current?.close();
-            void markSent('met');
-          }}
-          className="border-line flex min-h-14 w-full items-center gap-3 border-t py-2 text-left"
-        >
-          <span aria-hidden="true" className="w-5 text-center">
-            ✓
-          </span>
-          <span>
-            <span className="block font-semibold">Mark as met in person</span>
-            <span className="text-ink-2 block text-sm">Nothing to send</span>
           </span>
         </button>
       </dialog>
