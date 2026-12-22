@@ -1,4 +1,12 @@
-import { Children, isValidElement, useState, type ReactNode } from 'react';
+import {
+  Children,
+  isValidElement,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DetailsForm } from '@/app/(app)/sessions/[id]/edit/details-form';
@@ -11,10 +19,11 @@ import type { QrResult } from '@/lib/capture/qr';
 import type { ScanFields } from '@/lib/capture/reconcile';
 import type { LinkedInProfile } from '@/lib/lookup/linkedin-profile';
 import type { Row } from '@/lib/db/types';
-import { ApiError, apiSend, apiUpload } from '@/lib/http/client';
+import { ApiError, apiSend, apiUpload, NetworkError } from '@/lib/http/client';
 
 vi.mock('react', { spy: true });
-vi.mock('next/navigation', () => ({ useRouter: () => ({}) }));
+const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('@/app/(app)/sessions/[id]/lead-tabs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/app/(app)/sessions/[id]/lead-tabs')>()),
   useLeadTab: () => ['details', vi.fn()],
@@ -50,7 +59,12 @@ function elements(node: ReactNode) {
   return children;
 }
 
-function form(fastScan = true, session: Partial<Row<'sessions'>> = {}, lookupEnabled = false) {
+function form(
+  fastScan = true,
+  session: Partial<Row<'sessions'>> = {},
+  lookupEnabled = false,
+  render = draw,
+) {
   const props = {
     session: { id: 'fictional-scan', problems: [], ...session } as unknown as Row<'sessions'>,
     niches: [],
@@ -64,7 +78,12 @@ function form(fastScan = true, session: Partial<Row<'sessions'>> = {}, lookupEna
     aiEnabled: false,
     justRegistered: false,
   };
-  const fields = elements(draw(() => DetailsForm(props)));
+  const fields = elements(
+    render(() => {
+      const form = DetailsForm(props);
+      return form.type(form.props);
+    }),
+  );
   const scanner = fields.find(({ props }) => typeof props.onScan === 'function')!;
   const renderScanner = () =>
     elements(
@@ -95,7 +114,11 @@ function editName(fields: ReturnType<typeof elements>) {
   change({ target: { value: '' }, nativeEvent: { inputType: 'deleteContentBackward' } });
 }
 
-afterEach(() => vi.resetAllMocks());
+afterEach(() => {
+  vi.resetAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 it.each([
   { kind: 'linkedin', url: 'https://www.linkedin.com/in/fictional-example' },
@@ -269,3 +292,528 @@ it.each([false, true])(
     else expect(company).toHaveBeenCalledWith('Lookup Company');
   },
 );
+
+const profile = 'https://www.linkedin.com/in/ada-example';
+const otherProfile = 'https://www.linkedin.com/in/jo-example';
+
+function liveForm(
+  extra: Partial<Row<'sessions'>> = {},
+  { online = true, full = false, denied = false } = {},
+) {
+  vi.useFakeTimers();
+  const store = new Map<string, string>();
+  const write = vi.fn((key: string, value: string) => {
+    if (full) throw new Error('Storage full');
+    store.set(key, value);
+  });
+  const focus = vi.fn();
+  const doc = Object.assign(new EventTarget(), {
+    visibilityState: 'visible',
+    getElementById: () => ({ focus, scrollIntoView: vi.fn() }),
+  });
+  vi.stubGlobal('document', doc);
+  vi.stubGlobal('navigator', { onLine: online });
+  vi.stubGlobal(
+    'window',
+    Object.assign(new EventTarget(), {
+      location: { href: 'https://fictional.example/', hash: '' },
+      localStorage: {
+        setItem: write,
+        getItem: (key: string) => {
+          if (denied) throw new Error('Storage denied');
+          return store.get(key) ?? null;
+        },
+        removeItem: (key: string) => store.delete(key),
+      },
+    }),
+  );
+
+  // Drive the form's commits and effects with the existing node renderer.
+  const state: unknown[] = [];
+  const refs: { current: unknown }[] = [];
+  const effects: { deps?: readonly unknown[]; cleanup?: () => void }[] = [];
+  function render<T>(component: () => T): T {
+    let stateIndex = 0;
+    let refIndex = 0;
+    let effectIndex = 0;
+    const pending: (() => void)[] = [];
+    const collect = (effect: () => void | (() => void), deps?: readonly unknown[]) => {
+      const slot = effectIndex++;
+      const previous = effects[slot];
+      if (
+        deps &&
+        previous?.deps?.length === deps.length &&
+        deps.every((value, i) => Object.is(value, previous.deps?.[i]))
+      )
+        return;
+      pending.push(() => {
+        previous?.cleanup?.();
+        effects[slot] = { deps, cleanup: effect() || undefined };
+      });
+    };
+    vi.mocked(useEffect).mockImplementation(collect);
+    vi.mocked(useLayoutEffect).mockImplementation(collect);
+    vi.mocked(useRef).mockImplementation(
+      (value: unknown) => (refs[refIndex++] ??= { current: value }),
+    );
+    vi.mocked(useState).mockImplementation((initial?: unknown) => {
+      const slot = stateIndex++;
+      if (!(slot in state)) state[slot] = typeof initial === 'function' ? initial() : initial;
+      return [
+        state[slot],
+        (value: unknown) => {
+          state[slot] = typeof value === 'function' ? value(state[slot]) : value;
+        },
+      ];
+    });
+    const result = draw(component);
+    vi.mocked(useEffect).mockReset();
+    vi.mocked(useLayoutEffect).mockReset();
+    vi.mocked(useRef).mockReset();
+    vi.mocked(useState).mockReset();
+    pending.forEach((effect) => effect());
+    return result;
+  }
+  const current = () => form(true, { prospect_name: 'Ada Example', ...extra }, false, render);
+  const nodes = () => current().fields;
+  function click(label: string) {
+    const button = nodes().find(({ props }) => props.children === label && props.onClick);
+    expect(button, label).toBeDefined();
+    (button!.props.onClick as () => void)();
+  }
+  function edit(id: string, value: string) {
+    const fields = nodes();
+    if (id === 'quick-note') {
+      const note = fields.find(({ props }) => typeof props.onFill === 'function')!;
+      (note.props.setValue as (v: string) => void)(value);
+      return;
+    }
+    const field = fields.find(({ props }) => props.id === id)!;
+    (field.props.onChange as (e: unknown) => void)({
+      target: { value },
+      nativeEvent: { inputType: 'insertText' },
+    });
+  }
+  async function scan(qr: QrResult) {
+    vi.mocked(readQrFromPhoto).mockResolvedValueOnce(qr);
+    await current().selectPhoto();
+    nodes();
+  }
+  const unmount = () => effects.forEach(({ cleanup }) => cleanup?.());
+  const scanner = () => nodes().find(({ props }) => typeof props.onScan === 'function')!.props;
+  return { nodes, click, edit, scan, doc, write, focus, unmount, scanner };
+}
+
+it('asks once per save attempt and keeps the no-contact message after further edits', async () => {
+  vi.mocked(apiSend).mockResolvedValue({});
+  const rep = liveForm({ prospect_name: 'Ada Example', prospect_website: 'ada.example' });
+  rep.click('Save');
+  expect(rep.nodes().some(({ props }) => props.children === 'How can you reach them?')).toBe(true);
+  expect(apiSend).not.toHaveBeenCalled();
+  rep.click('Add phone or email');
+  expect(rep.focus).toHaveBeenCalled();
+  rep.click('Save');
+  rep.click('Save anyway');
+  await Promise.resolve();
+  expect(apiSend).toHaveBeenCalledTimes(1);
+  rep.edit('company', 'Example Co');
+  expect(
+    rep.nodes().some(({ props }) => props.children === 'No way to reach Ada Example yet.'),
+  ).toBe(true);
+  rep.edit('email', 'ada@example.com');
+  expect(
+    rep.nodes().some(({ props }) => String(props.children).startsWith('Saved. No way to reach ')),
+  ).toBe(false);
+});
+
+it.each([
+  { prospect_submitted_email: 'ada@example.com' },
+  { prospect_submitted_phone: '+44 7700 900123' },
+])('saves without prompting when the prospect supplied a channel', (submitted) => {
+  vi.mocked(apiSend).mockResolvedValue({});
+  liveForm({ prospect_name: 'Ada Example', ...submitted }).click('Save');
+  expect(apiSend).toHaveBeenCalledTimes(1);
+});
+
+it('saves a reconciled contact QR and sends newer typing only after the first PATCH answers', async () => {
+  const first = Promise.withResolvers<object>();
+  vi.mocked(apiSend).mockReturnValueOnce(first.promise).mockResolvedValue({});
+  const rep = liveForm({
+    prospect_name: 'Ada Example',
+    memorable_info: 'Fictional note',
+  });
+  await rep.scan({
+    kind: 'vcard',
+    card: {
+      ...NO_CARD,
+      name: 'Jo Example',
+      company: 'Example Co',
+      email: 'ada@example.com',
+      phone: '+44 7700 900123',
+      website: 'ada.example',
+      title: 'Director',
+    },
+    linkedin: profile,
+  });
+  expect(apiSend).toHaveBeenCalledTimes(1);
+  expect(apiSend).toHaveBeenNthCalledWith(
+    1,
+    '/api/sessions/fictional-scan',
+    'PATCH',
+    {
+      prospect_name: 'Ada Example',
+      prospect_company: 'Example Co',
+      prospect_email: 'ada@example.com',
+      prospect_phone: '+44 7700 900123',
+      prospect_website: 'ada.example',
+      linkedin_url: profile,
+      niche: '',
+      problems: [],
+      custom_problems: '',
+      memorable_info: 'Fictional note\nJob title: Director',
+    },
+    expect.any(Object),
+  );
+  const scanner = () => rep.nodes().find(({ props }) => typeof props.onScan === 'function')!.props;
+  expect(scanner().linkedinSaved).toBe(false);
+  rep.edit('company', 'Updated Example Co');
+  expect(rep.nodes().find(({ props }) => props.id === 'company')?.props.value).toBe(
+    'Updated Example Co',
+  );
+  expect(apiSend).toHaveBeenCalledTimes(1);
+  first.resolve({});
+  await first.promise;
+  expect(scanner().linkedinSaved).toBe(true);
+  expect(apiSend).toHaveBeenNthCalledWith(
+    2,
+    '/api/sessions/fictional-scan',
+    'PATCH',
+    expect.objectContaining({ prospect_company: 'Updated Example Co', linkedin_url: profile }),
+    expect.any(Object),
+  );
+});
+
+it('asks about a different link from a second quick scan without automatically saving it', async () => {
+  const first = Promise.withResolvers<object>();
+  vi.mocked(apiSend).mockReturnValueOnce(first.promise);
+  const rep = liveForm();
+  await rep.scan({ kind: 'linkedin', url: profile });
+  expect(apiSend).toHaveBeenCalledTimes(1);
+  await rep.scan({ kind: 'linkedin', url: otherProfile });
+  expect(
+    rep.nodes().some(({ props }) => String(props['aria-label']).includes('Keep my linkedin')),
+  ).toBe(true);
+  first.resolve({});
+  await first.promise;
+  rep.nodes();
+  expect(apiSend).toHaveBeenCalledTimes(1);
+});
+
+it.each(['offline', 'invalid', 'failed'] as const)(
+  'keeps an unsaved QR link on the phone (%s)',
+  async (reason) => {
+    vi.mocked(apiSend).mockRejectedValue(new ApiError(400, 'invalid_request'));
+    const rep = liveForm(reason === 'invalid' ? { prospect_email: 'invalid' } : {}, {
+      online: reason !== 'offline',
+    });
+    await rep.scan({ kind: 'linkedin', url: profile });
+    expect(apiSend).toHaveBeenCalledTimes(reason === 'failed' ? 1 : 0);
+    expect(rep.scanner().linkedinNotice).toBe(
+      {
+        offline: 'No signal. LinkedIn is on this phone.',
+        invalid: 'LinkedIn on this phone. Add their name, then Save.',
+        failed: 'LinkedIn on this phone. Tap Save.',
+      }[reason],
+    );
+    expect(
+      rep.nodes().find(({ props }) => typeof props.onScan === 'function')?.props.linkedinSaved,
+    ).toBe(false);
+    expect(rep.nodes().find(({ props }) => props.id === 'linkedin')?.props.value).toBe(profile);
+    expect(rep.write).toHaveBeenCalledWith(
+      'insignar:draft:fictional-scan',
+      expect.stringContaining(profile),
+    );
+  },
+);
+
+it('does not automatically save a link read by AI from a photo', async () => {
+  vi.mocked(readQrFromPhoto).mockResolvedValue({ kind: 'unknown' });
+  vi.mocked(shrinkToJpeg).mockResolvedValue(photo);
+  vi.mocked(apiUpload<ScanFields>).mockResolvedValue({ ...NO_CARD, linkedin: profile });
+  const rep = liveForm();
+  const scanner = rep.nodes().find(({ props }) => typeof props.onScan === 'function')!;
+  const nodes = elements(
+    draw(() => (scanner.type as (props: typeof scanner.props) => ReactNode)(scanner.props)),
+  );
+  await (
+    nodes.find(({ props }) => props.capture === 'environment')!.props.onChange as (
+      event: unknown,
+    ) => Promise<void>
+  )({ target: { files: [photo], value: '' } });
+  expect(rep.nodes().find(({ props }) => props.id === 'linkedin')?.props.value).toBe(profile);
+  expect(apiSend).not.toHaveBeenCalled();
+});
+
+it.each([false, true])(
+  'flushes on hide without waiting for the draft timer (storage full: %s)',
+  (full) => {
+    const rep = liveForm({}, { full });
+    rep.edit('email', 'ada@example.com');
+    rep.nodes();
+    expect(rep.write).not.toHaveBeenCalledWith('insignar:draft:fictional-scan', expect.anything());
+    rep.doc.visibilityState = 'hidden';
+    rep.doc.dispatchEvent(new Event('visibilitychange'));
+    expect(rep.write).toHaveBeenCalledWith(
+      'insignar:draft:fictional-scan',
+      expect.stringContaining('ada@example.com'),
+    );
+    expect(
+      rep
+        .nodes()
+        .some(
+          ({ props }) => props.children === "This phone can't keep a copy. Save before you leave.",
+        ),
+    ).toBe(full);
+  },
+);
+
+it('warns immediately if the phone refuses access to drafts', () => {
+  const rep = liveForm({}, { denied: true });
+  rep.nodes();
+  expect(
+    rep
+      .nodes()
+      .some(
+        ({ props }) => props.children === "This phone can't keep a copy. Save before you leave.",
+      ),
+  ).toBe(true);
+});
+
+it('queues the new details from a second scan of the same link during the first save', async () => {
+  const first = Promise.withResolvers<object>();
+  vi.mocked(apiSend).mockReturnValueOnce(first.promise).mockResolvedValue({});
+  const rep = liveForm();
+  await rep.scan({ kind: 'linkedin', url: profile });
+  await rep.scan({
+    kind: 'vcard',
+    card: { ...NO_CARD, email: 'ada@example.com' },
+    linkedin: profile,
+  });
+  expect(apiSend).toHaveBeenCalledTimes(1);
+  first.resolve({});
+  await first.promise;
+  rep.nodes();
+  expect(apiSend).toHaveBeenNthCalledWith(
+    2,
+    '/api/sessions/fictional-scan',
+    'PATCH',
+    expect.objectContaining({ prospect_email: 'ada@example.com', linkedin_url: profile }),
+    expect.any(Object),
+  );
+});
+
+it.each(['linkedin', 'quick-note'])(
+  'does not chain after editing %s during a QR save',
+  async (id) => {
+    const first = Promise.withResolvers<object>();
+    vi.mocked(apiSend).mockReturnValueOnce(first.promise).mockResolvedValue({});
+    const rep = liveForm();
+    await rep.scan({ kind: 'linkedin', url: profile });
+    rep.edit(id, id === 'linkedin' ? otherProfile : 'Fictional topic');
+    rep.nodes();
+    first.resolve({});
+    await first.promise;
+    expect(rep.nodes().some(({ props }) => String(props.children).includes('not saved yet'))).toBe(
+      true,
+    );
+    expect(apiSend).toHaveBeenCalledTimes(1);
+  },
+);
+
+it('respects a field typed and cleared while a QR is read with fast scan off', async () => {
+  const name = vi.fn();
+  vi.mocked(useState).mockReturnValueOnce(['', name]);
+  const { fields, selectPhoto } = form(false);
+  const reading = Promise.withResolvers<QrResult>();
+  vi.mocked(readQrFromPhoto).mockReturnValue(reading.promise);
+  const scan = selectPhoto();
+  editName(fields);
+  reading.resolve({
+    kind: 'vcard',
+    card: { ...NO_CARD, name: 'Scanned Example' },
+    linkedin: profile,
+  });
+  await scan;
+  expect(name.mock.calls).toEqual([['Typed Example'], ['']]);
+});
+
+it('keeps a short QR link for the rep to check without uploading or saving', async () => {
+  vi.mocked(readQrFromPhoto).mockResolvedValue({ kind: 'link', url: 'https://bit.ly/fictional' });
+  vi.mocked(shrinkToJpeg).mockResolvedValue(photo);
+  vi.mocked(apiUpload<ScanFields>).mockResolvedValue(NO_CARD);
+  await form().selectPhoto();
+  expect(shrinkToJpeg).not.toHaveBeenCalled();
+  expect(apiUpload).not.toHaveBeenCalled();
+  expect(apiSend).not.toHaveBeenCalled();
+});
+
+it('clears the draft written during an automatic save after the server answers', async () => {
+  const first = Promise.withResolvers<object>();
+  vi.mocked(apiSend).mockReturnValueOnce(first.promise);
+  const rep = liveForm();
+  await rep.scan({ kind: 'linkedin', url: profile });
+  vi.advanceTimersByTime(400);
+  const key = 'insignar:draft:fictional-scan';
+  expect(window.localStorage.getItem(key)).toContain(profile);
+  first.resolve({});
+  await first.promise;
+  rep.nodes();
+  expect(window.localStorage.getItem(key)).toBeNull();
+});
+
+it('does not repeat the no-contact question when retrying an approved save', async () => {
+  vi.mocked(apiSend).mockRejectedValueOnce(new NetworkError(false)).mockResolvedValue({});
+  const rep = liveForm({ prospect_name: 'Ada Example' });
+  rep.click('Save');
+  rep.click('Save anyway');
+  await Promise.resolve();
+  rep.nodes();
+  window.dispatchEvent(new Event('online'));
+  expect(apiSend).toHaveBeenCalledTimes(2);
+});
+
+it.each(['server', 'current'])('defers a QR save when the %s form has a topic', async (topic) => {
+  const rep = liveForm(topic === 'server' ? { custom_problems: 'Fictional topic' } : {});
+  rep.edit('quick-note', topic === 'server' ? '' : 'Fictional topic');
+  await rep.scan({ kind: 'linkedin', url: profile });
+  expect(apiSend).not.toHaveBeenCalled();
+  expect(rep.scanner().linkedinNotice).toBe('LinkedIn on this phone. Tap Save.');
+});
+
+it('does not PATCH an unchanged profile already on the server', async () => {
+  const rep = liveForm({ linkedin_url: 'https://www.linkedin.com/in/ada-example?trk=fictional' });
+  await rep.scan({ kind: 'linkedin', url: profile });
+  expect(apiSend).not.toHaveBeenCalled();
+});
+
+it('asks for a name before automatically saving a QR link', async () => {
+  const rep = liveForm({ prospect_name: '' });
+  await rep.scan({ kind: 'linkedin', url: profile });
+  expect(apiSend).not.toHaveBeenCalled();
+  expect(rep.scanner().linkedinNotice).toBe('LinkedIn on this phone. Add their name, then Save.');
+});
+
+it.each([true, false])('checks eligibility again on reconnect (topic added: %s)', async (topic) => {
+  vi.mocked(apiSend).mockRejectedValueOnce(new NetworkError(false)).mockResolvedValue({});
+  const rep = liveForm();
+  await rep.scan({ kind: 'linkedin', url: profile });
+  expect(rep.scanner().linkedinNotice).toBe('No signal. LinkedIn is on this phone.');
+  if (topic) rep.edit('quick-note', 'Fictional topic');
+  rep.nodes();
+  window.dispatchEvent(new Event('online'));
+  expect(apiSend).toHaveBeenCalledTimes(topic ? 1 : 2);
+});
+
+it.each(['pagehide', 'unmount'])('flushes pending edits on %s', (event) => {
+  const rep = liveForm();
+  rep.edit('email', 'ada@example.com');
+  rep.nodes();
+  if (event === 'unmount') rep.unmount();
+  else window.dispatchEvent(new Event(event));
+  expect(rep.write).toHaveBeenCalledWith(
+    'insignar:draft:fictional-scan',
+    expect.stringContaining('ada@example.com'),
+  );
+});
+
+it('warns on arrival when storage allows reads but refuses writes', () => {
+  const rep = liveForm({}, { full: true });
+  rep.nodes();
+  expect(
+    rep
+      .nodes()
+      .some(
+        ({ props }) => props.children === "This phone can't keep a copy. Save before you leave.",
+      ),
+  ).toBe(true);
+});
+
+it('focuses the labelled contact prompt, then clears it when a contact exists', () => {
+  const rep = liveForm();
+  rep.click('Save');
+  const group = rep.nodes().find(({ props }) => props.role === 'group' && props.tabIndex === -1);
+  expect(
+    rep
+      .nodes()
+      .find(({ type, props }) => type === 'h2' && props.id === group?.props['aria-labelledby'])
+      ?.props.children,
+  ).toBe('How can you reach them?');
+  (group?.props.ref as (node: unknown) => void)({ focus: rep.focus });
+  expect(rep.focus).toHaveBeenCalled();
+  rep.edit('email', 'ada@example.com');
+  rep.nodes();
+  rep.edit('email', '');
+  expect(rep.nodes().some(({ props }) => props.children === 'Save anyway')).toBe(false);
+});
+
+it.each(['unmount', 'closing'])('does not navigate after a save when %s', async (event) => {
+  const pending = Promise.withResolvers<object>();
+  vi.mocked(apiSend).mockReturnValueOnce(pending.promise);
+  const rep = liveForm({ prospect_email: 'ada@example.com' });
+  rep.click('Save & done');
+  if (event === 'unmount') rep.unmount();
+  else Object.assign(window, { insignarClosing: true });
+  pending.resolve({});
+  await pending.promise;
+  expect(router.push).not.toHaveBeenCalled();
+});
+
+it('shows the short link host in the check link', async () => {
+  const { renderScanner, selectPhoto } = form();
+  const state: unknown[] = [];
+  let index = 0;
+  vi.mocked(useState).mockImplementation((initial?: unknown) => {
+    const slot = index++;
+    if (!(slot in state)) state[slot] = initial;
+    return [
+      state[slot],
+      (value: unknown) => {
+        state[slot] = value;
+      },
+    ];
+  });
+  vi.mocked(readQrFromPhoto).mockResolvedValue({ kind: 'link', url: 'https://bit.ly/fictional' });
+  await selectPhoto();
+  index = 0;
+  expect(
+    renderScanner().find(({ props }) => props.href === 'https://bit.ly/fictional')?.props.children,
+  ).toEqual(['Check link (', 'bit.ly', ')']);
+});
+
+it('warns if clearing the draft fails after a successful save', async () => {
+  vi.mocked(apiSend).mockResolvedValue({});
+  const rep = liveForm({ prospect_email: 'ada@example.com' });
+  rep.nodes();
+  vi.spyOn(window.localStorage, 'removeItem').mockImplementation(() => {
+    throw new Error('Storage denied');
+  });
+  rep.click('Save');
+  await Promise.resolve();
+  expect(
+    rep
+      .nodes()
+      .some(
+        ({ props }) => props.children === "This phone can't keep a copy. Save before you leave.",
+      ),
+  ).toBe(true);
+});
+
+it('skips draft writes while closing', () => {
+  const rep = liveForm();
+  rep.edit('email', 'ada@example.com');
+  rep.nodes();
+  Object.assign(window, { insignarClosing: true });
+  window.dispatchEvent(new Event('pagehide'));
+  rep.unmount();
+  expect(rep.write).not.toHaveBeenCalledWith('insignar:draft:fictional-scan', expect.anything());
+});

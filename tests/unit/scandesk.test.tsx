@@ -23,11 +23,16 @@ beforeEach(async () => {
 });
 
 const noop = () => {};
-const desk = (status: ScanDeskStatus, value = '', extra: { retry?: boolean } = {}) =>
+const desk = (
+  status: ScanDeskStatus,
+  value = '',
+  extra: { retry?: boolean; saved?: boolean } = {},
+) =>
   renderToStaticMarkup(
     <LinkedInScanDesk
       status={status}
       value={value}
+      saved={extra.saved}
       onConfirm={noop}
       onRetryScan={extra.retry ? noop : undefined}
       onChange={noop}
@@ -80,18 +85,22 @@ describe('LinkedInScanDesk', () => {
     expect(desk('no_results', '', { retry: true })).not.toContain('Scan again');
   });
 
-  it('shows a clear confirmed handoff the rep opens themselves', () => {
-    const html = desk('scan_failed', 'linkedin.com/in/sam-lee');
-    expect(html).toContain('LinkedIn profile confirmed');
-    expect(html).toContain(shortProfile('https://www.linkedin.com/in/sam-lee'));
-    expect(html).toContain('href="https://www.linkedin.com/in/sam-lee"');
-    expect(html).toContain('target="_blank"');
-    expect(html).toContain('rel="noopener noreferrer"');
-    expect(html).not.toContain('role="alert"');
-    // No connect action and no photo kept.
-    expect(html).not.toMatch(/connect/i);
-    expect(html).not.toMatch(/<img|type="file"/);
-  });
+  it.each([false, true])(
+    'shows the storage status of a link the rep can check (saved: %s)',
+    (saved) => {
+      const html = desk('scan_failed', 'linkedin.com/in/sam-lee', { saved });
+      expect(html).toContain(saved ? 'LinkedIn saved' : 'LinkedIn on this phone');
+      expect(html).not.toMatch(/confirmed/i);
+      expect(html).toContain(shortProfile('https://www.linkedin.com/in/sam-lee'));
+      expect(html).toContain('href="https://www.linkedin.com/in/sam-lee"');
+      expect(html).toContain('target="_blank"');
+      expect(html).toContain('rel="noopener noreferrer"');
+      expect(html).not.toContain('role="alert"');
+      // No connect action and no photo kept.
+      expect(html).not.toMatch(/connect/i);
+      expect(html).not.toMatch(/<img|type="file"/);
+    },
+  );
 
   it('keeps an invalid paste with an inline explanation', () => {
     const react = useState.getMockImplementation()!;

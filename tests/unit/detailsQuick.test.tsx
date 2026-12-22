@@ -37,6 +37,32 @@ it('keeps manual shortcuts before scanning and provides their destinations even 
   );
   for (const id of ['name', 'email', 'linkedin', 'quick-note'])
     expect(html).toContain('id="' + id + '"');
-  expect(html).toContain('Email, LinkedIn &amp; website');
+  expect(html).toMatch(
+    /id="name".*id="company".*id="phone".*id="email".*id="linkedin".*<details.*id="website"/,
+  );
+  expect(html.split('id="company"')[1]?.split('id="linkedin"')[0]).not.toContain('<details');
   expect(html).toContain('Save &amp; done');
+});
+
+it('shows the missing contact reminder when a saved lead is reopened', () => {
+  expect(
+    revisited({
+      prospect_name: 'Ada Example',
+      prospect_website: 'ada.example',
+      details_completed_at: '2026-12-10T09:00:00Z',
+    }),
+  ).toContain('Saved. No way to reach Ada Example yet.');
+});
+
+it.each([
+  { prospect_submitted_email: 'ada@example.com' },
+  { prospect_submitted_phone: '+44 7700 900123' },
+])('counts a contact channel provided by the prospect', (submitted) => {
+  expect(
+    revisited({
+      ...submitted,
+      prospect_name: 'Ada Example',
+      details_completed_at: '2026-12-10T09:00:00Z',
+    }),
+  ).not.toContain('No way to reach');
 });

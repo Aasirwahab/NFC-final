@@ -1,7 +1,15 @@
 'use client';
 
 import { browserTiming } from '@/lib/telemetry/client';
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { QuickWheel } from './quick-wheel';
 import { ScanRecovery } from './scan-recovery';
 import { forgetScan } from '@/lib/browser/scan-backup';
@@ -9,12 +17,13 @@ import { AudioMemo } from './audio-memo';
 import { VoiceRecap } from './voice-recap';
 import { conversation, nextQuestion } from '@/lib/domain/conversation';
 import { LinkedInScanDesk } from '@/components/scan-desk';
+import { ShowQr } from '@/components/show-qr';
 import Link from 'next/link';
 import { ArrowLeft, Camera, ChevronDown, CreditCard, Eye, Flame, Lock } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { startPitchRefresh } from './pitch-refresh';
 import { onConfirmedName, openNote } from './lead-form-bridge';
-import { leadSaveError } from '@/lib/capture/lead-validation';
+import { hasContact, leadSaveError } from '@/lib/capture/lead-validation';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Textarea } from '@/components/ui/field';
 import { COLOUR_HEX, type ColourTag } from '@/lib/domain/colours';
@@ -26,6 +35,8 @@ import { CONVERSATION_REQUIRED, hasConversation } from '@/lib/domain/pitch';
 import { savedMessage } from '@/lib/capture/saved-message';
 import { unusedCard } from '@/lib/domain/unused-card';
 import { readQrFromPhoto } from '@/lib/browser/qr-photo';
+import { isShortLink } from '@/lib/capture/qr';
+import { grandfatherLinks } from '@/lib/schemas/sessions';
 import { cleanWebsite, NO_CARD } from '@/lib/capture/card-fields';
 import type { NoteFill } from '@/lib/capture/note';
 import {
@@ -84,20 +95,18 @@ import { ConnectCard } from '../connect-card';
 import { LeadContactActions } from '../../../lead-contact-actions';
 import signal from '../../../signal.module.css';
 
-/**
- * The capture form (spec §10.2, §21).
- *
- * "The capture form is the one screen that must never feel slow." Everything is
- * local state; there is exactly one network call, on save. In Phase 6 the outbox
- * slides underneath this without the form changing: the save writes locally
- * first, the UI confirms from the local write, and the flush happens later
- * (§17.1). The session id already comes from the device, which is the part of
- * that contract that had to be right from the start.
- */
-
+type SaveDestination = 'dashboard' | 'preview';
 type Session = Row<'sessions'>;
 
-export function DetailsForm({
+const QR_TAP_SAVE = 'LinkedIn on this phone. Tap Save.';
+const QR_ADD_NAME = 'LinkedIn on this phone. Add their name, then Save.';
+const QR_OFFLINE = 'No signal. LinkedIn is on this phone.';
+
+export function DetailsForm(props: React.ComponentProps<typeof LeadDetailsForm>) {
+  return <LeadDetailsForm key={props.session.id} {...props} />;
+}
+
+function LeadDetailsForm({
   session,
   niches,
   fallbackProblems,
@@ -169,23 +178,12 @@ export function DetailsForm({
   const [phone, setPhone] = useState(session.prospect_phone ?? '');
   const [linkedin, setLinkedin] = useState(session.linkedin_url ?? '');
   const moreDetails = useRef<HTMLDetailsElement>(null);
-  const initiallyHasMoreDetails = Boolean(
-    session.prospect_email?.trim() ||
-    session.linkedin_url?.trim() ||
-    session.prospect_website?.trim(),
-  );
   useEffect(() => {
-    if (moreDetails.current && (email.trim() || linkedin.trim() || website.trim())) {
-      moreDetails.current.open = true;
-    }
-  }, [email, linkedin, website]);
-  // The website check links here with #website: open "More details" so the field is in view.
+    if (website.trim() && moreDetails.current) moreDetails.current.open = true;
+  }, [website]);
+  // The website check links here with #website: open its field before scrolling.
   useEffect(() => {
-    if (window.location.hash === '#email' && moreDetails.current) {
-      moreDetails.current.open = true;
-      document.getElementById('email')?.focus();
-      return;
-    }
+    if (window.location.hash === '#email') document.getElementById('email')?.focus();
     if (window.location.hash !== '#website' || !moreDetails.current) return;
     moreDetails.current.open = true;
     document.getElementById('website')?.scrollIntoView({ block: 'center' });
@@ -212,7 +210,7 @@ export function DetailsForm({
   // Track edits even when the rep types and then clears the field before the scan returns.
   const scanEdits = useRef(new Set<ReconciledField | 'memorable'>());
   function markScanEdit(field: ReconciledField | 'memorable') {
-    if (fastScan) scanEdits.current.add(field);
+    scanEdits.current.add(field);
   }
 
   // After a card scan: fields that agree with the card, and ones that differ (the rep decides).
@@ -233,9 +231,17 @@ export function DetailsForm({
   >(null);
   const linkedinRequest = useRef(0);
   const [saving, setSaving] = useState(false);
+  const busyRef = useRef(false);
+  const qrSave = useRef<{ url: string; sent?: string; waiting?: boolean } | null>(null);
+  const [linkedinNotice, setLinkedinNotice] = useState<string | null>(null);
+  const focusContactPrompt = useCallback((node: HTMLDivElement | null) => node?.focus(), []);
+  const [contactPrompt, setContactPrompt] = useState<{ destination?: SaveDestination } | null>(
+    null,
+  );
+  const [storageUnavailable, setStorageUnavailable] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The last save never reached the server (no signal): the draft stays on this phone and the retry runs here.
-  const [offline, setOffline] = useState(false);
+  const [offline, setOffline] = useState<{ allowNoContact: boolean } | null>(null);
   // The form as it was when last saved. "Saved" holds only while the form still matches it.
   const [savedJson, setSavedJson] = useState<string | null>(null);
   // What the server did with the pitch job on the last save, for the line under the form.
@@ -243,7 +249,7 @@ export function DetailsForm({
   const [leaving, setLeaving] = useState(false);
   const leavingRef = useRef(false);
 
-  const formJson = JSON.stringify({
+  const draftNow: CaptureDraft = {
     name,
     company,
     website,
@@ -254,9 +260,10 @@ export function DetailsForm({
     problems,
     customProblems,
     memorable,
-  });
+  };
+  const formJson = JSON.stringify(draftNow);
   const formRef = useRef(formJson);
-  useEffect(() => {
+  useLayoutEffect(() => {
     formRef.current = formJson;
   });
 
@@ -276,7 +283,7 @@ export function DetailsForm({
     problems,
     selectedNiches,
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = {
       name,
       company,
@@ -292,9 +299,12 @@ export function DetailsForm({
   });
 
   // An unsaved draft survives the phone locking, the app being backgrounded to check a
-  // face on LinkedIn, or the tab being reclaimed. Kept on this phone only, never the
-  // private note, and cleared once the lead is saved.
+  // face on LinkedIn, or the tab being reclaimed. Kept on this phone until saved.
   const draftKey = `insignar:draft:${session.id}`;
+  const lastWrittenDraft = useRef<string | null>(null);
+  const flushPendingDraft = useRef<(() => void) | null>(null);
+  const mounted = useRef(true);
+  const pageLeft = useRef(false);
   // What the form held when the lead was last saved (or opened): the draft is the difference.
   const [baseline, setBaseline] = useState<CaptureDraft>({
     name,
@@ -328,9 +338,17 @@ export function DetailsForm({
     [session.id],
   );
   const [restored, setRestored] = useState(false);
+  const storageProbed = useRef(false);
   useEffect(() => {
     try {
-      const raw = window.localStorage.getItem(draftKey);
+      const storage = window.localStorage;
+      if (!storageProbed.current) {
+        storageProbed.current = true;
+        const probeKey = 'insignar:draft-test';
+        storage.setItem(probeKey, '');
+        storage.removeItem(probeKey);
+      }
+      const raw = storage.getItem(draftKey);
       if (!raw) return;
       let d: Record<string, unknown>;
       try {
@@ -360,7 +378,7 @@ export function DetailsForm({
         setRestored(true);
       });
     } catch {
-      /* no draft, or storage unavailable */
+      startTransition(() => setStorageUnavailable(true));
     }
     // Once, on arrival.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -369,46 +387,69 @@ export function DetailsForm({
   useEffect(() => {
     (window as { insignarClosing?: boolean }).insignarClosing = false;
   }, [session.id]);
-  const draftNow: CaptureDraft = {
-    name,
-    company,
-    website,
-    email,
-    phone,
-    linkedin,
-    niche,
-    problems,
-    customProblems,
-    memorable,
-  };
-  const draftJson = JSON.stringify(draftNow);
   const dirty = !sameDraft(draftNow, baseline);
   const action = draftAction({ saved, dirty });
-  useEffect(() => {
-    if (action === 'skip') return;
-    const timer = setTimeout(() => {
-      // Signing out or deleting the lead: never write the draft back.
+  const writeDraft = useCallback(
+    (current: CaptureDraft, base: CaptureDraft) => {
       if ((window as { insignarClosing?: boolean }).insignarClosing) return;
       try {
-        if (action === 'clear') window.localStorage.removeItem(draftKey);
-        else
-          window.localStorage.setItem(
-            draftKey,
-            serializeCaptureDraft(JSON.parse(draftJson), baseline),
-          );
+        const raw = serializeCaptureDraft(current, base);
+        window.localStorage.setItem(draftKey, raw);
+        lastWrittenDraft.current = raw;
+        setStorageUnavailable(false);
+        return true;
       } catch {
-        /* storage unavailable: the draft is a convenience */
+        setStorageUnavailable(true);
+        return false;
       }
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [draftKey, action, draftJson, baseline]);
-  const clearDraft = () => {
+    },
+    [draftKey],
+  );
+  const clearDraft = useCallback(() => {
     try {
       window.localStorage.removeItem(draftKey);
     } catch {
-      /* ignore */
+      setStorageUnavailable(true);
     }
-  };
+  }, [draftKey]);
+  useLayoutEffect(() => {
+    flushPendingDraft.current =
+      action === 'write'
+        ? () => {
+            if (writeDraft(JSON.parse(formJson), baseline)) flushPendingDraft.current = null;
+          }
+        : null;
+    if (action === 'skip') return;
+    const timer = setTimeout(() => {
+      if ((window as { insignarClosing?: boolean }).insignarClosing) return;
+      if (action === 'clear') clearDraft();
+      else flushPendingDraft.current?.();
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [action, formJson, baseline, writeDraft, clearDraft]);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushPendingDraft.current?.();
+    };
+    const onPageHide = () => {
+      pageLeft.current = true;
+      flushPendingDraft.current?.();
+    };
+    const onPageShow = () => {
+      pageLeft.current = false;
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      mounted.current = false;
+      flushPendingDraft.current?.();
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
+    };
+  }, []);
 
   // The lead was moved to another event: its areas and chips changed, so re-sync the ticks.
   const eventSeen = useRef(session.event_id);
@@ -543,12 +584,21 @@ export function DetailsForm({
     setFromLinkedin('filled');
   }
 
+  function editLinkedin(value: string) {
+    if (qrSave.current) {
+      qrSave.current = null;
+      setLinkedinNotice(QR_TAP_SAVE);
+      if (busyRef.current) setError('Changes are not saved yet. Tap Save.');
+    }
+    setLinkedin(value);
+  }
+
   function applyField(field: ReconciledField, value: string) {
     if (field === 'name') setName(value);
     else if (field === 'company') setCompany(value);
     else if (field === 'email') setEmail(value);
     else if (field === 'phone') setPhone(value);
-    else if (field === 'linkedin') setLinkedin(value);
+    else if (field === 'linkedin') editLinkedin(value);
     else setWebsite(value);
   }
 
@@ -562,7 +612,7 @@ export function DetailsForm({
     const free = !taken.trim() || taken.trim() === link?.value;
     if (link?.kind === 'linkedin' && free) {
       markScanEdit('linkedin');
-      setLinkedin(link.value);
+      editLinkedin(link.value);
       if (!latest.current.name.trim()) void fillFromLinkedin(link.value);
     } else if (link?.kind === 'website' && free) {
       markScanEdit('website');
@@ -602,37 +652,106 @@ export function DetailsForm({
 
   function jumpToField(id: 'name' | 'email' | 'linkedin' | 'phone' | 'quick-note') {
     if (typeof document === 'undefined') return;
-    if ((id === 'email' || id === 'linkedin') && moreDetails.current)
-      moreDetails.current.open = true;
     const field = document.getElementById(id);
     field?.focus({ preventScroll: true });
     field?.scrollIntoView({ block: 'center' });
   }
 
-  async function save(destination?: 'dashboard' | 'preview') {
+  const submitted = {
+    submittedEmail: session.prospect_submitted_email,
+    submittedPhone: session.prospect_submitted_phone,
+  };
+  const reachable = hasContact({ phone, email, linkedin, ...submitted });
+  if (reachable && contactPrompt) setContactPrompt(null);
+  const noReach = !reachable && Boolean(dirty || savedJson || session.details_completed_at);
+  const reachSaved =
+    !saving &&
+    !error &&
+    !offline &&
+    (saved || (!dirty && !savedJson && Boolean(session.details_completed_at)));
+  const currentHasTopic = hasConversation({ problems, custom_problems: customProblems });
+  const serverHasTopic =
+    hasConversation({
+      problems: baseline.problems,
+      custom_problems: baseline.customProblems,
+    }) || hasConversation(session);
+
+  async function save(destination?: SaveDestination, allowNoContact = false, automatic = false) {
+    const departed = () =>
+      !mounted.current ||
+      pageLeft.current ||
+      leavingRef.current ||
+      Boolean((window as { insignarClosing?: boolean }).insignarClosing);
+    if (busyRef.current || (typeof window !== 'undefined' && departed())) return;
     const invalid = leadSaveError({
-      name,
-      company,
+      ...draftNow,
       note: memorable,
       topic: customProblems,
-      problems,
-      phone,
-      email,
-      linkedin,
-      website,
     });
-    if (invalid) {
+    const payload = {
+      prospect_name: name,
+      prospect_company: company,
+      prospect_website: website,
+      prospect_email: email,
+      prospect_phone: phone,
+      linkedin_url: linkedin,
+      niche,
+      problems: keepVisible(problems, quickSelect).slice(0, MAX_TICKED_PROBLEMS),
+      custom_problems: customProblems,
+      memorable_info: memorable,
+    };
+    const request = automatic ? qrSave.current : null;
+    if (!invalid && !reachable && !allowNoContact) {
+      qrSave.current = null;
+      setContactPrompt({ destination });
+      setOffline(null);
+      setError(null);
+      return;
+    }
+    if (automatic) {
+      if (!request) return;
+      if (!dirty || request.url !== linkedin) {
+        qrSave.current = null;
+        return;
+      }
+      const reason =
+        currentHasTopic || serverHasTopic
+          ? QR_TAP_SAVE
+          : !navigator.onLine
+            ? QR_OFFLINE
+            : !name.trim() ||
+                invalid ||
+                !grandfatherLinks(payload, {
+                  linkedin_url: session.linkedin_url,
+                  prospect_website: session.prospect_website,
+                })
+              ? QR_ADD_NAME
+              : null;
+      if (reason) {
+        request.waiting = reason === QR_OFFLINE;
+        if (!request.waiting) qrSave.current = null;
+        setLinkedinNotice(reason);
+        if (request.sent) setError('Changes are not saved yet. Tap Save.');
+        writeDraft(draftNow, baseline);
+        return;
+      }
+    } else if (invalid) {
       setError(invalid);
       jumpToField(phone.trim() ? 'phone' : 'name');
       return;
     }
-    const selectedProblems = keepVisible(problems, quickSelect).slice(0, MAX_TICKED_PROBLEMS);
+    if (!automatic) {
+      setContactPrompt(null);
+      qrSave.current = null;
+    }
+    setLinkedinNotice(null);
     const sent = formJson;
     const sentDraft = draftNow;
     // Another tab may write a newer draft to the same key while this save is in flight.
     const storedAtStart = readStoredDraft(draftKey);
     const timing = browserTiming(timingsEnabled === true, 'save');
     let outcome: 'ok' | 'error' = 'error';
+    busyRef.current = true;
     setSaving(true);
     setError(null);
 
@@ -640,35 +759,33 @@ export function DetailsForm({
       const response = await apiSend<{ session?: { enrichment_status?: string | null } }>(
         `/api/sessions/${session.id}`,
         'PATCH',
-        {
-          prospect_name: name,
-          prospect_company: company,
-          prospect_website: website,
-          prospect_email: email,
-          prospect_phone: phone,
-          linkedin_url: linkedin,
-          niche,
-          problems: selectedProblems,
-          custom_problems: customProblems,
-          memorable_info: memorable,
-        },
+        payload,
         { timeoutMs: SAVE_TIMEOUT_MS },
       );
 
       outcome = 'ok';
-      // Typed something while it saved? Keep the draft and say so: that part is not saved yet.
-      // The server now holds what was sent, so the draft is measured against that: a reload
-      // keeps the newer typing instead of reverting to the old baseline.
-      if (formRef.current !== sent) {
-        setBaseline(sentDraft);
-        setError('Saved, but you changed something while it saved. Tap Save again.');
+      if (
+        !mounted.current ||
+        leavingRef.current ||
+        (typeof window !== 'undefined' && (window as { insignarClosing?: boolean }).insignarClosing)
+      )
         return;
-      }
-      clearDraft();
-      setOffline(false);
+      // A later commit can contain edits made while this PATCH was in flight.
+      // Measure those edits against what the server just saved, then send them in order.
+      setOffline(null);
       setBaseline(sentDraft);
       setSavedJson(sent);
       setSavedStatus(response?.session?.enrichment_status ?? null);
+      if (request) request.sent = sent;
+      if (formRef.current !== sent || (!automatic && qrSave.current)) {
+        if (!automatic || (request && qrSave.current !== request))
+          setError('Changes are not saved yet. Tap Save.');
+        return;
+      }
+      flushPendingDraft.current = null;
+      const storedNow = readStoredDraft(draftKey);
+      if (storedNow === storedAtStart || storedNow === lastWrittenDraft.current) clearDraft();
+      if (typeof window !== 'undefined' && departed()) return;
       const returnUrl =
         typeof window !== 'undefined' && window.location?.href
           ? new URL(window.location.href)
@@ -689,9 +806,12 @@ export function DetailsForm({
       else {
         router.refresh();
         if (linkedin.trim() && linkedin !== session.linkedin_url)
-          setTimeout(() => router.refresh(), 2000);
+          setTimeout(() => {
+            if (!departed()) router.refresh();
+          }, 2000);
       }
     } catch (caught) {
+      if (!mounted.current || leavingRef.current) return;
       // A fast server rejection can beat the 400 ms draft timer. Preserve edits
       // immediately, but never revive a closing lead or replace newer work.
       if (
@@ -703,21 +823,27 @@ export function DetailsForm({
           storedAtStart,
           Boolean((window as { insignarClosing?: boolean }).insignarClosing),
         )
-      ) {
-        try {
-          window.localStorage.setItem(draftKey, serializeCaptureDraft(sentDraft, baseline));
-        } catch {
-          /* Storage unavailable. Keep the form open. */
+      )
+        writeDraft(sentDraft, baseline);
+      if (automatic) {
+        if (request && qrSave.current === request && caught instanceof NetworkError) {
+          request.waiting = true;
+          setLinkedinNotice(QR_OFFLINE);
+        } else {
+          if (request && qrSave.current === request) qrSave.current = null;
+          setLinkedinNotice(QR_TAP_SAVE);
         }
-      }
-      if (caught instanceof NetworkError) {
-        setOffline(true);
+        setOffline(null);
+        if (formRef.current !== sent) setError('Changes are not saved yet. Tap Save.');
+      } else if (caught instanceof NetworkError) {
+        setOffline({ allowNoContact });
         setError(null);
       } else {
-        setOffline(false);
+        setOffline(null);
         setError(saveFailureMessage(caught));
       }
     } finally {
+      busyRef.current = false;
       setSaving(false);
       timing?.finish(outcome);
     }
@@ -726,26 +852,40 @@ export function DetailsForm({
   // A failed save for lack of signal tries again by itself: when the phone says it is back
   // online, and every 15 seconds while it believes it is.
   const saveRef = useRef(save);
-  useEffect(() => {
+  useLayoutEffect(() => {
     saveRef.current = save;
   });
-  const busyRef = useRef(false);
+  // Start from the committed form, including every reconciled field. Recheck after
+  // each answer so edits committed in the same render as the answer are included.
   useEffect(() => {
-    busyRef.current = saving;
+    const request = qrSave.current;
+    if (!request) return;
+    if (busyRef.current) {
+      if (currentHasTopic) qrSave.current = null;
+      return;
+    }
+    if (request.url !== linkedin || !dirty || request.sent === formJson) {
+      qrSave.current = null;
+      return;
+    }
+    if (!request.waiting) void saveRef.current(undefined, false, true);
   });
   useEffect(() => {
-    if (!offline) return;
     const retry = () => {
-      if (!busyRef.current && navigator.onLine) void saveRef.current();
+      if (busyRef.current || !navigator.onLine) return;
+      if (qrSave.current?.waiting) {
+        qrSave.current.waiting = false;
+        void saveRef.current(undefined, false, true);
+      } else if (offline) void saveRef.current(undefined, offline.allowNoContact);
     };
     window.addEventListener('online', retry);
-    const timer = setInterval(retry, 15_000);
+    const timer = offline ? setInterval(retry, 15_000) : undefined;
     return () => {
       window.removeEventListener('online', retry);
       clearInterval(timer);
     };
   }, [offline]);
-  const status = saveStatus({ saving, saved, offline });
+  const status = saveStatus({ saving, saved, offline: Boolean(offline) });
 
   async function regenerate() {
     setError(null);
@@ -836,6 +976,11 @@ export function DetailsForm({
 
   const title = leadTitle(session);
   const hex = COLOUR_HEX[session.colour_tag as ColourTag] ?? '#6F685F';
+  const contactReminder = noReach ? (
+    <p className="rounded-lg px-3 py-2.5 text-sm wrap-anywhere" role="status" dir="auto">
+      {`${reachSaved ? 'Saved. ' : ''}No way to reach ${name.trim() || baseline.name.trim() || 'them'} yet.`}
+    </p>
+  ) : null;
 
   return (
     <div
@@ -892,7 +1037,7 @@ export function DetailsForm({
           // on Details, with the field focused) and go to Their page only once that has worked.
           if (tab === 'follow') {
             selectTab('details');
-            setTimeout(() => void save('preview'), 0);
+            setTimeout(() => void saveRef.current('preview'), 0);
           } else void save('preview');
           return true;
         }}
@@ -900,6 +1045,7 @@ export function DetailsForm({
       <div className={signal.pane} hidden={tab !== 'follow'}>
         {lead}
         {booking}
+        {tab === 'follow' ? contactReminder : null}
         <section className={signal.noteCard} aria-label="Your private note">
           <p className={signal.label}>
             <span>Private note</span>
@@ -1007,8 +1153,10 @@ export function DetailsForm({
           onManual={jumpToField}
           key={session.id}
           linkedin={linkedin}
+          linkedinSaved={Boolean(linkedin.trim() && linkedin === baseline.linkedin)}
+          linkedinNotice={linkedinNotice}
           confirm={(url) => {
-            setLinkedin(url);
+            editLinkedin(url);
             void fillFromLinkedin(url);
           }}
           sessionId={session.id}
@@ -1018,7 +1166,7 @@ export function DetailsForm({
             scanEdits.current = new Set();
           }}
           timingsEnabled={timingsEnabled}
-          onScan={(card: ScanFields) => {
+          onScan={(card, fromQr) => {
             // Never overwrite typing: fill what is empty NOW, tick what agrees, ask about the rest.
             const now = latest.current;
             const result = reconcileCard(
@@ -1033,12 +1181,24 @@ export function DetailsForm({
               card,
             );
             const f = result.fill;
-            const edited = fastScan ? scanEdits.current : undefined;
+            const edited = fromQr || fastScan ? scanEdits.current : undefined;
             if (edited) {
               for (const field of edited) {
                 if (field !== 'memorable') delete f[field];
               }
             }
+            if (card.linkedin) {
+              const matched = result.matched.includes('linkedin');
+              if (fromQr && !edited?.has('linkedin') && (f.linkedin || matched)) {
+                // A differently written copy of the same saved profile is unchanged.
+                if (f.linkedin) setLinkedinNotice(null);
+                qrSave.current = { url: f.linkedin ?? now.linkedin };
+              } else if (!matched) {
+                qrSave.current = null;
+              }
+            }
+            // Another scan can finish before React commits these fills.
+            latest.current = { ...now, ...f };
             if (f.name) setName(f.name);
             if (f.company) setCompany(f.company);
             if (f.email) setEmail(f.email);
@@ -1134,6 +1294,56 @@ export function DetailsForm({
                 markScanEdit('phone');
                 setPhone(e.target.value);
               }}
+            />
+          </Field>
+
+          <Field label="Email" htmlFor="email">
+            <Input
+              id="email"
+              type="email"
+              inputMode="email"
+              value={email}
+              onChange={(e) => {
+                markScanEdit('email');
+                setEmail(e.target.value);
+              }}
+            />
+          </Field>
+
+          <Field
+            label={linkedin.trim() ? 'LinkedIn ✓' : 'LinkedIn'}
+            htmlFor="linkedin"
+            action={
+              connectHref ? (
+                <a
+                  href={connectHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Connect now: open their LinkedIn profile to send a connection request"
+                  className={`${signal.label} ${signal.textAction} ${signal.textActionTight}`}
+                >
+                  Connect <span aria-hidden="true">↗</span>
+                </a>
+              ) : null
+            }
+          >
+            <Input
+              id="linkedin"
+              type="url"
+              inputMode="url"
+              value={linkedin}
+              onChange={(e) => {
+                markScanEdit('linkedin');
+                setFromLinkedin(null);
+                editLinkedin(e.target.value);
+              }}
+              onPaste={(e) => {
+                // A pasted profile link on a lead with no name yet: read the name from it.
+                const pasted = classifyLink(e.clipboardData.getData('text'));
+                if (pasted?.kind === 'linkedin' && !latest.current.name.trim())
+                  void fillFromLinkedin(pasted.value);
+              }}
+              placeholder="https://linkedin.com/in/…"
             />
           </Field>
         </div>
@@ -1337,61 +1547,16 @@ export function DetailsForm({
             return merged.added;
           }}
         />
-        <details className={signal.moreDetails} ref={moreDetails} open={initiallyHasMoreDetails}>
+        <details
+          className={signal.moreDetails}
+          ref={moreDetails}
+          open={Boolean(session.prospect_website?.trim())}
+        >
           <summary>
-            <span>Email, LinkedIn &amp; website</span>
+            <span>Website</span>
             <ChevronDown size={16} aria-hidden="true" />
           </summary>
           <div className={signal.captureFields}>
-            <Field label="Email" htmlFor="email">
-              <Input
-                id="email"
-                type="email"
-                inputMode="email"
-                value={email}
-                onChange={(e) => {
-                  markScanEdit('email');
-                  setEmail(e.target.value);
-                }}
-              />
-            </Field>
-
-            <Field
-              label={linkedin.trim() ? 'LinkedIn ✓' : 'LinkedIn'}
-              htmlFor="linkedin"
-              action={
-                connectHref ? (
-                  <a
-                    href={connectHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label="Connect now: open their LinkedIn profile to send a connection request"
-                    className={`${signal.label} ${signal.textAction} ${signal.textActionTight}`}
-                  >
-                    Connect <span aria-hidden="true">↗</span>
-                  </a>
-                ) : null
-              }
-            >
-              <Input
-                id="linkedin"
-                type="url"
-                inputMode="url"
-                value={linkedin}
-                onChange={(e) => {
-                  markScanEdit('linkedin');
-                  setFromLinkedin(null);
-                  setLinkedin(e.target.value);
-                }}
-                onPaste={(e) => {
-                  // A pasted profile link on a lead with no name yet: read the name from it.
-                  const pasted = classifyLink(e.clipboardData.getData('text'));
-                  if (pasted?.kind === 'linkedin' && !latest.current.name.trim())
-                    void fillFromLinkedin(pasted.value);
-                }}
-                placeholder="https://linkedin.com/in/…"
-              />
-            </Field>
             <Field label={website.trim() ? 'Website ✓' : 'Website'} htmlFor="website">
               <Input
                 id="website"
@@ -1494,7 +1659,7 @@ export function DetailsForm({
                 }))
               }
               timeoutMs={LINKEDIN_LOOKUP_TIMEOUT_MS}
-              onPick={setLinkedin}
+              onPick={editLinkedin}
               onReady={setProfileApi}
             />
           ) : null}
@@ -1581,28 +1746,43 @@ export function DetailsForm({
         {/* Always in reach: pinned to the bottom (the tab bar is hidden while capturing), with the result of Saving beside it,
           so a long form never hides the button or its feedback. */}
         <div className={signal.saveBar} ref={saveBar}>
-          {dirty &&
-          !error &&
-          !saving &&
-          !offline &&
-          !saved &&
-          !phone.trim() &&
-          !email.trim() &&
-          !linkedin.trim() &&
-          !session.prospect_submitted_email &&
-          !session.prospect_submitted_phone ? (
-            <p className="text-sm">
-              No contact method yet.{' '}
-              <button
-                type="button"
-                className="min-h-11 underline"
-                onClick={() => jumpToField('email')}
-              >
-                Add email
-              </button>{' '}
-              or save as is.
+          {contactPrompt && !reachable ? (
+            <div
+              ref={focusContactPrompt}
+              role="group"
+              tabIndex={-1}
+              aria-labelledby="reach-prompt-heading"
+              className="text-sm"
+            >
+              <h2 id="reach-prompt-heading">How can you reach them?</h2>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <button
+                  type="button"
+                  className="min-h-11 underline"
+                  onClick={() => {
+                    setContactPrompt(null);
+                    jumpToField('phone');
+                  }}
+                >
+                  Add phone or email
+                </button>
+                <ShowQr label="Show my QR" variant="secondary" />
+                <button
+                  type="button"
+                  className="min-h-11 underline"
+                  onClick={() => void save(contactPrompt.destination, true)}
+                >
+                  Save anyway
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {storageUnavailable ? (
+            <p className="bg-warn-bg text-warn rounded-lg px-3 py-2.5 text-sm" role="alert">
+              {"This phone can't keep a copy. Save before you leave."}
             </p>
           ) : null}
+          {tab === 'details' ? contactReminder : null}
           {offline && !saving ? (
             <p
               className="bg-warn-bg text-warn rounded-lg px-3 py-2.5 text-sm font-medium"
@@ -1619,7 +1799,7 @@ export function DetailsForm({
               {error}
             </p>
           ) : null}
-          {saved && !error ? (
+          {saved && !error && !noReach ? (
             <p
               className="bg-ok-bg text-ok rounded-lg px-3 py-2.5 text-sm font-medium"
               role="status"
@@ -1772,6 +1952,8 @@ function dismissKeyboard() {
 function CardScan({
   onManual,
   linkedin,
+  linkedinSaved,
+  linkedinNotice,
   confirm,
   sessionId,
   scanEnabled,
@@ -1786,9 +1968,11 @@ function CardScan({
   onChoosePhoto: () => void;
   timingsEnabled?: boolean;
   linkedin: string;
+  linkedinSaved: boolean;
+  linkedinNotice: string | null;
   onManual: (id: 'email' | 'linkedin' | 'phone') => void;
   confirm: (url: string) => void;
-  onScan: (card: ScanFields) => void;
+  onScan: (card: ScanFields, fromQr?: boolean) => void;
 }) {
   const [retry, setRetry] = useState<File | null>(null);
   const [isProfile, setIsProfile] = useState(false);
@@ -1797,6 +1981,7 @@ function CardScan({
   const camera = useRef<HTMLInputElement>(null);
   const [scanning, setScanning] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [checkLink, setCheckLink] = useState<string | null>(null);
 
   // A scan that finishes after the rep left this card (or moved to another) is dropped.
   const epoch = useRef(0);
@@ -1811,7 +1996,7 @@ function CardScan({
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    if (fastScan) onChoosePhoto();
+    onChoosePhoto();
     await read(file, event.target === profilePicker.current);
   }
   async function read(file: File, profile: boolean) {
@@ -1823,6 +2008,7 @@ function CardScan({
     const stale = () => epoch.current !== mine;
     setScanning(true);
     setMessage(null);
+    setCheckLink(null);
     try {
       // A QR code is read here, free, before any photo is uploaded.
       timing?.step('qr_read');
@@ -1832,15 +2018,21 @@ function CardScan({
       if (qr.kind === 'linkedin') {
         outcome = 'ok';
         setRetry(null);
-        onScan({ ...NO_CARD, linkedin: qr.url });
-        setMessage('From their LinkedIn QR. Check it below.');
+        onScan({ ...NO_CARD, linkedin: qr.url }, true);
         return;
       }
       if (qr.kind === 'vcard') {
         outcome = 'ok';
         setRetry(null);
-        onScan({ ...qr.card, linkedin: qr.linkedin });
-        setMessage('From their contact QR. Tap any field below to correct it.');
+        onScan({ ...qr.card, linkedin: qr.linkedin }, true);
+        setCheckLink(qr.checkLink ?? null);
+        setMessage('From their contact QR. Check the details.');
+        return;
+      }
+      if (qr.kind === 'link' && isShortLink(new URL(qr.url))) {
+        outcome = 'ok';
+        setRetry(null);
+        setCheckLink(qr.url);
         return;
       }
       if (!scanEnabled) {
@@ -2035,9 +2227,21 @@ function CardScan({
         <LinkedInScanDesk
           status={retry && !scanning ? 'scan_failed' : 'idle'}
           value={linkedin}
+          saved={linkedinSaved}
+          notice={linkedinNotice ?? undefined}
           onConfirm={confirm}
         />
       )}
+      {checkLink ? (
+        <a
+          className="text-ink-2 text-sm underline"
+          href={checkLink}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Check link ({new URL(checkLink).hostname})
+        </a>
+      ) : null}
       {message ? (
         <p className="text-ink-2 mt-2 text-[13px]" role="status">
           {message}

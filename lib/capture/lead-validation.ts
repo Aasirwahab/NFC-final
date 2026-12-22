@@ -1,3 +1,19 @@
+export function hasContact(input: {
+  phone: string;
+  email: string;
+  linkedin: string;
+  submittedPhone?: string | null;
+  submittedEmail?: string | null;
+}): boolean {
+  return [
+    input.phone,
+    input.email,
+    input.linkedin,
+    input.submittedPhone,
+    input.submittedEmail,
+  ].some((value) => Boolean(value?.trim()));
+}
+
 export function leadSaveError(input: {
   name: string;
   company: string;

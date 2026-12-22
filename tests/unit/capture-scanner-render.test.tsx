@@ -28,7 +28,12 @@ it('saves a dirty carded lead with a conversation before showing Their page', as
   renderToStaticMarkup(
     <DetailsForm
       session={
-        { ...session, card_id: 'card', custom_problems: 'Late deliveries' } as Row<'sessions'>
+        {
+          ...session,
+          card_id: 'card',
+          custom_problems: 'Late deliveries',
+          prospect_email: 'ada@example.com',
+        } as Row<'sessions'>
       }
       niches={[]}
       fallbackProblems={[]}
