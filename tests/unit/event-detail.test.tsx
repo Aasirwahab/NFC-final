@@ -369,7 +369,7 @@ describe('event detail page', () => {
     const html = renderToStaticMarkup(await render('2026-12-10', []));
     expect(html).toContain(`href="/people?event=${id}"`);
     expect(html).toContain(`href="/api/events/${id}/export"`);
-    expect(html).toContain('<dd>0</dd>');
+    expect(html).not.toContain('<dt>Met</dt>');
   });
 
   it('keeps the hourly chart and funnel folded', async () => {

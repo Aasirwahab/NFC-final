@@ -6,6 +6,7 @@ import { ApiError, apiSend, apiUpload, dailyLimitMessage } from '@/lib/http/clie
 import { keepScreenAwake } from '@/lib/browser/screen-qr';
 import { CLOSED, OWNER } from '@/lib/capture/phone-owner';
 import type { NoteFill, NoteNiche } from '@/lib/capture/note';
+import { LevelMeter, listen, type Meter } from './level-meter';
 import s from './session.module.css';
 
 type Mode = 'recap' | 'both';
@@ -26,11 +27,14 @@ type Recording = {
   limit?: ReturnType<typeof setTimeout>;
   sleep?: () => void;
   stopping?: boolean;
+  meter?: Meter;
 };
 
 function release(recording: Recording, discard = false): boolean {
   clearInterval(recording.tick);
   clearTimeout(recording.limit);
+  recording.meter?.close();
+  recording.meter = undefined;
   recording.sleep?.();
   recording.sleep = undefined;
   if (recording.recorder && discard) {
@@ -271,6 +275,7 @@ export function useSpeechRecorder({
         if (!document.hidden) void write(clip.current);
       };
       recorder.start();
+      current.meter = listen(current.stream);
       current.sleep = keepScreenAwake();
       const started = Date.now();
       setPhase({ kind: 'recording', mode, seconds: 0 });
@@ -294,7 +299,10 @@ export function useSpeechRecorder({
     }
   }
 
+  const level = useCallback(() => recording.current?.meter?.level() ?? null, []);
+
   return {
+    level,
     phase,
     available: enabled && !unsupported,
     busy: phase.kind === 'asking' || phase.kind === 'recording' || phase.kind === 'writing',
@@ -318,7 +326,7 @@ export function SpeechMic({ recorder }: { recorder: Recorder }) {
       disabled={recorder.busy || recorder.phase.kind === 'retry'}
       onClick={() => void recorder.start('recap')}
     >
-      <Mic size={22} aria-hidden="true" />
+      <Mic size={20} aria-hidden="true" />
     </button>
   );
 }
@@ -329,6 +337,7 @@ export function SpeechRecordingBar({ recorder }: { recorder: Recorder }) {
     <div className={s.recording}>
       <span className={s.recordingDot} aria-hidden="true" />
       <span aria-label="Recording time">{recorder.phase.seconds}s</span>
+      <LevelMeter level={recorder.level} />
       {recorder.phase.mode === 'both' && <span>Recording both of you</span>}
       <button type="button" aria-label="Stop recording" onClick={recorder.stop}>
         <Square size={16} fill="currentColor" aria-hidden="true" />

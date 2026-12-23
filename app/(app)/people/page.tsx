@@ -49,7 +49,7 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
       }
       footer={
         <a href="/api/leads/export" className={styles.peopleExport}>
-          <Download size={18} aria-hidden="true" /> Export all (CSV)
+          <Download size={20} aria-hidden="true" /> Export all (CSV)
         </a>
       }
       timezone={boardDateContext(now, profile?.timezone ?? 'UTC').timezone}

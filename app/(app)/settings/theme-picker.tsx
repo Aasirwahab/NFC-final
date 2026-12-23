@@ -11,7 +11,7 @@ export function ThemePicker() {
 
   return (
     <section className={`${styles.tile} grid gap-2`} aria-labelledby={headingId}>
-      <h2 id={headingId} className={styles.label}>
+      <h2 id={headingId} className="sr-only">
         Appearance
       </h2>
       <div className={styles.themeOptions} role="group" aria-labelledby={headingId}>

@@ -15,6 +15,7 @@ import {
 import { SettingsRow } from '../settings-row';
 import { loadPortfolio, loadTopicSuggestions } from '../portfolio-data';
 import styles from '../../signal.module.css';
+import { PageSlide } from '../../page-slide';
 
 export const dynamic = 'force-dynamic';
 
@@ -101,9 +102,11 @@ export default async function SettingsSection({ params }: PageProps<'/settings/[
 
 function SettingsScreen({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className={`${styles.signalScreen} ${styles.signalForms}`}>
-      <SetupHeading>{title}</SetupHeading>
-      {children}
-    </div>
+    <PageSlide>
+      <div className={`${styles.signalScreen} ${styles.signalForms}`}>
+        <SetupHeading>{title}</SetupHeading>
+        {children}
+      </div>
+    </PageSlide>
   );
 }

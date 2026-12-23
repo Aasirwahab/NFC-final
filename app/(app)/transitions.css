@@ -1,0 +1,90 @@
+/* Page to page: a short slide with the header held still. Only app screens carry these names. */
+/* Only named parts are captured, so a live camera elsewhere on screen is never snapshotted. */
+:root {
+  view-transition-name: none;
+}
+
+::view-transition {
+  pointer-events: none;
+}
+
+[data-screen-header] {
+  view-transition-name: screen-header;
+}
+
+::view-transition-group(screen-header) {
+  z-index: 2;
+  animation: none;
+}
+
+::view-transition-old(screen-header) {
+  animation: 190ms ease-in both header-out;
+}
+
+::view-transition-new(screen-header) {
+  animation: 200ms ease-out both header-in;
+}
+
+::view-transition-old(.nav-forward) {
+  animation: 190ms ease-in both page-out-left;
+}
+
+::view-transition-new(.nav-forward) {
+  animation: 320ms cubic-bezier(0.22, 1, 0.36, 1) both page-in-right;
+}
+
+::view-transition-old(.nav-back) {
+  animation: 190ms ease-in both page-out-right;
+}
+
+::view-transition-new(.nav-back) {
+  animation: 320ms cubic-bezier(0.22, 1, 0.36, 1) both page-in-left;
+}
+
+@keyframes header-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes header-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes page-out-left {
+  to {
+    opacity: 0;
+    translate: -24px 0;
+  }
+}
+
+@keyframes page-out-right {
+  to {
+    opacity: 0;
+    translate: 24px 0;
+  }
+}
+
+@keyframes page-in-right {
+  from {
+    opacity: 0;
+    translate: 24px 0;
+  }
+}
+
+@keyframes page-in-left {
+  from {
+    opacity: 0;
+    translate: -24px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

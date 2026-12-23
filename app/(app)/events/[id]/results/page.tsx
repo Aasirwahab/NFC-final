@@ -1,4 +1,6 @@
-import { RepBack } from '../../../rep-header-actions';
+import { ScreenHeader } from '../../../screen-header';
+import { PageSlide } from '../../../page-slide';
+import { Plus } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Download } from 'lucide-react';
@@ -53,38 +55,34 @@ export default async function EventDetailPage({
     );
 
   return (
-    <div className={styles.eventsScreen}>
-      <header className={styles.eventsHeading}>
-        <RepBack href="/events" label="Events" />
-        <div>
-          <h1>
-            <bdi>{event.name}</bdi>
-          </h1>
-          {event.event_date || event.location ? (
-            <small>
-              {[event.event_date && formatEventDate(event.event_date), event.location]
-                .filter(Boolean)
-                .join(' · ')}
-            </small>
-          ) : null}
-        </div>
-        <Link href="/events/new" className={styles.roundPill}>
-          + New
-        </Link>
-      </header>
-      <nav className={styles.eventSwitch} aria-label="Event">
-        {tabs.map((key) => (
-          <Link
-            key={key}
-            aria-current={phase === key ? 'page' : undefined}
-            href={`/events/${id}/results?tab=${key}`}
-          >
-            {key}
-          </Link>
-        ))}
-      </nav>
-      {content}
-    </div>
+    <PageSlide>
+      <div className={styles.eventsScreen}>
+        <ScreenHeader
+          back={{ href: '/events', label: 'Events' }}
+          title={<bdi>{event.name}</bdi>}
+          meta={[event.event_date && formatEventDate(event.event_date), event.location]
+            .filter(Boolean)
+            .join(' · ')}
+          action={
+            <Link href="/events/new" className={styles.roundPill} transitionTypes={['nav-forward']}>
+              <Plus size={16} aria-hidden="true" /> New
+            </Link>
+          }
+        />
+        <nav className={styles.eventSwitch} aria-label="Event">
+          {tabs.map((key) => (
+            <Link
+              key={key}
+              aria-current={phase === key ? 'page' : undefined}
+              href={`/events/${id}/results?tab=${key}`}
+            >
+              {key[0]!.toUpperCase() + key.slice(1)}
+            </Link>
+          ))}
+        </nav>
+        {content}
+      </div>
+    </PageSlide>
   );
 }
 
@@ -170,19 +168,21 @@ async function Live({
   return (
     <>
       <DockActions key={event.id} eventId={event.id} label="Capture someone" />
-      <dl className={`${styles.workCard} ${styles.workStats}`}>
-        {[
-          ['Met', people.length],
-          ['To send', toSend],
-          ['Booked', people.filter(({ state }) => state.booked).length],
-          ['Cards', event.target_cards ? `${cards}/${event.target_cards}` : cards],
-        ].map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
+      {people.length || cards ? (
+        <dl className={`${styles.workCard} ${styles.workStats}`}>
+          {[
+            ['Met', people.length],
+            ['To send', toSend],
+            ['Booked', people.filter(({ state }) => state.booked).length],
+            ['Cards', event.target_cards ? `${cards}/${event.target_cards}` : cards],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
       <div className={styles.workCard}>
         {people.length ? (
           <ul>
@@ -262,19 +262,21 @@ async function Results({
 
   return (
     <>
-      <dl className={`${styles.workCard} ${styles.workStats}`}>
-        {Object.entries({
-          Met: funnel.met,
-          Opened: funnel.viewed,
-          Sent: sent,
-          Booked: funnel.booked,
-        }).map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
+      {funnel.met ? (
+        <dl className={`${styles.workCard} ${styles.workStats}`}>
+          {Object.entries({
+            Met: funnel.met,
+            Opened: funnel.viewed,
+            Sent: sent,
+            Booked: funnel.booked,
+          }).map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
       <PilotResults results={results} />
       <details className={styles.folded}>
         <summary>Hourly chart and funnel</summary>
@@ -319,7 +321,7 @@ async function Results({
         <div className={styles.detailActions}>
           <Link href={peopleHref(id)}>View leads</Link>
           <a href={`/api/events/${id}/export`} data-primary="true">
-            <Download size={18} aria-hidden="true" /> Export CSV
+            <Download size={20} aria-hidden="true" /> Export CSV
           </a>
         </div>
       </div>

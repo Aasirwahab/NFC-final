@@ -11,7 +11,7 @@ import {
 } from '@/lib/domain/contact-form';
 import { Button } from '@/components/ui/button';
 import signal from '../signal.module.css';
-import { ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronRight, ChevronUp, Plus } from 'lucide-react';
 import { parseBookingUrl } from '@/lib/booking/link';
 import {
   DEFAULT_FOLLOWUP_PREFS,
@@ -935,7 +935,8 @@ export function PlaybookForm({
                 onClick={() => setStarting(problem)}
                 className="border-line bg-surface text-ink-2 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-surface-2 rounded-full border px-3 py-2 text-left text-[13px] font-medium"
               >
-                + {problem}
+                <Plus size={16} aria-hidden="true" className="mr-1 inline align-[-3px]" />
+                {problem}
               </button>
             ))}
           </div>
@@ -1085,7 +1086,7 @@ function MoreApps() {
     <details className="border-line rounded-xl border">
       <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-3 py-2">
         <span className="text-ink font-medium">More apps</span>
-        <ChevronRight size={18} aria-hidden="true" />
+        <ChevronRight size={20} aria-hidden="true" />
       </summary>
       <p className="text-ink-2 px-3 pb-3 text-sm">
         WeChat, LINE, Telegram, SMS or any other chat app. You don’t connect them here.
@@ -1141,9 +1142,9 @@ export function FollowupForm({
                     className={`${signal.roundControl} disabled:opacity-35`}
                   >
                     {by < 0 ? (
-                      <ChevronUp size={18} aria-hidden="true" />
+                      <ChevronUp size={20} aria-hidden="true" />
                     ) : (
-                      <ChevronDown size={18} aria-hidden="true" />
+                      <ChevronDown size={20} aria-hidden="true" />
                     )}
                   </button>
                 ))}

@@ -1,17 +1,12 @@
 import { cookies } from 'next/headers';
-import { RepBack } from '../rep-header-actions';
+import { ScreenHeader } from '../screen-header';
 import { parseRepTheme, REP_THEME_COOKIE } from '@/lib/rep/theme';
 import styles from '../signal.module.css';
 
 export { ThemePicker as Appearance } from './theme-picker';
 
 export function SetupHeading({ children }: { children: React.ReactNode }) {
-  return (
-    <header className={styles.headingStart}>
-      <RepBack href="/settings" label="Setup" />
-      <h1 className={styles.screenTitle}>{children}</h1>
-    </header>
-  );
+  return <ScreenHeader back={{ href: '/settings', label: 'Setup' }} title={children} />;
 }
 
 export function PortfolioRing({ kept, total }: { kept: number; total: number }) {

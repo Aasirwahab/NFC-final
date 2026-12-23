@@ -3,7 +3,7 @@ import { Bell, Pencil, Phone, Search } from 'lucide-react';
 import { FollowupCard } from '@/components/followup-card';
 import { ShowQr } from '@/components/show-qr';
 import { buildLead, needsLeadAction } from '../lead-card';
-import { DotNumber } from '../events/event-detail';
+import { LiveCount } from './live-count';
 import { SetupButton } from '../rep-header-actions';
 import { RequestRefresh } from './request-refresh';
 import { TodayTabs } from './today-tabs';
@@ -88,6 +88,7 @@ export function Today({
   phoneOff = false,
   now,
   setupWarnings,
+  rep,
   due = [],
   followups = [],
 }: {
@@ -100,6 +101,7 @@ export function Today({
   phoneOff?: boolean;
   now: Date;
   setupWarnings?: string[];
+  rep?: { name?: string | null; photoUrl?: string | null };
   followups?: FollowupItem[];
 }) {
   const dateContext = boardDateContext(now, timezone);
@@ -188,7 +190,7 @@ export function Today({
           <h1 className={styles.pageTitle}>Today</h1>
         </div>
         <div className={styles.todayTools}>
-          <SetupButton warnings={setupWarnings} />
+          <SetupButton warnings={setupWarnings} {...rep} />
           <ShowQr label="My QR" iconClassName={styles.roundControl} />
         </div>
       </header>
@@ -196,7 +198,7 @@ export function Today({
       <div className={styles.score}>
         <span className={styles.scoreWaiting}>
           <span aria-hidden="true">
-            <DotNumber value={queue.count} minimumDigits={1} />
+            <LiveCount value={queue.count} />
           </span>
           <span>
             <span className="sr-only">{queue.count} </span>
@@ -206,6 +208,7 @@ export function Today({
         <span className={styles.label}>
           {event ? metCount : met.length} met · {sent} sent
         </span>
+        <SentCapsules met={event ? metCount : met.length} sent={sent} />
       </div>
 
       <TodayTabs
@@ -288,8 +291,8 @@ function NextUp({ row, phoneOff }: { row: Row; phoneOff: boolean }) {
       ) : null}
       <p className={styles.nextUpReason}>{row.description}</p>
       <div className={styles.nextUpActions}>
-        <Link className={styles.nextUpPrimary} href={row.href}>
-          <Icon size={19} aria-hidden="true" />
+        <Link className={styles.nextUpPrimary} href={row.href} transitionTypes={['nav-forward']}>
+          <Icon size={20} aria-hidden="true" />
           <bdi>{row.action}</bdi>
         </Link>
         {phone ? (
@@ -305,7 +308,12 @@ function NextUp({ row, phoneOff }: { row: Row; phoneOff: boolean }) {
 function TodayRows({ rows, empty }: { rows: Row[]; empty: string }) {
   const renderRow = ({ lead, href, description, end }: Row) => (
     <li key={lead.id}>
-      <Link href={href} className={styles.todayWorkRow} data-reply={lead.asked || undefined}>
+      <Link
+        href={href}
+        className={styles.todayWorkRow}
+        data-reply={lead.asked || undefined}
+        transitionTypes={['nav-forward']}
+      >
         <span className={styles.workRing} aria-hidden="true" />
         <span className={styles.workText}>
           <strong>
@@ -331,5 +339,24 @@ function TodayRows({ rows, empty }: { rows: Row[]; empty: string }) {
     </div>
   ) : (
     <p className={styles.emptyWork}>{empty}</p>
+  );
+}
+
+const CAPSULES = 12;
+
+/** One capsule per person met, filled when sent; beyond twelve they stand for the share. */
+function SentCapsules({ met, sent }: { met: number; sent: number }) {
+  if (!met) return null;
+  const count = Math.min(met, CAPSULES);
+  const done = Math.min(sent, met);
+  const share = Math.round((done / met) * count);
+  // Neither "none sent" nor "all sent" may be a rounding result.
+  const filled = done === 0 ? 0 : done === met ? count : Math.min(count - 1, Math.max(1, share));
+  return (
+    <span className={styles.capsules} aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => (
+        <i key={i} data-on={i < filled || undefined} />
+      ))}
+    </span>
   );
 }

@@ -112,7 +112,7 @@ export function VoiceRecap({
       }}
     >
       <summary aria-label="Record a recap" className={s.mic}>
-        <Mic size={22} aria-hidden="true" />
+        <Mic size={20} aria-hidden="true" />
       </summary>
       <div className={s.dictate}>
         <p>

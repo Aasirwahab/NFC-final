@@ -4,7 +4,7 @@
   --signal-tile: light-dark(#ffffff, #191b1f);
   --signal-raised: light-dark(#ececea, #23262b);
   --signal-hair: light-dark(#e2e3e0, #36383e);
-  --signal-field: light-dark(#81847e, #868993);
+  --signal-field: light-dark(#92958f, #6f727b);
   --signal-search-line: var(--signal-field);
   --signal-dot: light-dark(#e4e5e1, #23252a);
   --signal-ink: light-dark(#0e0f11, #f3f3f1);
@@ -28,7 +28,7 @@
   --signal-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --signal-press: 160ms var(--signal-ease);
   --signal-gutter: 14px;
-  --signal-tile-radius: 22px;
+  --signal-tile-radius: 20px;
   --signal-control-radius: 999px;
 
   --color-ground: var(--signal-ground);
@@ -293,26 +293,6 @@
 
 .primary:disabled {
   opacity: 0.65;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .tabs a,
-  .leadActions a,
-  .cardControl,
-  .roundControl,
-  .newLead,
-  .eventButton,
-  .todayTab,
-  .nextUpPrimary,
-  .nextUpCall {
-    transition: transform var(--signal-press);
-  }
-
-  .tabs a:active,
-  .leadActions a:active,
-  .cardControl:not(:disabled):active {
-    transform: scale(0.95);
-  }
 }
 
 .dialog {
@@ -690,29 +670,6 @@
 
 :global(body):has(.capture) :global([data-app-chrome]) {
   display: none;
-}
-
-.captureHeader {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.captureHeader a {
-  display: grid;
-  width: 44px;
-  min-height: 44px;
-  flex: 0 0 44px;
-  place-items: center;
-  border: 1px solid var(--signal-field);
-  border-radius: 50%;
-  background: var(--signal-tile);
-}
-
-.captureHeader h1 {
-  font-size: 1.25rem;
-  font-weight: 600;
 }
 
 .scanButton {
@@ -1552,57 +1509,6 @@ details[open] > .portfolioSummary svg {
   white-space: nowrap;
 }
 
-.peopleSearch {
-  display: flex;
-  min-height: 56px;
-  align-items: center;
-  gap: 8px;
-  padding-inline: 0.875rem 0.25rem;
-  border: 1px solid var(--signal-search-line);
-  border-radius: var(--signal-control-radius);
-  background: var(--signal-tile);
-}
-
-.peopleSearch:focus-within {
-  border-color: var(--signal-ink);
-  box-shadow: 0 0 0 1px var(--signal-ink);
-}
-
-.peopleSearch svg {
-  flex: none;
-  color: var(--signal-muted);
-}
-
-.peopleSearch input {
-  min-width: 0;
-  min-height: 52px;
-  flex: 1;
-  border: 0;
-  background: transparent;
-  color: var(--signal-ink);
-  font-size: 1.125rem;
-  appearance: none;
-}
-
-.peopleSearch input::placeholder {
-  color: var(--signal-muted);
-}
-
-.peopleSearch input::-webkit-search-cancel-button {
-  display: none;
-}
-
-.peopleSearch button {
-  display: grid;
-  width: 48px;
-  height: 48px;
-  flex: none;
-  place-items: center;
-  border-radius: var(--signal-control-radius);
-  color: var(--signal-ink);
-  touch-action: manipulation;
-}
-
 .chipRow {
   display: flex;
   gap: 6px;
@@ -1741,9 +1647,6 @@ details[open] > .portfolioSummary svg {
 }
 
 /* The wrapper draws the search focus ring. */
-.shell .peopleSearch input:focus-visible {
-  outline: none;
-}
 
 .personRow .personName,
 .personRow .personCompany,
@@ -1818,18 +1721,6 @@ details[open] > .portfolioSummary svg {
   height: 0.5rem;
   border-radius: 50%;
   background: var(--signal-live);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .liveDot {
-    animation: signalPulse 1.6s ease-in-out infinite;
-  }
-}
-
-@keyframes signalPulse {
-  50% {
-    transform: scale(0.65);
-  }
 }
 
 .heroCount {
@@ -2072,7 +1963,6 @@ details[open] > .portfolioSummary svg {
 }
 
 .todayHeader,
-.headingStart,
 .todayTools {
   display: flex;
   min-width: 0;
@@ -2202,12 +2092,6 @@ details[open] > .portfolioSummary svg {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-}
-
-.scoreWaiting .dotNumber {
-  height: 27px;
-  max-width: 90px;
-  fill: var(--signal-danger);
 }
 
 .scoreDate {
@@ -2519,53 +2403,6 @@ details[open] > .portfolioSummary svg {
   outline-color: var(--signal-ground);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .todayTabs::before {
-    transition: transform 300ms var(--signal-ease);
-  }
-
-  .eventSheet[open] {
-    animation: signalEnter 420ms var(--signal-ease);
-  }
-
-  .nextUp {
-    animation: signalEnter 340ms var(--signal-ease);
-  }
-
-  .todayRow,
-  .todayBoard .lead {
-    animation: signalEnter 400ms var(--signal-ease) backwards;
-  }
-
-  .todayRow:nth-of-type(2),
-  .todayBoard .lead:nth-of-type(2) {
-    animation-delay: 55ms;
-  }
-  .todayRow:nth-of-type(3),
-  .todayBoard .lead:nth-of-type(3) {
-    animation-delay: 110ms;
-  }
-  .todayRow:nth-of-type(4),
-  .todayBoard .lead:nth-of-type(4) {
-    animation-delay: 165ms;
-  }
-  .todayRow:nth-of-type(n + 5),
-  .todayBoard .lead:nth-of-type(n + 5) {
-    animation-delay: 220ms;
-  }
-
-  .shell :is(.roundControl, .newLead, .eventButton, .todayTab, .nextUpPrimary, .nextUpCall):active {
-    transform: scale(0.95);
-  }
-}
-
-@keyframes signalEnter {
-  from {
-    transform: translateY(12px);
-    opacity: 0;
-  }
-}
-
 .main:has([data-crm-view]) {
   width: min(100%, 76rem);
 }
@@ -2601,14 +2438,6 @@ details[open] > .portfolioSummary svg {
 
 .peopleBoard {
   gap: 6px;
-}
-
-.peopleBoard .peopleSearch {
-  min-height: 50px;
-}
-
-.peopleBoard .peopleSearch input {
-  min-height: 48px;
 }
 
 .mobileFilters {
@@ -2763,25 +2592,6 @@ details[open] > .portfolioSummary svg {
 
 .shell :is(.saveBar .primary, .saveBar .saveSecondary, .formPrimary) {
   min-height: 52px;
-}
-
-.shell
-  :is(
-    input:not([type='hidden'], [type='file'], [type='checkbox'], [type='radio']),
-    select,
-    textarea
-  ):not(
-    .captureFields input,
-    .peopleSearch input,
-    .peopleFind input,
-    .peopleSelects select,
-    .cardsScreen input[type='search'],
-    .selectField select,
-    :global([data-rep-preview]) *
-  ) {
-  border: 1px solid var(--signal-field);
-  border-radius: 16px;
-  background: var(--signal-tile);
 }
 
 .shell :is(input, select, textarea):not(:global([data-rep-preview]) *):focus-visible {
@@ -2941,10 +2751,7 @@ details[open] > .portfolioSummary svg {
   z-index: 1;
 }
 
-.dashboard .roundControl,
-.peopleHeading .roundControl,
-.settingsHeading .roundControl,
-.eventsHeading .roundControl {
+.dashboard .roundControl {
   border-color: var(--signal-hair);
 }
 
@@ -2956,7 +2763,6 @@ details[open] > .portfolioSummary svg {
   gap: 8px;
   padding: 0 14px;
   border: 1px solid var(--signal-hair);
-  border-inline-start: 4px solid var(--signal-danger);
   border-radius: 14px;
   background: var(--signal-tile);
   font-size: 14px;
@@ -3088,7 +2894,6 @@ details[open] > .portfolioSummary svg {
 .workText small,
 .workRow small,
 .settingsRow small,
-.eventsHeading small,
 .cardWorkRow small {
   display: block;
   color: var(--signal-muted);
@@ -3153,21 +2958,6 @@ details[open] > .portfolioSummary svg {
   display: none;
 }
 
-.folded > summary::after {
-  flex: none;
-  color: var(--signal-muted);
-  content: '+';
-}
-
-.folded[open] > summary::after {
-  content: '−';
-}
-
-.folded[data-alert] > summary {
-  border-inline-start: 4px solid var(--signal-danger);
-  border-radius: inherit;
-}
-
 .folded[data-alert] > summary strong {
   margin-inline-start: auto;
   color: var(--signal-danger);
@@ -3192,31 +2982,6 @@ details[open] > .portfolioSummary svg {
 
 .peopleScreen {
   gap: 10px;
-}
-
-.peopleHeading,
-.settingsHeading,
-.eventsHeading {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 10px;
-}
-
-.peopleHeading {
-  gap: 18px;
-  min-height: 64px;
-  padding-inline-start: 4px;
-}
-
-.peopleHeading .roundControl {
-  width: 56px;
-  min-height: 56px;
-  flex-basis: 56px;
-}
-
-.peopleHeading h1 {
-  font-size: 32px;
 }
 
 .peopleFind {
@@ -3275,22 +3040,6 @@ details[open] > .portfolioSummary svg {
   outline-offset: -3px;
 }
 
-.peopleSelects {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.peopleSelects select {
-  width: 100%;
-  min-height: 52px;
-  padding: 0 10px;
-  border: 1px solid var(--signal-hair);
-  border-radius: 16px;
-  background: var(--signal-tile);
-  font-size: 16px;
-}
-
 .peopleScreen .workCard {
   border-radius: 22px;
 }
@@ -3332,15 +3081,6 @@ details[open] > .portfolioSummary svg {
   padding-block: 2px 14px;
 }
 
-.settingsHeading {
-  margin-bottom: 10px;
-}
-
-.settingsHeading h1 {
-  font-size: 26px;
-  font-weight: 700;
-}
-
 .settingsScreen h2 {
   margin: 12px 4px 6px;
 }
@@ -3359,18 +3099,6 @@ details[open] > .portfolioSummary svg {
 
 .settingsRow .queueDot {
   margin-inline-end: 2px;
-}
-
-.eventsHeading > :is(div, h1) {
-  min-width: 0;
-  flex: 1;
-  overflow-wrap: anywhere;
-}
-
-.eventsHeading h1 {
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1.15;
 }
 
 .roundPill,
@@ -3509,18 +3237,8 @@ details[open] > .portfolioSummary svg {
   font-size: 22px;
 }
 
-.shell .peopleHeading .screenTitle {
-  font-size: 32px;
-}
-
-.shell .settingsHeading h1,
 .shell .cardsScreen .screenTitle {
   font-size: 26px;
-}
-
-.shell .eventsHeading h1 {
-  font-size: 20px;
-  line-height: 1.15;
 }
 
 .main:has(> :is(.dashboard, .peopleScreen)) {
@@ -3536,13 +3254,6 @@ details[open] > .portfolioSummary svg {
   min-height: 56px;
   border-color: var(--signal-hair);
   border-radius: 30px;
-}
-
-.shell .peopleSelects select {
-  height: 52px;
-  min-height: 52px;
-  border-color: var(--signal-hair);
-  font-weight: 700;
 }
 
 .shell .peopleChips button[aria-pressed='false'],
@@ -3747,19 +3458,11 @@ details[open] > .portfolioSummary svg {
   font-size: 15px;
 }
 
-.profilePhoto :is(img, .photoInitials) {
+.profilePhoto img {
   width: 56px;
   height: 56px;
   border-radius: 50%;
   object-fit: cover;
-}
-
-.profilePhoto .photoInitials {
-  display: grid;
-  place-items: center;
-  background: var(--signal-ink);
-  color: var(--signal-ground);
-  font-weight: 700;
 }
 
 .profilePhoto small {
@@ -3840,4 +3543,949 @@ details[open] > .portfolioSummary svg {
 
 .settingsFormFields[data-leading='false'] {
   margin-block-start: 0;
+}
+
+/* ---- Shared language: tokens, hierarchy, motion ---- */
+
+.shell {
+  --press: 120ms;
+  --state: 200ms;
+  --move: 320ms;
+  --leave: 190ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring-time: 420ms;
+  --spring: linear(
+    0,
+    0.105,
+    0.331,
+    0.564,
+    0.752,
+    0.883,
+    0.964,
+    1.006,
+    1.022,
+    1.024,
+    1.019,
+    1.012,
+    1.007,
+    1.003,
+    1
+  );
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+
+  caret-color: var(--signal-ink);
+  font-variant-numeric: tabular-nums;
+  text-underline-offset: 3px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.shell ::selection {
+  background: var(--signal-ink);
+  color: var(--signal-ground);
+}
+
+.shell :global(svg.lucide):not(:global([data-rep-preview]) *) {
+  stroke-width: 1.75;
+}
+
+/* Press: instant on touch, eased on release. */
+.shell :is(button, a, summary, .channelToggle):not(:global([data-rep-preview]) *) {
+  transition:
+    scale var(--press) var(--ease),
+    background-color var(--state) var(--ease),
+    color var(--state) var(--ease),
+    border-color var(--state) var(--ease);
+}
+
+.shell
+  :is(button, a, summary, .channelToggle):not(:disabled, :global([data-rep-preview]) *):active {
+  scale: 0.97;
+  transition-duration: 0s;
+}
+
+.shell
+  :is(.todayWorkRow, .peopleWorkRow, .workRow, .settingsRow, .folded > summary, .rowLink):not(
+    :disabled
+  ):active {
+  background: var(--signal-raised);
+  scale: none;
+}
+
+/* One header: back, title and one optional action at the same place on every screen. */
+.screenHeader {
+  display: flex;
+  min-width: 0;
+  min-height: 56px;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 4px;
+  padding-block: 6px;
+}
+
+.screenHeader > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.shell .screenHeader h1 {
+  padding-block: 7px;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+
+.screenHeader small {
+  display: block;
+  margin-top: -5px;
+  color: var(--signal-muted);
+  font-size: 13px;
+}
+
+.main:has(
+  > :is(.dashboard, .peopleScreen, .settingsScreen, .eventsScreen, .cardsScreen, .signalScreen)
+) {
+  --signal-gutter: 14px;
+
+  width: min(100%, 430px);
+  padding-block-start: 8px;
+}
+
+/* Secondary is white with a hairline. Solid black stays the one primary. */
+.shell
+  :is(
+    .roundControl,
+    .roundPill,
+    .chip[aria-pressed='false'],
+    .cardControl,
+    .sheetClose,
+    .filterButton
+  ) {
+  border: 1px solid var(--signal-hair);
+  background: var(--signal-tile);
+}
+
+.shell .peopleChips button[aria-pressed='false'],
+.shell .viewOptions button[aria-pressed='false'] {
+  border: 1px solid var(--signal-hair);
+  background: var(--signal-tile);
+}
+
+.roundPill {
+  grid-auto-flow: column;
+  gap: 4px;
+}
+
+/* One grouped surface with hairlines, never a card per row. */
+.workList {
+  gap: 8px;
+}
+
+.workList > ul {
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--signal-hair);
+  border-radius: var(--signal-tile-radius);
+  background: var(--signal-tile);
+}
+
+.workList > ul > li {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.workList > ul > li + li,
+.workCard li + li {
+  border-top: 1px solid var(--signal-hair);
+}
+
+.workList details ul {
+  gap: 0;
+  padding: 0;
+}
+
+.workList details li + li {
+  border-top: 1px solid var(--signal-hair);
+}
+
+.todayWorkRow,
+.peopleWorkRow {
+  min-height: 64px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.peopleScreen .workCard {
+  overflow: hidden;
+  border-radius: var(--signal-tile-radius);
+}
+
+/* Red means "this needs you now"; orange means people and progress. */
+.shell .workRing {
+  border-color: var(--signal-warm);
+}
+
+.workStatus {
+  display: inline-flex;
+  max-width: 34%;
+  align-items: center;
+  gap: 6px;
+  color: var(--signal-muted);
+  font: 500 13px/1.25 var(--font-sans);
+  text-transform: none;
+}
+
+.workStatus[data-alert='true'] {
+  color: var(--signal-ink);
+}
+
+.workStatus[data-alert='true']::before {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border: 2px solid currentcolor;
+  border-radius: 50%;
+  content: '';
+}
+
+.workEnd {
+  font-size: 13px;
+}
+
+.repliesWaiting > strong::before,
+.folded[data-alert] > summary strong::before {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 8px;
+  border-radius: 50%;
+  background: var(--signal-live);
+  content: '';
+}
+
+.folded[data-alert] > summary strong {
+  color: var(--signal-ink);
+}
+
+/* Body text and controls read as sentences. */
+.shell
+  :is(
+    .rowLink,
+    .seeAll,
+    .showMore,
+    .buttonCaps,
+    .moreDetails summary,
+    .captureFields label,
+    .themeOptions button,
+    .leadTabs a,
+    .signalForms label[for]:not(:has(input))
+  ):not(:global([data-rep-preview]) *) {
+  font-family: var(--font-sans);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+/* Small mono capitals: headings, the event line, states and the Today and Events tabs. */
+.shell
+  :is(
+    .label,
+    .tileFoot,
+    .eventButton,
+    .todayTab,
+    .activeEvent,
+    .status,
+    .checkBadge,
+    .eventSwitch.eventSwitch a
+  ):not(:global([data-rep-preview]) *) {
+  font: 700 0.6875rem/1.35 var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.shell .todayBoard .todayTab,
+.shell .eventButton {
+  letter-spacing: 0.14em;
+}
+
+.shell .todayBoard .todayTab {
+  font-size: 0.6875rem;
+}
+
+ul.workList {
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--signal-hair);
+  border-radius: var(--signal-tile-radius);
+  background: var(--signal-tile);
+}
+
+ul.workList > li {
+  padding-inline: 14px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+ul.workList > li + li {
+  border-top: 1px solid var(--signal-hair);
+}
+
+.detailActions a:not([data-primary='true']) {
+  border-color: var(--signal-hair);
+  background: var(--signal-tile);
+}
+
+.shell .themeOptions.themeOptions.themeOptions button {
+  text-transform: capitalize;
+}
+
+.shell .eventSwitch a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.settingsScreen h2 {
+  margin: 20px 4px 8px;
+}
+
+/* Surfaces 20px, controls full pill. */
+.shell
+  :is(
+    .tile,
+    .nextUp,
+    .workCard,
+    .settingsCard,
+    .settingsFormCard,
+    .folded,
+    .eventWorkCard,
+    .score
+  ) {
+  border-radius: var(--signal-tile-radius);
+}
+
+.todayBoard .nextUp {
+  border-radius: var(--signal-tile-radius);
+  padding: 16px;
+}
+
+.workList details ul,
+.folded .folded {
+  border-radius: 8px;
+}
+
+/* One disclosure row. */
+.shell .folded > summary,
+.shell .settingsHelp summary,
+.shell .pilot summary {
+  display: flex;
+  min-height: 52px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 16px;
+  font-size: 15px;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.shell .settingsHelp summary {
+  padding-inline: 0;
+}
+
+.shell .folded > summary::after,
+.shell .settingsHelp summary::after,
+.shell .pilot summary::after {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin-inline-start: auto;
+  background: var(--signal-muted);
+  mask: var(--chevron) center / contain no-repeat;
+  content: '';
+  transition: rotate var(--state) var(--ease);
+}
+
+.shell .folded[data-alert] > summary strong + :is(span),
+.shell .folded > summary strong {
+  margin-inline-start: auto;
+}
+
+.shell .folded > summary strong ~ * {
+  margin-inline-start: 0;
+}
+
+.shell details[open] > summary::after {
+  rotate: 180deg;
+}
+
+.shell details[open] > summary ~ * {
+  animation: reveal var(--state) var(--ease);
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+
+/* One calm field: a clean surface, one thin boundary, a clear focus. */
+.shell
+  :is(
+    input:not([type='hidden'], [type='file'], [type='checkbox'], [type='radio']),
+    select,
+    textarea
+  ):not(.captureFields input, :global([data-rep-preview]) *) {
+  border: 1px solid var(--signal-field);
+  border-radius: 14px;
+  background-color: var(--signal-tile);
+}
+
+.shell .peopleFind input[type='search'] {
+  border-radius: var(--signal-control-radius);
+}
+
+.shell :is(input, select, textarea):not(:global([data-rep-preview]) *):focus-visible {
+  border-color: var(--signal-ink);
+  background-color: var(--signal-tile);
+  box-shadow: 0 0 0 1px var(--signal-ink);
+  outline: none;
+}
+
+.shell select:not(:global([data-rep-preview]) *) {
+  appearance: none;
+  padding-inline: 12px 40px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--signal-muted) 50%),
+    linear-gradient(135deg, var(--signal-muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 19px) 50%,
+    calc(100% - 14px) 50%;
+  background-repeat: no-repeat;
+  background-size: 5px 5px;
+  text-overflow: ellipsis;
+}
+
+.shell input[type='checkbox']:not(:global([data-rep-preview]) *) {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  appearance: none;
+  border: 1.5px solid var(--signal-field);
+  border-radius: 7px;
+  background: var(--signal-raised);
+  cursor: pointer;
+}
+
+.shell input[type='checkbox']:not(:global([data-rep-preview]) *):checked {
+  border-color: var(--signal-ink);
+  background: var(--signal-ink)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E")
+    center / 16px no-repeat;
+}
+
+.shell .channelToggle input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  margin-inline-end: 8px;
+}
+
+/* People filter */
+.filterButton {
+  display: flex;
+  min-height: 44px;
+  max-width: 100%;
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+  padding: 0 16px;
+  border-radius: var(--signal-control-radius);
+  font-size: 14px;
+  text-align: start;
+}
+
+.filterButton > :not(span) {
+  flex: none;
+}
+
+.filterButton span {
+  overflow: hidden;
+  color: var(--signal-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filterField {
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.filterField select {
+  width: 100%;
+}
+
+.eventSheetBody .primary {
+  flex: none;
+  margin-top: 8px;
+}
+
+.eventSheetLink {
+  border-color: var(--signal-hair);
+  background: var(--signal-tile);
+}
+
+div.emptyWork {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 32px 12px;
+}
+
+/* A thumb that slides between equal segments. */
+.shell :is(.leadTabs, .eventSwitch, .themeOptions) {
+  position: relative;
+  isolation: isolate;
+  gap: 0;
+  padding: 3px;
+  border: 1px solid var(--signal-hair);
+  border-radius: var(--signal-control-radius);
+  background: var(--signal-tile);
+}
+
+.shell :is(.leadTabs, .eventSwitch, .themeOptions)::before {
+  position: absolute;
+  z-index: -1;
+  inset-block: 3px;
+  inset-inline-start: 3px;
+  width: calc((100% - 6px) / 3);
+  border-radius: var(--signal-control-radius);
+  background: var(--signal-ink);
+  content: '';
+  transition: translate var(--spring-time) var(--spring);
+}
+
+.shell
+  :is(.leadTabs, .eventSwitch, .themeOptions):has(
+    > :nth-child(2):is([aria-current], [aria-pressed='true'])
+  )::before {
+  translate: 100% 0;
+}
+
+.shell
+  :is(.leadTabs, .eventSwitch, .themeOptions):has(
+    > :nth-child(3):is([aria-current], [aria-pressed='true'])
+  )::before {
+  translate: 200% 0;
+}
+
+.shell :is(.leadTabs, .eventSwitch) a[aria-current],
+.shell .themeOptions button[aria-pressed] {
+  border: 0;
+  background: transparent;
+}
+
+.shell .themeOptions button[aria-pressed='true'] {
+  background: transparent;
+  color: var(--signal-ground);
+}
+
+.shell .todayBoard .todayTabs {
+  padding: 1px;
+  border: 1px solid var(--signal-hair);
+  background: var(--signal-tile);
+}
+
+.shell .todayTabs::before {
+  transition: translate var(--spring-time) var(--spring);
+  transform: none;
+}
+
+.shell .todayTabs[data-selected='unopened']::before,
+.shell .todayTabs[data-selected='done']::before {
+  translate: 100% 0;
+}
+
+/* Sheets come from the bottom; the handle drags them away. */
+.shell dialog:not([class*='h-dvh']) {
+  position: fixed;
+  inset: auto 0 0;
+  width: min(100%, 430px);
+  max-width: none;
+  max-height: calc(100dvh - env(safe-area-inset-top) - 16px);
+  margin: 0 auto;
+  border-radius: 24px 24px 0 0;
+  overscroll-behavior: contain;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+}
+
+.shell dialog:not([class*='h-dvh'])::before {
+  display: block;
+  width: 36px;
+  height: 4px;
+  margin: 0 auto 12px;
+  border-radius: 2px;
+  background: var(--signal-field);
+  content: '';
+}
+
+.shell dialog.eventSheet::before {
+  margin: 8px auto 0;
+}
+
+.shell dialog {
+  translate: 0 100%;
+}
+
+.shell dialog[open] {
+  translate: 0 0;
+}
+
+.shell dialog::backdrop {
+  background: var(--signal-scrim);
+}
+
+@supports (overlay: auto) and (transition-behavior: allow-discrete) {
+  .shell dialog {
+    transition:
+      translate var(--leave) ease-in,
+      overlay var(--leave) allow-discrete,
+      display var(--leave) allow-discrete;
+  }
+
+  .shell dialog::backdrop {
+    opacity: 0;
+    transition:
+      opacity var(--leave),
+      overlay var(--leave) allow-discrete,
+      display var(--leave) allow-discrete;
+  }
+}
+
+.shell dialog[open] {
+  transition:
+    translate var(--spring-time) var(--spring),
+    overlay var(--spring-time) allow-discrete,
+    display var(--spring-time) allow-discrete;
+}
+
+.shell dialog[open]::backdrop {
+  opacity: 1;
+  transition:
+    opacity var(--state),
+    overlay var(--state) allow-discrete,
+    display var(--state) allow-discrete;
+}
+
+@starting-style {
+  .shell dialog[open] {
+    translate: 0 100%;
+  }
+
+  .shell dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+/* Loading: rows the shape of the real ones, only if the wait is noticeable. */
+.skeleton {
+  display: grid;
+  gap: 12px;
+  animation: skeletonIn var(--state) 150ms both;
+}
+
+.skeleton i {
+  display: block;
+  border-radius: 8px;
+  background: var(--signal-raised);
+}
+
+.skeleton > i {
+  width: 40%;
+  height: 32px;
+  margin-block: 12px;
+}
+
+.skeleton > div {
+  overflow: hidden;
+  border: 1px solid var(--signal-hair);
+  border-radius: var(--signal-tile-radius);
+  background: var(--signal-tile);
+}
+
+.skeleton > div > span {
+  display: grid;
+  grid-template-columns: 42px 1fr;
+  align-content: center;
+  align-items: center;
+  gap: 6px 12px;
+  min-height: 64px;
+  padding: 8px 14px;
+}
+
+.skeleton > div > span + span {
+  border-top: 1px solid var(--signal-hair);
+}
+
+.skeleton span i {
+  width: 55%;
+  height: 12px;
+}
+
+.skeleton span i:first-child {
+  width: 42px;
+  height: 42px;
+  grid-row: span 2;
+  border-radius: 50%;
+}
+
+.skeleton span i:last-child {
+  width: 75%;
+}
+
+@keyframes skeletonIn {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell dialog,
+  .shell dialog[open] {
+    translate: none;
+  }
+
+  .shell dialog[open] {
+    animation: skeletonIn 120ms !important;
+  }
+
+  .shell :is(button, a, summary):active {
+    scale: none;
+  }
+}
+
+ul.workCard:empty {
+  display: none;
+}
+
+.peopleWorkRow .workStatus {
+  max-width: none;
+  white-space: nowrap;
+}
+
+@media (max-width: 350px) {
+  .peopleWorkRow .workStatus {
+    font-size: 12px;
+  }
+}
+
+/* Quiet buttons match: white, one hairline. */
+.shell
+  :is(button, a)[class~='bg-surface'][class~='border-line']:not(:global([data-rep-preview]) *) {
+  border-color: var(--signal-hair);
+  background: var(--signal-tile);
+}
+
+/* Warmth with a job: people and progress. Never body text, whole buttons or backgrounds. */
+.shell {
+  --signal-warm: light-dark(#e8500a, #ff7a2f);
+  --signal-warm-soft: light-dark(#ffe4d6, #3a2216);
+  --signal-warm-ink: light-dark(#8a2d00, #ffb893);
+  --signal-amber-soft: light-dark(#ffefc2, #352a0e);
+  --signal-amber-ink: light-dark(#6b4a00, #ffd98a);
+  --signal-neutral-soft: light-dark(#e9e8e3, #2b2d31);
+
+  caret-color: var(--signal-warm);
+}
+
+.shell ::selection {
+  background: var(--signal-warm-soft);
+  color: var(--signal-warm-ink);
+}
+
+.shell [data-tint='0'] {
+  background: var(--signal-warm-soft);
+  color: var(--signal-warm-ink);
+}
+
+.shell [data-tint='1'] {
+  background: var(--signal-amber-soft);
+  color: var(--signal-amber-ink);
+}
+
+.shell [data-tint='2'] {
+  background: var(--signal-neutral-soft);
+  color: var(--signal-ink);
+}
+
+.repFace {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.repFace img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.roundControl .repFace {
+  position: absolute;
+  inset: 0;
+}
+
+.settingsRow .repFace,
+.profilePhoto .repFace {
+  flex: none;
+}
+
+.settingsRow .repFace {
+  display: grid;
+  width: 40px;
+  height: 40px;
+}
+
+.profilePhoto .repFace {
+  width: 56px;
+  height: 56px;
+}
+
+.shell .setupDot {
+  z-index: 1;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--signal-tile);
+  inset-block-start: 0;
+  inset-inline-end: 0;
+}
+
+/* Today count card */
+.todayBoard .score {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  align-content: center;
+  column-gap: 18px;
+  row-gap: 4px;
+  padding: 14px 18px;
+}
+
+.score .scoreWaiting {
+  display: contents;
+  font-size: 18px;
+}
+
+.scoreWaiting > :first-child {
+  grid-area: 1 / 1 / 4 / 2;
+  align-self: center;
+}
+
+.scoreWaiting > :last-child {
+  grid-column: 2;
+}
+
+.score > .label {
+  grid-column: 2;
+  color: var(--signal-muted);
+}
+
+.countDots {
+  height: 64px;
+  max-width: 130px;
+}
+
+.countDots circle {
+  fill: var(--signal-raised);
+  transition: fill var(--move) var(--ease);
+}
+
+.countDots circle[data-on] {
+  fill: var(--signal-warm);
+}
+
+.capsules {
+  display: flex;
+  grid-column: 2;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.capsules i {
+  width: 10px;
+  height: 22px;
+  border-radius: 5px;
+  background: var(--signal-raised);
+}
+
+.capsules i[data-on] {
+  background: var(--signal-warm);
+}
+
+/* A few lit dots in the Next up field, on the same grid, never moving. */
+.todayBoard .nextUp::after {
+  position: absolute;
+  z-index: -1;
+  inset: 5px 6px auto auto;
+  width: min(34%, 128px);
+  height: 84px;
+  background:
+    radial-gradient(circle at 5.5px 5.5px, var(--signal-warm) 1.8px, transparent 2.1px) 77px 11px,
+    radial-gradient(circle at 5.5px 5.5px, var(--signal-warm) 1.8px, transparent 2.1px) 99px 22px,
+    radial-gradient(circle at 5.5px 5.5px, var(--signal-warm) 1.8px, transparent 2.1px) 66px 33px,
+    radial-gradient(circle at 5.5px 5.5px, var(--signal-warm) 1.8px, transparent 2.1px) 88px 44px;
+  background-repeat: no-repeat;
+  background-size: 11px 11px;
+  pointer-events: none;
+  content: '';
+}
+
+.shell .progress li[data-filled='true']::before {
+  border-block-start-color: var(--signal-warm);
+}
+
+.shell .chart [data-current='true'] circle:not(.hourTick) {
+  fill: var(--signal-warm);
+}
+
+/* Today's sizes, as drawn. */
+.shell .todayHeader .pageTitle {
+  font-size: 32px;
+  letter-spacing: -0.035em;
+}
+
+.shell .todayBoard .nextUp h2 {
+  font-size: 24px;
+  letter-spacing: -0.02em;
+}
+
+.shell .todayBoard .nextUpReason {
+  margin-block: 6px 10px;
+  font-size: 18px;
+}
+
+.shell .todayBoard .workText strong {
+  font-size: 17px;
+}
+
+.shell .todayBoard .workText small {
+  font-size: 15px;
+}
+
+.shell ul.workList > li {
+  border-radius: 0;
 }

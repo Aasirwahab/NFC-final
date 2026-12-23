@@ -46,7 +46,7 @@ describe('About them: View on LinkedIn', () => {
     expect(html).toContain('target="_blank"');
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain('min-h-11');
-    expect(html).toContain('View on LinkedIn ↗');
+    expect(html).toContain('View on LinkedIn');
     const at = (s: string) => html.indexOf(s);
     expect(at('Head of Operations')).toBeLessThan(at('View on LinkedIn'));
     expect(at('View on LinkedIn')).toBeLessThan(at('Yes, that'));

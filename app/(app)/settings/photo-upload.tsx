@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import styles from '../signal.module.css';
+import { RepFace } from '../rep-face';
 import { apiSend, apiUpload } from '@/lib/http/client';
 
 const OUTPUT_PX = 720;
@@ -49,14 +50,6 @@ export function PhotoUpload({ name, photoUrl }: { name: string; photoUrl: string
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const initials =
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]!.toUpperCase())
-      .join('') || '·';
-
   async function onChoose(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -98,14 +91,15 @@ export function PhotoUpload({ name, photoUrl }: { name: string; photoUrl: string
 
   return (
     <div id="public-photo" tabIndex={-1} className={styles.profilePhoto}>
-      {photoUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element -- The stored crop is already small.
-        <img src={photoUrl} alt="" width={56} height={56} />
-      ) : (
-        <span aria-hidden="true" className={styles.photoInitials}>
-          {initials}
-        </span>
-      )}
+      <RepFace
+        name={name}
+        photoUrl={photoUrl}
+        fallback={
+          <span aria-hidden="true" className={styles.repFace} data-tint={0}>
+            ·
+          </span>
+        }
+      />
       <span>
         Your photo<small>On pages your cards open.</small>
       </span>

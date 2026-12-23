@@ -1,6 +1,6 @@
 'use client';
 
-import { Lock, X } from 'lucide-react';
+import { Lock, X, ListFilter } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { rememberSearch, searchPosition } from './search-queue';
@@ -61,6 +61,12 @@ function rowStatus(lead: PeopleLead) {
 
 type View = 'list' | 'crm' | 'company';
 
+const sortLabels: Record<PeopleSort, string> = {
+  next: 'Next action first',
+  latest: 'Latest',
+  name: 'Name',
+};
+
 function subscribeView(refresh: () => void) {
   window.addEventListener('storage', refresh);
   return () => window.removeEventListener('storage', refresh);
@@ -74,7 +80,17 @@ function savedView(): View {
   return 'list';
 }
 
-function PersonRow({ lead, nav, search }: { lead: PeopleLead; nav: PeopleNav; search: string }) {
+function PersonRow({
+  lead,
+  nav,
+  search,
+  event,
+}: {
+  lead: PeopleLead;
+  nav: PeopleNav;
+  search: string;
+  event: string | null;
+}) {
   const query = search.trim().toLowerCase();
   const privateMatch = query && lead.note?.toLowerCase().includes(query);
   const topic =
@@ -89,11 +105,15 @@ function PersonRow({ lead, nav, search }: { lead: PeopleLead; nav: PeopleNav; se
       ? `Meeting · ${lead.meeting}`
       : topic || (lead.opens ? `Opened ${lead.opens}×` : '');
   const status = rowStatus(lead);
-  const subtitle = lead.subtitle || lead.company || lead.eventName;
+  const subtitle = lead.subtitle || lead.company || event;
   const due = peopleNeedsAction(lead);
   return (
     <li id={leadAnchor(lead.id)}>
-      <Link className={styles.peopleWorkRow} href={leadHref(lead.id, nav)}>
+      <Link
+        className={styles.peopleWorkRow}
+        href={leadHref(lead.id, nav)}
+        transitionTypes={['nav-forward']}
+      >
         <PersonFace lead={lead} />
         <span className={styles.workText}>
           <strong>
@@ -112,7 +132,7 @@ function PersonRow({ lead, nav, search }: { lead: PeopleLead; nav: PeopleNav; se
             <small>
               {privateMatch ? (
                 <>
-                  <Lock size={12} aria-hidden="true" />
+                  <Lock size={16} aria-hidden="true" />
                   <span className="sr-only">Private note: </span>
                 </>
               ) : null}
@@ -155,6 +175,7 @@ export function PeopleView({
     } catch {}
   }
   const input = useRef<HTMLInputElement>(null);
+  const sheet = useRef<HTMLDialogElement>(null);
   const { search, chip, scope, noContact, sort = 'next' } = state;
   const eventId = chip.startsWith('event:') ? chip.slice(6) : (scope ?? '');
   const active = noContact ? 'no-contact' : chip.startsWith('event:') ? 'all' : chip;
@@ -168,6 +189,7 @@ export function PeopleView({
     sort,
   );
   const review = rows.filter((lead) => lead.profileIssue);
+  const mixedEvents = !eventId && new Set(rows.map((lead) => lead.eventName)).size > 1;
   const nav: PeopleNav = { chip, scope, noContact, sort };
 
   function setFilters(group: PeopleListChip, event: string, onlyNoContact: boolean) {
@@ -234,31 +256,69 @@ export function PeopleView({
         })}
       </div>
 
-      <div className={styles.peopleSelects}>
-        <select
-          aria-label="Event"
-          value={eventId}
-          onChange={(e) =>
-            setFilters(chip.startsWith('event:') ? 'all' : chip, e.target.value, Boolean(noContact))
-          }
-        >
-          <option value="">All events</option>
-          {newestEventsFirst(events, leads).map(({ id, name }) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Sort"
-          value={sort}
-          onChange={(e) => onChange({ sort: e.target.value as PeopleSort, limit: RESULT_PAGE })}
-        >
-          <option value="next">Next action first</option>
-          <option value="latest">Latest</option>
-          <option value="name">Name</option>
-        </select>
-      </div>
+      <button
+        type="button"
+        className={styles.filterButton}
+        aria-haspopup="dialog"
+        onClick={() => sheet.current?.showModal()}
+      >
+        <ListFilter size={16} aria-hidden="true" />
+        <strong>Filter</strong>
+        <span>
+          <bdi>{events.find(({ id }) => id === eventId)?.name ?? 'All events'}</bdi> ·{' '}
+          {sortLabels[sort]}
+        </span>
+      </button>
+      <dialog
+        ref={sheet}
+        className={styles.eventSheet}
+        aria-label="Filter"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) event.currentTarget.close();
+        }}
+      >
+        <div className={styles.eventSheetBody}>
+          <h2>Filter</h2>
+          <label className={styles.filterField}>
+            Event
+            <select
+              aria-label="Event"
+              value={eventId}
+              onChange={(e) =>
+                setFilters(
+                  chip.startsWith('event:') ? 'all' : chip,
+                  e.target.value,
+                  Boolean(noContact),
+                )
+              }
+            >
+              <option value="">All events</option>
+              {newestEventsFirst(events, leads).map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={styles.filterField}>
+            Sort
+            <select
+              aria-label="Sort"
+              value={sort}
+              onChange={(e) => onChange({ sort: e.target.value as PeopleSort, limit: RESULT_PAGE })}
+            >
+              {Object.entries(sortLabels).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" className={styles.primary} onClick={() => sheet.current?.close()}>
+            Done
+          </button>
+        </div>
+      </dialog>
 
       <p className="sr-only" aria-live="polite">
         {rows.length} {rows.length === 1 ? 'match' : 'matches'}
@@ -267,8 +327,18 @@ export function PeopleView({
         <div className={styles.workCard}>
           {rows.length ? (
             <ul>
-              {rows.slice(0, limit).map((lead) => (
-                <PersonRow key={lead.id} lead={lead} nav={nav} search={search} />
+              {rows.slice(0, limit).map((lead, index) => (
+                <PersonRow
+                  key={lead.id}
+                  lead={lead}
+                  nav={nav}
+                  search={search}
+                  event={
+                    mixedEvents && rows[index - 1]?.eventName !== lead.eventName
+                      ? lead.eventName
+                      : null
+                  }
+                />
               ))}
             </ul>
           ) : (

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { tintOf } from '../../../tint';
 
 /**
  * LinkedIn's member-photo CDN. Kept in step with TRUSTED_PHOTO_HOST in the Apify
@@ -44,6 +45,7 @@ function PhotoFallback({ name }: { name: string }) {
       aria-label={`No photo available for ${name}`}
       title="Photo unavailable"
       data-photo-fallback=""
+      data-tint={tintOf(name)}
       className="border-line text-ink-2 bg-surface flex size-12 shrink-0 items-center justify-center rounded-full border text-sm font-semibold select-none"
     >
       {initialsOf(name)}

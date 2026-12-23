@@ -7,6 +7,7 @@ import { serviceClient } from '@/lib/db/service';
 import { SetupHeading } from '../setup-elements';
 import { CardEditor } from './card-editor';
 import styles from '../../signal.module.css';
+import { PageSlide } from '../../page-slide';
 
 export const metadata = { title: 'My profile' };
 export const dynamic = 'force-dynamic';
@@ -30,27 +31,29 @@ export default async function PublicCardPage() {
   const fields = publicProfileCheck(profile, business);
 
   return (
-    <div className={`${styles.signalScreen} ${styles.signalForms}`}>
-      <SetupHeading>My profile</SetupHeading>
-      <CardEditor profile={profile} business={business} live={Boolean(profile && hasLiveCard)} />
-      <details className={styles.folded}>
-        <summary>Public profile check</summary>
-        <div className={styles.foldedBody}>
-          <p className="mt-2">
-            {fields.filter((field) => field.present).length} of {fields.length} details added
-          </p>
-          <ul>
-            {fields.map((field) => (
-              <li key={field.label}>
-                <Link className={styles.editorLink} href={field.href}>
-                  {field.label}
-                  <span className={styles.label}>{field.present ? 'Added' : 'Missing'}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </details>
-    </div>
+    <PageSlide>
+      <div className={`${styles.signalScreen} ${styles.signalForms}`}>
+        <SetupHeading>My profile</SetupHeading>
+        <CardEditor profile={profile} business={business} live={Boolean(profile && hasLiveCard)} />
+        <details className={styles.folded}>
+          <summary>Public profile check</summary>
+          <div className={styles.foldedBody}>
+            <p className="mt-2">
+              {fields.filter((field) => field.present).length} of {fields.length} details added
+            </p>
+            <ul>
+              {fields.map((field) => (
+                <li key={field.label}>
+                  <Link className={styles.editorLink} href={field.href}>
+                    {field.label}
+                    <span className={styles.label}>{field.present ? 'Added' : 'Missing'}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </details>
+      </div>
+    </PageSlide>
   );
 }

@@ -40,7 +40,7 @@ const graphemes = new Intl.Segmenter();
 export function Avatar({ initials, className }: { initials: string; className?: string }) {
   return (
     <span className={`${styles.avatar} ${className ?? ''}`} aria-hidden="true">
-      {initials || <User size={18} />}
+      {initials || <User size={20} />}
     </span>
   );
 }
@@ -231,7 +231,7 @@ export function LeadCard({
   const askButton =
     askAction && AskIcon ? (
       <Link className={styles.reply} href={askAction.href}>
-        <AskIcon size={18} aria-hidden="true" />
+        <AskIcon size={20} aria-hidden="true" />
         <bdi>{askAction.label}</bdi>
       </Link>
     ) : null;

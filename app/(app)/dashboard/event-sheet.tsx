@@ -45,7 +45,7 @@ export function EventSheet({
       >
         {live ? <span className={styles.stripDotLive} aria-hidden="true" /> : null}
         <bdi>{current?.name || 'No event today'}</bdi>
-        <ChevronDown size={14} aria-hidden="true" />
+        <ChevronDown size={16} aria-hidden="true" />
       </button>
       <dialog
         ref={dialog}

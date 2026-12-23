@@ -115,23 +115,25 @@ export function CardsOverview({ batches, cards }: { batches: Batch[]; cards: Car
 
   return (
     <>
-      <dl
-        className={`${styles.workCard} ${styles.workStats} ${styles.cardNumbers}`}
-        aria-label="Card stock"
-      >
-        {(
-          [
-            ['In stock', inStock],
-            ['Assigned', handedOut],
-            ['Lost', lostCount],
-          ] as const
-        ).map(([label, count]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{count}</dd>
-          </div>
-        ))}
-      </dl>
+      {inStock + handedOut + lostCount > 0 ? (
+        <dl
+          className={`${styles.workCard} ${styles.workStats} ${styles.cardNumbers}`}
+          aria-label="Card stock"
+        >
+          {(
+            [
+              ['In stock', inStock],
+              ['Assigned', handedOut],
+              ['Lost', lostCount],
+            ] as const
+          ).map(([label, count]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{count}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
 
       <section className={styles.cardsList} aria-label="Your cards">
         {cards.length > 0 ? (

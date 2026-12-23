@@ -6,6 +6,8 @@ import { remember } from '@/lib/capture/phone-owner';
 import type { KeptPhoto } from '@/lib/offline/store';
 import { EditPage } from './edit-page';
 import Link from 'next/link';
+import { SaveLabel } from './save-label';
+import { PageSlide } from '../../../page-slide';
 import s from './session.module.css';
 import { CameraView } from './camera';
 import { useRun } from './run';
@@ -39,7 +41,17 @@ import {
 import { conversation, nextQuestion } from '@/lib/domain/conversation';
 import { LinkedInScanDesk } from '@/components/scan-desk';
 import { ShowQr } from '@/components/show-qr';
-import { ChevronDown, CreditCard, Lock } from 'lucide-react';
+import {
+  ChevronDown,
+  CreditCard,
+  Lock,
+  ArrowUpRight,
+  ArrowUp,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  X,
+} from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { startPitchRefresh } from './pitch-refresh';
 import { onConfirmedName } from './lead-form-bridge';
@@ -231,6 +243,8 @@ function LeadDetailsForm({
   }, [owner, capturing]);
   const [editing, setEditing] = useState(capturing);
   const [topics, setTopics] = useState(false);
+  const [moved, setMoved] = useState(false);
+  if (topics && !moved) setMoved(true);
   const [sheet, setSheet] = useState<'type' | 'link' | 'more' | 'own' | null>(null);
   const advanced = useRef(!!run?.revisiting);
   function advance() {
@@ -1374,14 +1388,16 @@ function LeadDetailsForm({
   );
   const today = (
     <Link
-      className={s.pill}
+      className={s.back}
       href="/dashboard"
+      aria-label="Back to Today"
+      transitionTypes={['nav-back']}
       onClick={() => {
         speech.cancel();
         run?.finish();
       }}
     >
-      ‹ Today
+      <ChevronLeft size={20} aria-hidden="true" /> Today
     </Link>
   );
   const close = () => setSheet(null);
@@ -1424,157 +1440,164 @@ function LeadDetailsForm({
   return (
     <div data-reach-host className={s.root}>
       {!capturing && (
-        <div hidden={editing} className={s.lead}>
-          <header className={s.top}>{navigation ?? today}</header>
-          <div className={s.identity}>
-            <LeadPhoto url={photo ?? ''} name={session.prospect_name ?? ''} />
-            <div>
-              <h1 dir="auto">
-                <span className={s.clamped}>{title}</span>
-              </h1>
-              <p className={s.label}>
-                {[session.prospect_company, eventName, hot ? 'Viewed' : null]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </p>
+        <PageSlide>
+          <div hidden={editing} className={s.lead}>
+            <header className={s.top}>{navigation ?? today}</header>
+            <div className={s.identity}>
+              <LeadPhoto url={photo ?? ''} name={session.prospect_name ?? ''} />
+              <div>
+                <h1 dir="auto">
+                  <span className={s.clamped}>{title}</span>
+                </h1>
+                <p className={s.label}>
+                  {[session.prospect_company, eventName, hot ? 'Viewed' : null]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              </div>
             </div>
-          </div>
-          {photoActions}
-          {requests}
-          {lead}
-          <section className={s.panel} id="page">
-            <PageText key={pitch} text={pitch ?? ''}>
-              <h2 className={s.label}>
-                {live ? (
-                  <>
-                    <i className={s.dot} />
-                    Their page is live
-                  </>
-                ) : (
-                  'Their page'
-                )}
-              </h2>
-            </PageText>
-            <div className={s.row}>
-              {canRewrite &&
-                hasConversation(session) &&
-                ['Shorter', 'Longer'].map((size) => (
+            {photoActions}
+            {requests}
+            {lead}
+            <section className={s.panel} id="page">
+              <PageText key={pitch} text={pitch ?? ''}>
+                <h2 className={s.label}>
+                  {live ? (
+                    <>
+                      <i className={s.dot} />
+                      Their page is live
+                    </>
+                  ) : (
+                    'Their page'
+                  )}
+                </h2>
+              </PageText>
+              <div className={s.row}>
+                {canRewrite &&
+                  hasConversation(session) &&
+                  ['Shorter', 'Longer'].map((size) => (
+                    <button
+                      key={size}
+                      className={s.pill}
+                      disabled={
+                        writing ||
+                        dirty ||
+                        session.enrichment_status === 'queued' ||
+                        session.enrichment_status === 'processing'
+                      }
+                      onClick={() => {
+                        setWriting(true);
+                        void regenerate(size);
+                      }}
+                    >
+                      {size}
+                    </button>
+                  ))}
+                <EditPage onClick={preview} />
+              </div>
+              {error ||
+                (writing || ['queued', 'processing'].includes(session.enrichment_status) ? (
+                  <p role="status">
+                    {session.rep_pitch
+                      ? 'Rewriting. Your edit stays until you restore the original.'
+                      : 'Writing…'}
+                  </p>
+                ) : null)}
+            </section>
+            {reach && (
+              <section id="follow" className={s.panel}>
+                <h2 className={s.label}>Follow up</h2>
+                <ActiveTab.Provider value={tab}>{reach}</ActiveTab.Provider>
+              </section>
+            )}
+            {activity}
+            <section className={s.panel}>
+              <h2 className={s.label}>Talked about</h2>
+              <p dir="auto">
+                {[...picked, customProblems].filter(Boolean).join(' · ') || 'Nothing picked yet'}
+              </p>
+              {memorable && (
+                <>
+                  <h3 className={s.label}>Only you see this</h3>
+                  <p dir="auto" className="whitespace-pre-wrap">
+                    {memorable}
+                  </p>
+                </>
+              )}
+            </section>
+            <section id="reach" className={s.panel}>
+              <h2 className={s.label}>How to reach them</h2>
+              <p>
+                {[
+                  ...new Set(
+                    [
+                      phone,
+                      email,
+                      submitted.submittedPhone,
+                      submitted.submittedEmail,
+                      linkedin,
+                    ].filter(Boolean),
+                  ),
+                ].join(' · ') || 'No contact details yet'}
+              </p>
+              <div className={s.row}>
+                {!linkedin && (
                   <button
-                    key={size}
                     className={s.pill}
-                    disabled={
-                      writing ||
-                      dirty ||
-                      session.enrichment_status === 'queued' ||
-                      session.enrichment_status === 'processing'
-                    }
                     onClick={() => {
-                      setWriting(true);
-                      void regenerate(size);
+                      setEditing(true);
+                      setTopics(false);
+                      check(true);
+                      if (lookupEnabled && profileSearchable(name, company))
+                        profileLookup.current?.runIfChanged();
+                      else setSheet('link');
                     }}
                   >
-                    {size}
+                    Find LinkedIn
                   </button>
-                ))}
-              <EditPage onClick={preview} />
-            </div>
-            {error ||
-              (writing || ['queued', 'processing'].includes(session.enrichment_status) ? (
-                <p role="status">
-                  {session.rep_pitch
-                    ? 'Rewriting. Your edit stays until you restore the original.'
-                    : 'Writing…'}
-                </p>
-              ) : null)}
-          </section>
-          {reach && (
-            <section id="follow" className={s.panel}>
-              <h2 className={s.label}>Follow up</h2>
-              <ActiveTab.Provider value={tab}>{reach}</ActiveTab.Provider>
+                )}
+                {call && (
+                  <a className={s.pill} href={call}>
+                    Call
+                  </a>
+                )}
+                {booking}
+              </div>
             </section>
-          )}
-          {activity}
-          <section className={s.panel}>
-            <h2 className={s.label}>Talked about</h2>
-            <p dir="auto">
-              {[...picked, customProblems].filter(Boolean).join(' · ') || 'Nothing picked yet'}
-            </p>
-            {memorable && (
-              <>
-                <h3 className={s.label}>Only you see this</h3>
-                <p dir="auto" className="whitespace-pre-wrap">
-                  {memorable}
-                </p>
-              </>
-            )}
-          </section>
-          <section id="reach" className={s.panel}>
-            <h2 className={s.label}>How to reach them</h2>
-            <p>
-              {[
-                ...new Set(
-                  [
-                    phone,
-                    email,
-                    submitted.submittedPhone,
-                    submitted.submittedEmail,
-                    linkedin,
-                  ].filter(Boolean),
-                ),
-              ].join(' · ') || 'No contact details yet'}
-            </p>
-            <div className={s.row}>
-              {!linkedin && (
-                <button
-                  className={s.pill}
-                  onClick={() => {
-                    setEditing(true);
-                    setTopics(false);
-                    check(true);
-                    if (lookupEnabled && profileSearchable(name, company))
-                      profileLookup.current?.runIfChanged();
-                    else setSheet('link');
-                  }}
-                >
-                  Find LinkedIn
-                </button>
-              )}
-              {call && (
-                <a className={s.pill} href={call}>
-                  Call
-                </a>
-              )}
-              {booking}
-            </div>
-          </section>
-          {folds}
-          <button
-            id="details"
-            className={s.fold}
-            onClick={() => {
-              check(true);
-              setEditing(true);
-            }}
-          >
-            Edit details
-          </button>
-          <details id="more" className={s.panel}>
-            <summary>More</summary>
-            <div id="connect-card">{!editing && card}</div>
-            {children}
+            {folds}
             <button
-              className={s.pill}
+              id="details"
+              className={s.fold}
               onClick={() => {
+                check(true);
                 setEditing(true);
-                setSheet('more');
               }}
             >
-              More details
+              Edit details
             </button>
-          </details>
-        </div>
+            <details id="more" className={s.panel}>
+              <summary>More</summary>
+              <div id="connect-card">{!editing && card}</div>
+              {children}
+              <button
+                className={s.pill}
+                onClick={() => {
+                  setEditing(true);
+                  setSheet('more');
+                }}
+              >
+                More details
+              </button>
+            </details>
+          </div>
+        </PageSlide>
       )}
-      <div hidden={!editing} inert={run?.busy} className={s.capture}>
+      <div
+        hidden={!editing}
+        inert={run?.busy}
+        className={s.capture}
+        data-moved={moved || undefined}
+      >
         {speech.phase.kind === 'recording' &&
           (speech.phase.mode === 'both' || !topics) &&
           recordingBar}
@@ -1583,13 +1606,14 @@ function LeadDetailsForm({
             today
           ) : (
             <button
-              className={s.pill}
+              className={s.back}
+              aria-label="Back to lead"
               onClick={() => {
                 speech.cancel();
                 setEditing(false);
               }}
             >
-              ‹ Lead
+              <ChevronLeft size={20} aria-hidden="true" /> Lead
             </button>
           )}
           {cardCode ? (
@@ -1598,7 +1622,7 @@ function LeadDetailsForm({
             </button>
           ) : !session.card_id ? (
             <span id={capturing ? 'connect-card' : undefined}>
-              <ConnectCard id={session.id} title={title} label="+ Card" />
+              <ConnectCard id={session.id} title={title} label="Card" plus />
             </span>
           ) : null}
           {callCount > 0 && (
@@ -1907,11 +1931,11 @@ function LeadDetailsForm({
                       aria-label={'Move up ' + x}
                       onClick={() => setProblems(promote(picked, i))}
                     >
-                      ↑
+                      <ArrowUp size={20} aria-hidden="true" />
                     </button>
                   )}
                   <button aria-label={'Remove ' + x} onClick={() => toggleProblem(x)}>
-                    ×
+                    <X size={20} aria-hidden="true" />
                   </button>
                 </div>
               ))
@@ -1946,10 +1970,12 @@ function LeadDetailsForm({
               <div className={s.suggestions}>
                 {suggestions.map((x) => (
                   <button key={x} onClick={() => toggleProblem(x)}>
-                    + {x}
+                    <Plus size={16} aria-hidden="true" /> {x}
                   </button>
                 ))}
-                <button onClick={() => setSheet('own')}>+ Your own</button>
+                <button onClick={() => setSheet('own')}>
+                  <Plus size={16} aria-hidden="true" /> Your own
+                </button>
               </div>
             </>
           )}
@@ -2018,11 +2044,18 @@ function LeadDetailsForm({
               disabled={saving || leaving || run?.busy || readingPhoto}
               onClick={() => void save()}
             >
-              {saving ? 'Saving…' : 'Save'}
+              {run?.notice ? (
+                <SaveLabel saved={run.notice.id}>{saving ? 'Saving…' : 'Save'}</SaveLabel>
+              ) : saving ? (
+                'Saving…'
+              ) : (
+                'Save'
+              )}
             </button>
             {!topics && (
               <button className={s.next} onClick={() => setTopics(true)}>
-                {name || linkedin ? 'Looks right ›' : 'Next ›'}
+                {name || linkedin ? 'Looks right' : 'Next'}
+                <ChevronRight size={20} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -2048,7 +2081,7 @@ function LeadDetailsForm({
                   aria-label="Connect now: open their LinkedIn profile to send a connection request"
                   className={`${signal.label} ${signal.textAction} ${signal.textActionTight}`}
                 >
-                  Connect <span aria-hidden="true">↗</span>
+                  Connect <ArrowUpRight size={16} aria-hidden="true" />
                 </a>
               ) : canSearchAgain ? (
                 <button
@@ -2859,6 +2892,7 @@ function CardScan({
   return (
     <>
       <CameraView
+        reading={scanning}
         onRetake={() => {
           epoch.current++;
           setScanning(false);
