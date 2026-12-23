@@ -149,27 +149,6 @@
   border: 2px solid var(--ink);
   font-size: 16px;
 }
-.steps {
-  gap: 4px;
-}
-.label,
-.panel > summary,
-.fold,
-.steps button {
-  font: 700 11px/1.5 var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  color: var(--signal-muted);
-}
-.steps button {
-  flex: 1;
-  text-align: left;
-  border-top: 5px dotted var(--signal-field);
-  color: var(--ink);
-}
-.steps [aria-current='step'] {
-  border-top: 5px solid var(--red);
-}
 .camera {
   position: relative;
   flex: 1;
@@ -556,7 +535,7 @@
   background: var(--red);
 }
 .root .capture .body h1 {
-  font-size: clamp(17px, 5.5vw, 24px);
+  font-size: clamp(18px, 6.2vw, 24px);
   letter-spacing: -0.025em;
 }
 .root .identity h1 {
@@ -725,15 +704,17 @@
 /* ---- Shared language ---- */
 
 .root .back {
-  display: grid;
-  width: 44px;
+  display: inline-flex;
   height: 44px;
-  flex: 0 0 44px;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  background: var(--signal-raised);
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 16px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--tile);
   color: var(--ink);
+  font-weight: 700;
 }
 
 .grow {
@@ -758,34 +739,52 @@
   flex: 1;
 }
 
-/* Sentence case everywhere; mono stays on real data. */
+/* Small mono capitals for headings, states and the step names. */
 .root .label,
-.root .panel > summary,
-.root .fold,
 .root .steps button,
 .root .capture .steps button {
-  font: 600 13px/1.4 var(--font-sans);
+  font: 700 11px/1.35 var(--font-mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.root .label {
+  color: var(--signal-muted);
+}
+
+.root .steps button {
+  color: var(--ink);
+}
+
+.root .panel > summary,
+.root .fold {
+  font: 600 15px/1.4 var(--font-sans);
   letter-spacing: normal;
   text-transform: none;
 }
 
 .root h1 i {
-  font-size: 22px;
+  font-size: 28px;
 }
 
-/* One primary, quiet secondary. */
+/* One primary; secondary is white with a hairline. */
 .root
   :is(.pill, .suggestions button, .channels button[aria-pressed='false'], .top > span > button) {
   gap: 6px;
-  border: 0;
-  background: var(--signal-raised);
-  font-weight: 600;
+  border: 1px solid var(--line);
+  background: var(--tile);
+  font-weight: 700;
 }
 
 .root .next {
   gap: 4px;
-  border: 0;
-  background: var(--signal-raised);
+  border: 2px solid var(--ink);
+  background: var(--tile);
+}
+
+.root .suggestions.suggestions button {
+  border: 2px dashed #8b8e93;
+  background: transparent;
 }
 
 .root .primary {
@@ -797,42 +796,48 @@
   color: #0e0f11;
 }
 
-/* Who and Topics: the thumb slides. */
+/* Who and Topics: a red bar crosses the dots. */
 .root .steps {
-  position: relative;
-  isolation: isolate;
   flex: none;
-  gap: 0;
-  padding: 2px;
-  border-radius: 999px;
-  background: var(--signal-raised);
+  gap: 4px;
 }
 
-.root .steps::before {
-  position: absolute;
-  z-index: -1;
-  inset-block: 2px;
-  inset-inline-start: 2px;
-  width: calc(50% - 2px);
-  border-radius: 999px;
-  background: var(--ink);
-  content: '';
-  transition: translate var(--spring-time) var(--spring);
-}
-
-.root .steps:has(> :nth-child(2)[aria-current])::before {
-  translate: 100% 0;
-}
-
-.root .steps button,
-.root .steps [aria-current='step'] {
+.root .steps button {
+  position: relative;
+  min-height: 44px;
+  flex: 1;
+  padding: 11px 0 0;
   border: 0;
-  text-align: center;
-  transition: color var(--state) var(--ease);
+  border-radius: 0;
+  text-align: start;
+  align-self: stretch;
 }
 
-.root .steps [aria-current='step'] {
-  color: var(--tile);
+.root .steps button::before,
+.root .steps button::after {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 5px;
+  content: '';
+}
+
+.root .steps button::before {
+  background: radial-gradient(circle, var(--signal-field) 2px, transparent 2.5px) 0 0 / 8px 5px;
+}
+
+.root .steps button::after {
+  background: var(--red);
+  scale: 0 1;
+  transform-origin: 100% 0;
+  transition: scale var(--move) var(--ease);
+}
+
+.root .steps button + button::after {
+  transform-origin: 0 0;
+}
+
+.root .steps button[aria-current='step']::after {
+  scale: 1 1;
 }
 
 .root .capture[data-moved] .body {
@@ -870,8 +875,11 @@
 
 .root .say,
 .root .mine {
-  border-width: 1px;
-  border-color: var(--signal-field);
+  border: 2px solid var(--ink);
+}
+
+.root .mine {
+  background: var(--signal-raised);
 }
 
 .root .say:focus-within,
@@ -984,7 +992,7 @@
 }
 
 .camera .frame[data-state='read'] {
-  border: 3px solid;
+  border: 3px solid var(--signal-warm);
   border-radius: 14px;
   background: none;
 }
@@ -1028,6 +1036,7 @@
 }
 
 .meter circle[data-lit] {
+  fill: var(--signal-warm);
   opacity: 1;
 }
 
@@ -1043,7 +1052,7 @@
 .saveLabel svg {
   width: 32px;
   height: 24px;
-  fill: currentcolor;
+  fill: var(--signal-warm);
   opacity: 0;
   animation: tickIn 600ms var(--ease);
 }
@@ -1086,4 +1095,8 @@
   .root .saveLabel > span:has(+ svg) {
     animation: labelBack 600ms !important;
   }
+}
+
+.root .progress li[data-filled='true'] {
+  border-top: 5px solid var(--signal-warm);
 }

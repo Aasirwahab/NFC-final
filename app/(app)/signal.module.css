@@ -1349,7 +1349,7 @@ details[open] > .portfolioSummary svg {
 }
 
 .stripDotLive {
-  background: var(--signal-ink);
+  background: var(--signal-live);
 }
 
 .stripDot {
@@ -2092,12 +2092,6 @@ details[open] > .portfolioSummary svg {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-}
-
-.scoreWaiting .dotNumber {
-  height: 27px;
-  max-width: 90px;
-  fill: var(--signal-danger);
 }
 
 .scoreDate {
@@ -3464,19 +3458,11 @@ details[open] > .portfolioSummary svg {
   font-size: 15px;
 }
 
-.profilePhoto :is(img, .photoInitials) {
+.profilePhoto img {
   width: 56px;
   height: 56px;
   border-radius: 50%;
   object-fit: cover;
-}
-
-.profilePhoto .photoInitials {
-  display: grid;
-  place-items: center;
-  background: var(--signal-ink);
-  color: var(--signal-ground);
-  font-weight: 700;
 }
 
 .profilePhoto small {
@@ -3666,7 +3652,7 @@ details[open] > .portfolioSummary svg {
   padding-block-start: 8px;
 }
 
-/* Secondary is quiet: a raised grey, no outline. Solid black stays the one primary. */
+/* Secondary is white with a hairline. Solid black stays the one primary. */
 .shell
   :is(
     .roundControl,
@@ -3676,14 +3662,14 @@ details[open] > .portfolioSummary svg {
     .sheetClose,
     .filterButton
   ) {
-  border-color: transparent;
-  background: var(--signal-raised);
+  border: 1px solid var(--signal-hair);
+  background: var(--signal-tile);
 }
 
 .shell .peopleChips button[aria-pressed='false'],
 .shell .viewOptions button[aria-pressed='false'] {
-  border-color: transparent;
-  background: var(--signal-raised);
+  border: 1px solid var(--signal-hair);
+  background: var(--signal-tile);
 }
 
 .roundPill {
@@ -3738,9 +3724,9 @@ details[open] > .portfolioSummary svg {
   border-radius: var(--signal-tile-radius);
 }
 
-/* Red means "this needs you now" and nothing else. */
+/* Red means "this needs you now"; orange means people and progress. */
 .shell .workRing {
-  border-color: var(--signal-muted);
+  border-color: var(--signal-warm);
 }
 
 .workStatus {
@@ -3770,18 +3756,6 @@ details[open] > .portfolioSummary svg {
   font-size: 13px;
 }
 
-.scoreWaiting .dotNumber {
-  fill: var(--signal-ink);
-}
-
-.dotNumber rect {
-  transition: opacity var(--move) var(--ease);
-}
-
-.dotNumber rect[data-off] {
-  opacity: 0;
-}
-
 .repliesWaiting > strong::before,
 .folded[data-alert] > summary strong::before {
   display: inline-block;
@@ -3797,24 +3771,16 @@ details[open] > .portfolioSummary svg {
   color: var(--signal-ink);
 }
 
-/* Mono and capitals are for data only; every label reads as a sentence. */
+/* Body text and controls read as sentences. */
 .shell
   :is(
-    .label,
     .rowLink,
     .seeAll,
     .showMore,
-    .tileFoot,
-    .eventButton,
-    .todayTab,
-    .activeEvent,
-    .status,
-    .checkBadge,
     .buttonCaps,
     .moreDetails summary,
     .captureFields label,
     .themeOptions button,
-    .eventSwitch a,
     .leadTabs a,
     .signalForms label[for]:not(:has(input))
   ):not(:global([data-rep-preview]) *) {
@@ -3825,8 +3791,30 @@ details[open] > .portfolioSummary svg {
   text-transform: none;
 }
 
+/* Small mono capitals: headings, the event line, states and the Today and Events tabs. */
+.shell
+  :is(
+    .label,
+    .tileFoot,
+    .eventButton,
+    .todayTab,
+    .activeEvent,
+    .status,
+    .checkBadge,
+    .eventSwitch.eventSwitch a
+  ):not(:global([data-rep-preview]) *) {
+  font: 700 0.6875rem/1.35 var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.shell .todayBoard .todayTab,
+.shell .eventButton {
+  letter-spacing: 0.14em;
+}
+
 .shell .todayBoard .todayTab {
-  font-size: 0.875rem;
+  font-size: 0.6875rem;
 }
 
 ul.workList {
@@ -3849,12 +3837,11 @@ ul.workList > li + li {
 }
 
 .detailActions a:not([data-primary='true']) {
-  border-color: transparent;
-  background: var(--signal-raised);
+  border-color: var(--signal-hair);
+  background: var(--signal-tile);
 }
 
-.shell .themeOptions.themeOptions.themeOptions button,
-.shell .eventSwitch.eventSwitch.eventSwitch a {
+.shell .themeOptions.themeOptions.themeOptions button {
   text-transform: capitalize;
 }
 
@@ -4053,8 +4040,8 @@ ul.workList > li + li {
 }
 
 .eventSheetLink {
-  border-color: transparent;
-  background: var(--signal-raised);
+  border-color: var(--signal-hair);
+  background: var(--signal-tile);
 }
 
 div.emptyWork {
@@ -4069,18 +4056,18 @@ div.emptyWork {
   position: relative;
   isolation: isolate;
   gap: 0;
-  padding: 2px;
-  border: 0;
+  padding: 3px;
+  border: 1px solid var(--signal-hair);
   border-radius: var(--signal-control-radius);
-  background: var(--signal-raised);
+  background: var(--signal-tile);
 }
 
 .shell :is(.leadTabs, .eventSwitch, .themeOptions)::before {
   position: absolute;
   z-index: -1;
-  inset-block: 2px;
-  inset-inline-start: 2px;
-  width: calc((100% - 4px) / 3);
+  inset-block: 3px;
+  inset-inline-start: 3px;
+  width: calc((100% - 6px) / 3);
   border-radius: var(--signal-control-radius);
   background: var(--signal-ink);
   content: '';
@@ -4113,9 +4100,9 @@ div.emptyWork {
 }
 
 .shell .todayBoard .todayTabs {
-  border: 0;
   padding: 1px;
-  background: var(--signal-raised);
+  border: 1px solid var(--signal-hair);
+  background: var(--signal-tile);
 }
 
 .shell .todayTabs::before {
@@ -4301,13 +4288,204 @@ ul.workCard:empty {
   }
 }
 
-/* Quiet buttons are one grey, never an outline. */
+/* Quiet buttons match: white, one hairline. */
 .shell
   :is(button, a)[class~='bg-surface'][class~='border-line']:not(:global([data-rep-preview]) *) {
-  border-color: transparent;
+  border-color: var(--signal-hair);
+  background: var(--signal-tile);
+}
+
+/* Warmth with a job: people and progress. Never body text, whole buttons or backgrounds. */
+.shell {
+  --signal-warm: light-dark(#e8500a, #ff7a2f);
+  --signal-warm-soft: light-dark(#ffe4d6, #3a2216);
+  --signal-warm-ink: light-dark(#8a2d00, #ffb893);
+  --signal-amber-soft: light-dark(#ffefc2, #352a0e);
+  --signal-amber-ink: light-dark(#6b4a00, #ffd98a);
+  --signal-neutral-soft: light-dark(#e9e8e3, #2b2d31);
+
+  caret-color: var(--signal-warm);
+}
+
+.shell ::selection {
+  background: var(--signal-warm-soft);
+  color: var(--signal-warm-ink);
+}
+
+.shell [data-tint='0'] {
+  background: var(--signal-warm-soft);
+  color: var(--signal-warm-ink);
+}
+
+.shell [data-tint='1'] {
+  background: var(--signal-amber-soft);
+  color: var(--signal-amber-ink);
+}
+
+.shell [data-tint='2'] {
+  background: var(--signal-neutral-soft);
+  color: var(--signal-ink);
+}
+
+.repFace {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.repFace img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.roundControl .repFace {
+  position: absolute;
+  inset: 0;
+}
+
+.settingsRow .repFace,
+.profilePhoto .repFace {
+  flex: none;
+}
+
+.settingsRow .repFace {
+  display: grid;
+  width: 40px;
+  height: 40px;
+}
+
+.profilePhoto .repFace {
+  width: 56px;
+  height: 56px;
+}
+
+.shell .setupDot {
+  z-index: 1;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--signal-tile);
+  inset-block-start: 0;
+  inset-inline-end: 0;
+}
+
+/* Today count card */
+.todayBoard .score {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  align-content: center;
+  column-gap: 18px;
+  row-gap: 4px;
+  padding: 14px 18px;
+}
+
+.score .scoreWaiting {
+  display: contents;
+  font-size: 18px;
+}
+
+.scoreWaiting > :first-child {
+  grid-area: 1 / 1 / 4 / 2;
+  align-self: center;
+}
+
+.scoreWaiting > :last-child {
+  grid-column: 2;
+}
+
+.score > .label {
+  grid-column: 2;
+  color: var(--signal-muted);
+}
+
+.countDots {
+  height: 64px;
+  max-width: 130px;
+}
+
+.countDots circle {
+  fill: var(--signal-raised);
+  transition: fill var(--move) var(--ease);
+}
+
+.countDots circle[data-on] {
+  fill: var(--signal-warm);
+}
+
+.capsules {
+  display: flex;
+  grid-column: 2;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.capsules i {
+  width: 10px;
+  height: 22px;
+  border-radius: 5px;
   background: var(--signal-raised);
 }
 
-.shell .detailActions a:first-child {
-  border-color: transparent;
+.capsules i[data-on] {
+  background: var(--signal-warm);
+}
+
+/* A few lit dots in the Next up field, on the same grid, never moving. */
+.todayBoard .nextUp::after {
+  position: absolute;
+  z-index: -1;
+  inset: 5px 6px auto auto;
+  width: min(34%, 128px);
+  height: 84px;
+  background:
+    radial-gradient(circle at 5.5px 5.5px, var(--signal-warm) 1.8px, transparent 2.1px) 77px 11px,
+    radial-gradient(circle at 5.5px 5.5px, var(--signal-warm) 1.8px, transparent 2.1px) 99px 22px,
+    radial-gradient(circle at 5.5px 5.5px, var(--signal-warm) 1.8px, transparent 2.1px) 66px 33px,
+    radial-gradient(circle at 5.5px 5.5px, var(--signal-warm) 1.8px, transparent 2.1px) 88px 44px;
+  background-repeat: no-repeat;
+  background-size: 11px 11px;
+  pointer-events: none;
+  content: '';
+}
+
+.shell .progress li[data-filled='true']::before {
+  border-block-start-color: var(--signal-warm);
+}
+
+.shell .chart [data-current='true'] circle:not(.hourTick) {
+  fill: var(--signal-warm);
+}
+
+/* Today's sizes, as drawn. */
+.shell .todayHeader .pageTitle {
+  font-size: 32px;
+  letter-spacing: -0.035em;
+}
+
+.shell .todayBoard .nextUp h2 {
+  font-size: 24px;
+  letter-spacing: -0.02em;
+}
+
+.shell .todayBoard .nextUpReason {
+  margin-block: 6px 10px;
+  font-size: 18px;
+}
+
+.shell .todayBoard .workText strong {
+  font-size: 17px;
+}
+
+.shell .todayBoard .workText small {
+  font-size: 15px;
+}
+
+.shell ul.workList > li {
+  border-radius: 0;
 }

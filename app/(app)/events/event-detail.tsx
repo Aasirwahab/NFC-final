@@ -17,16 +17,7 @@ const DIGITS = [
 ];
 
 /** The count as dot-matrix digits (at least two, "08"), readable as plain text. */
-export function DotNumber({
-  value,
-  minimumDigits = 2,
-  allCells = false,
-}: {
-  value: number;
-  minimumDigits?: number;
-  /** Draw unlit cells too, so a change switches dots instead of swapping the number. */
-  allCells?: boolean;
-}) {
+export function DotNumber({ value, minimumDigits = 2 }: { value: number; minimumDigits?: number }) {
   const digits = String(Math.max(0, Math.trunc(value))).padStart(minimumDigits, '0');
   return (
     <svg
@@ -37,15 +28,14 @@ export function DotNumber({
     >
       {[...digits].flatMap((digit, index) =>
         [...(DIGITS[Number(digit)] ?? '')].flatMap((on, cell) =>
-          on === '1' || allCells ? (
+          on === '1' ? (
             <rect
               key={`${index}-${cell}`}
-              data-off={on === '1' ? undefined : ''}
               x={index * 4 + (cell % 3)}
               y={Math.floor(cell / 3)}
               width="0.86"
               height="0.86"
-              rx="0.43"
+              rx="0.1"
             />
           ) : (
             []

@@ -139,11 +139,11 @@ export function PhonePerson({
         <header className={s.top}>
           {run.closePhone ? (
             <button className={s.back} aria-label="Back to Today" onClick={run.closePhone}>
-              <ChevronLeft size={24} aria-hidden="true" />
+              <ChevronLeft size={20} aria-hidden="true" /> Today
             </button>
           ) : (
             <a className={s.back} aria-label="Back to Today" href="/dashboard" onClick={run.finish}>
-              <ChevronLeft size={24} aria-hidden="true" />
+              <ChevronLeft size={20} aria-hidden="true" /> Today
             </a>
           )}
         </header>

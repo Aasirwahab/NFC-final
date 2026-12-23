@@ -6,6 +6,7 @@ import { env } from '@/lib/env';
 import { emailConfigured } from '@/lib/email/mailer';
 import { ScreenHeader } from '../screen-header';
 import { PageSlide } from '../page-slide';
+import { RepFace } from '../rep-face';
 import styles from '../signal.module.css';
 
 export const metadata = { title: 'Settings' };
@@ -41,6 +42,7 @@ export default async function SettingsPage() {
           <SettingsRow
             href={progress.booking ? '/settings/card' : '/settings/card#booking_url'}
             title="My profile"
+            face={<RepFace name={profile?.full_name} photoUrl={profile?.photo_url} />}
             subtitle="Name, photo, links, booking"
             warning={progress.booking ? undefined : 'Add a booking link'}
           />

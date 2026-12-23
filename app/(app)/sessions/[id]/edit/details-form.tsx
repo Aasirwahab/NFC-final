@@ -1397,7 +1397,7 @@ function LeadDetailsForm({
         run?.finish();
       }}
     >
-      <ChevronLeft size={24} aria-hidden="true" />
+      <ChevronLeft size={20} aria-hidden="true" /> Today
     </Link>
   );
   const close = () => setSheet(null);
@@ -1613,7 +1613,7 @@ function LeadDetailsForm({
                 setEditing(false);
               }}
             >
-              <ChevronLeft size={24} aria-hidden="true" />
+              <ChevronLeft size={20} aria-hidden="true" /> Lead
             </button>
           )}
           {cardCode ? (

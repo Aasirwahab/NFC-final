@@ -88,6 +88,7 @@ export function Today({
   phoneOff = false,
   now,
   setupWarnings,
+  rep,
   due = [],
   followups = [],
 }: {
@@ -100,6 +101,7 @@ export function Today({
   phoneOff?: boolean;
   now: Date;
   setupWarnings?: string[];
+  rep?: { name?: string | null; photoUrl?: string | null };
   followups?: FollowupItem[];
 }) {
   const dateContext = boardDateContext(now, timezone);
@@ -188,7 +190,7 @@ export function Today({
           <h1 className={styles.pageTitle}>Today</h1>
         </div>
         <div className={styles.todayTools}>
-          <SetupButton warnings={setupWarnings} />
+          <SetupButton warnings={setupWarnings} {...rep} />
           <ShowQr label="My QR" iconClassName={styles.roundControl} />
         </div>
       </header>
@@ -206,6 +208,7 @@ export function Today({
         <span className={styles.label}>
           {event ? metCount : met.length} met · {sent} sent
         </span>
+        <SentCapsules met={event ? metCount : met.length} sent={sent} />
       </div>
 
       <TodayTabs
@@ -336,5 +339,24 @@ function TodayRows({ rows, empty }: { rows: Row[]; empty: string }) {
     </div>
   ) : (
     <p className={styles.emptyWork}>{empty}</p>
+  );
+}
+
+const CAPSULES = 12;
+
+/** One capsule per person met, filled when sent; beyond twelve they stand for the share. */
+function SentCapsules({ met, sent }: { met: number; sent: number }) {
+  if (!met) return null;
+  const count = Math.min(met, CAPSULES);
+  const done = Math.min(sent, met);
+  const share = Math.round((done / met) * count);
+  // Neither "none sent" nor "all sent" may be a rounding result.
+  const filled = done === 0 ? 0 : done === met ? count : Math.min(count - 1, Math.max(1, share));
+  return (
+    <span className={styles.capsules} aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => (
+        <i key={i} data-on={i < filled || undefined} />
+      ))}
+    </span>
   );
 }

@@ -40,7 +40,7 @@ export function Neighbours({
         href={peopleHref(nav, id)}
         transitionTypes={['nav-back']}
       >
-        <ChevronLeft size={24} aria-hidden="true" />
+        <ChevronLeft size={20} aria-hidden="true" /> People
       </Link>
       <span className={s.grow} />
       {previous && (

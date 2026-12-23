@@ -7,7 +7,9 @@ export function SettingsRow({
   title,
   subtitle,
   warning,
+  face,
 }: {
+  face?: React.ReactNode;
   href: string;
   title: string;
   subtitle: string;
@@ -15,6 +17,7 @@ export function SettingsRow({
 }) {
   return (
     <Link href={href} className={styles.settingsRow} transitionTypes={['nav-forward']}>
+      {face}
       <span>
         {title}
         <small>

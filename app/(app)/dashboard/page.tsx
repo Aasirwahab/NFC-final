@@ -96,6 +96,7 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
           reviewBeforeLive={profile?.review_before_live ?? false}
           phoneOff={parseFollowupPrefs(profile?.followup_prefs).phone_off}
           setupWarnings={repSetupWarnings(profile?.booking_url)}
+          rep={{ name: profile?.full_name, photoUrl: profile?.photo_url }}
           due={due}
           followups={followups}
         />
