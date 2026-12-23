@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/db/server', () => ({ requireRep: async () => ({ userId: 'rep-1' }) }));
 vi.mock('@/lib/booking/check', () => ({ checkBookingLink: mocks.checkBookingLink }));
+vi.mock('@/lib/env', () => ({ env: { PITCH_V14_ENABLED: false } }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/db/service', () => ({
   serviceClient: () => ({

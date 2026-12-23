@@ -11,6 +11,7 @@ vi.mock('@/lib/db/server', () => ({ requireRep: mocks.requireRep }));
 vi.mock('@/lib/db/service', () => ({
   serviceClient: () => ({ rpc: mocks.rpc, from: mocks.from }),
 }));
+vi.mock('@/lib/env', () => ({ env: { PITCH_V14_ENABLED: false } }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }));
 
 function answer(fields: Record<string, string> = {}) {

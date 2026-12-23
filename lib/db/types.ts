@@ -1043,6 +1043,7 @@ export type Database = {
           assistant_blocked_topics: string[];
           weekly_digest: boolean;
           followup_prefs: Json | null;
+          pitch_sample: string | null;
         };
         Insert: {
           id: string;
@@ -1067,6 +1068,7 @@ export type Database = {
           assistant_blocked_topics?: string[];
           weekly_digest?: boolean;
           followup_prefs?: Json | null;
+          pitch_sample?: string | null;
         };
         Update: {
           id?: string;
@@ -1091,6 +1093,7 @@ export type Database = {
           assistant_blocked_topics?: string[];
           weekly_digest?: boolean;
           followup_prefs?: Json | null;
+          pitch_sample?: string | null;
         };
         Relationships: [
           {

@@ -1,4 +1,5 @@
 import { conversation, type Intent } from '@/lib/domain/conversation';
+import { legacyTone, PITCH_SAMPLE_MAX, type PitchStyle } from '@/lib/domain/pitch-style';
 import { parseBookingUrl } from '@/lib/booking/link';
 import { linkedinHref } from '@/lib/domain/linkedin';
 import { callToAction, primaryProblem, publicEventName } from '@/lib/domain/pitch';
@@ -39,7 +40,12 @@ export type Brief = {
   };
   /** How the rep wants their notes to sound. Style and their own words, never new facts. */
   voice: {
+    /** What the older prompts understand. */
     tone: 'warm' | 'direct' | 'formal';
+    /** The style the rep picked (pitch-v14). */
+    style?: PitchStyle;
+    /** Their own writing, for the "like me" style only. Shows how they write, proves nothing. */
+    sample?: string | null;
     /** One sentence in the rep's own words about what they offer. */
     hook: string | null;
     /** Words and phrases the note must not use. */
@@ -144,7 +150,9 @@ export function composeBrief(snapshot: Snapshot, research: Research): Brief {
       language: snapshot.rep?.language ?? 'en-GB',
     },
     voice: {
-      tone: snapshot.rep?.pitch_tone ?? 'warm',
+      tone: legacyTone(snapshot.rep?.pitch_tone ?? 'warm'),
+      style: snapshot.rep?.pitch_tone ?? 'warm',
+      sample: snapshot.rep?.pitch_sample?.trim().slice(0, PITCH_SAMPLE_MAX) || null,
       hook: snapshot.rep?.pitch_hook?.trim() || null,
       avoid: parseAvoid(snapshot.rep?.pitch_avoid),
     },

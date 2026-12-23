@@ -8,7 +8,14 @@ import { requireRep } from '@/lib/db/server';
 import { blank, bookingUrlSchema, profileSchema } from '@/lib/schemas/profile';
 import { checkBookingLink } from '@/lib/booking/check';
 import { serviceClient } from '@/lib/db/service';
+import { env } from '@/lib/env';
 import { buildFollowupPrefs } from '@/lib/domain/followup-prefs';
+import {
+  PITCH_SAMPLE_MAX,
+  PITCH_SAMPLE_MIN_WORDS,
+  PITCH_STYLE_IDS,
+  sampleIsLongEnough,
+} from '@/lib/domain/pitch-style';
 
 /**
  * Business setup (spec §5.2, §6).
@@ -32,7 +39,9 @@ export type SettingsState = {
 };
 
 const pitchVoiceSchema = z.object({
-  pitch_tone: z.enum(['warm', 'direct', 'formal']).default('warm'),
+  pitch_tone: z.enum(PITCH_STYLE_IDS).default('warm'),
+  // Only posted by the form with every style (PITCH_V14_ENABLED). Left alone when absent.
+  pitch_sample: blank(PITCH_SAMPLE_MAX).optional(),
   pitch_hook: blank(140),
   pitch_avoid: blank(200),
   // A checkbox posts 'on' when ticked and nothing when not.
@@ -51,6 +60,18 @@ export async function savePitchVoiceAction(
 
   const parsed = pitchVoiceSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: firstIssue(parsed.error) };
+  // Without the new styles the form has no sample box, so what is saved stays as it is.
+  const withSample = env.PITCH_V14_ENABLED && formData.has('pitch_sample');
+  if (!withSample) delete parsed.data.pitch_sample;
+  if (
+    withSample &&
+    parsed.data.pitch_tone === 'mine' &&
+    !sampleIsLongEnough(parsed.data.pitch_sample)
+  ) {
+    return {
+      error: `Paste at least ${PITCH_SAMPLE_MIN_WORDS} words you wrote, or pick another style.`,
+    };
+  }
 
   const db = serviceClient();
   const { data: before } = await db

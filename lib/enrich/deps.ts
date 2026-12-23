@@ -75,7 +75,9 @@ export function productionEnrichDeps(): EnrichDeps {
     semaphore: createModelSemaphore(),
     researchModel: modelFor('research'),
     pitchModel: modelFor('pitch'),
-    planModel: env.PLAN_PITCH_ENABLED ? modelFor('plan') : undefined,
+    // v14 has no plan step; the same model slot (MODEL_PLAN) reads its note a second time.
+    planModel: env.PLAN_PITCH_ENABLED || env.PITCH_V14_ENABLED ? modelFor('plan') : undefined,
+    pitchV14: env.PITCH_V14_ENABLED,
     pitchV13: env.PITCH_V13_ENABLED,
     pitchSweetSpot: env.PITCH_SWEET_SPOT_ENABLED,
     v13Cap: {

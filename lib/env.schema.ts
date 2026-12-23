@@ -142,6 +142,16 @@ export const serverEnvSchema = z
         .default('false')
         .transform((v) => v === 'true'),
     ),
+    /**
+     * Pitch v14: their point, one useful thing, one easy question, in the rep's chosen writing
+     * style. Wins over v13 and the sweet spot. Off = every note is written as before.
+     */
+    PITCH_V14_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
     PITCH_V13_ENABLED: blankAsUnset(
       z
         .enum(['true', 'false'])

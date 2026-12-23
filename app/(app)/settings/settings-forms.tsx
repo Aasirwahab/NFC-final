@@ -22,6 +22,14 @@ import {
   toggleChannel,
   type FollowupChannel,
 } from '@/lib/domain/followup-prefs';
+import {
+  isPitchStyle,
+  legacyTone,
+  PITCH_SAMPLE_MAX,
+  PITCH_STYLE_IDS,
+  PITCH_STYLES,
+  type PitchStyle,
+} from '@/lib/domain/pitch-style';
 import { channelLabels } from '@/lib/domain/prospect-requests-view';
 import { apiSend, dailyLimitMessage } from '@/lib/http/client';
 import { Field, Input, Textarea } from '@/components/ui/field';
@@ -335,24 +343,33 @@ export function ProfileForm({
   );
 }
 
-const TONES: { value: 'warm' | 'direct' | 'formal'; label: string; hint: string }[] = [
+const TONES: { value: PitchStyle; label: string; hint: string; example?: string }[] = [
   { value: 'warm', label: 'Warm', hint: 'Friendly and plain, like a good colleague.' },
   { value: 'direct', label: 'Direct', hint: 'Short and to the point.' },
   { value: 'formal', label: 'Formal', hint: 'Measured and professional.' },
 ];
+const STYLES: typeof TONES = PITCH_STYLE_IDS.map((value) => ({ value, ...PITCH_STYLES[value] }));
 
 export function PitchVoiceForm({
   profile,
+  styles = false,
 }: {
+  /** PITCH_V14_ENABLED: only the new note can write in every style. */
+  styles?: boolean;
   profile: {
     pitch_tone: string;
+    pitch_sample?: string | null;
     pitch_hook: string | null;
     pitch_avoid: string | null;
     review_before_live?: boolean;
   } | null;
 }) {
   const [state, action] = useSettingsAction(savePitchVoiceAction);
-  const [tone, setTone] = useState(profile?.pitch_tone ?? 'warm');
+  const saved: PitchStyle = isPitchStyle(profile?.pitch_tone) ? profile.pitch_tone : 'warm';
+  const [tone, setTone] = useState<PitchStyle>(styles ? saved : legacyTone(saved));
+  const [touched, setTouched] = useState(false);
+  const options = styles ? STYLES : TONES;
+  const chosen = options.find((t) => t.value === tone);
 
   return (
     <form action={action} className={signal.signalScreen}>
@@ -376,15 +393,19 @@ export function PitchVoiceForm({
       </div>
       <Panel title="How your notes sound">
         <fieldset id="pitch-tone">
-          <legend className="sr-only">Tone</legend>
-          <input type="hidden" name="pitch_tone" value={tone} />
+          <legend className="sr-only">Writing style</legend>
+          {/* With the new styles off, an untouched choice is posted as saved, never narrowed. */}
+          <input type="hidden" name="pitch_tone" value={touched ? tone : saved} />
           <div className="mt-2 flex flex-wrap gap-2">
-            {TONES.map((t) => (
+            {options.map((t) => (
               <button
                 key={t.value}
                 type="button"
                 aria-pressed={tone === t.value}
-                onClick={() => setTone(t.value)}
+                onClick={() => {
+                  setTone(t.value);
+                  setTouched(true);
+                }}
                 className={`${signal.channelChip} border px-3 py-2 text-left text-[13px] font-medium ${
                   tone === t.value
                     ? 'border-accent bg-accent text-white'
@@ -395,15 +416,39 @@ export function PitchVoiceForm({
               </button>
             ))}
           </div>
-          <p className="text-ink-3 mt-1.5 text-[13px]">
-            {TONES.find((t) => t.value === tone)?.hint}
+          <p className="text-ink-3 mt-1.5 text-[13px]" aria-live="polite">
+            {chosen?.hint}
           </p>
+          {chosen?.example ? (
+            <figure className="border-line mt-3 border-l-2 pl-3">
+              <figcaption className="text-ink-3 text-[13px]">Example</figcaption>
+              <p className="text-ink mt-1 text-[15px] leading-relaxed">{chosen.example}</p>
+            </figure>
+          ) : null}
         </fieldset>
+
+        {styles ? (
+          <div hidden={tone !== 'mine'}>
+            <Field
+              label="Something you wrote"
+              htmlFor="pitch_sample"
+              hint="Paste a message you sent. Leave out names and private details."
+            >
+              <Textarea
+                id="pitch_sample"
+                name="pitch_sample"
+                rows={5}
+                maxLength={PITCH_SAMPLE_MAX}
+                defaultValue={kept(state, 'pitch_sample', profile?.pitch_sample ?? '')}
+              />
+            </Field>
+          </div>
+        ) : null}
 
         <Field
           label="Your one-line offer"
           htmlFor="pitch_hook"
-          hint="In your own words, up to 140 characters. The note may use it once, as written."
+          hint="In your own words, up to 140 characters. Notes never copy it word for word."
         >
           <Input
             id="pitch_hook"

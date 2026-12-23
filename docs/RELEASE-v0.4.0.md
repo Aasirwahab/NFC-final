@@ -62,3 +62,5 @@ Apply `20261218154500_profile_retry.sql` before deploying the retry control. Con
 ## Pending follow-up · Adding people with no signal
 
 Apply `20261222090000_offline_capture.sql` before deploying the build that saves new people on the phone. It adds deletion markers so a late save cannot bring back a deleted lead. On an approved test account, delete a lead and confirm that a late save for it returns `410 lead_deleted`. Keep the markers in place if the app build rolls back.
+
+Apply `20261223090000_pitch_style.sql` before setting `PITCH_V14_ENABLED=true`. It adds three writing styles and an optional writing sample to rep profiles; saved tones keep their meaning. Leave the switch off until the 30-lead blind test (`scripts/pitch-v14-test.ts`) has clearly passed. To go back, turn the switch off and redeploy: the new styles then map to the nearest old tone.

@@ -4,6 +4,7 @@ import { chatUsesMock } from '@/lib/ai/models';
 import { parseContactForm } from '@/lib/domain/contact-form';
 import { getProfile, getSetupProgress } from '@/lib/db/rep';
 import { requireRep } from '@/lib/db/server';
+import { env } from '@/lib/env';
 import { firstLeadSteps } from '@/lib/rep/onboarding';
 import { Appearance, SetupHeading } from '../setup-elements';
 import {
@@ -46,7 +47,7 @@ export default async function SettingsSection({ params }: PageProps<'/settings/[
   if (section === 'page-writing') {
     return (
       <SettingsScreen title="Page and writing">
-        <PitchVoiceForm profile={profile} />
+        <PitchVoiceForm profile={profile} styles={env.PITCH_V14_ENABLED} />
         <ContactFormEditor
           config={parseContactForm(profile?.contact_form)}
           first={profile?.full_name.trim().split(/\s+/)[0] || 'you'}

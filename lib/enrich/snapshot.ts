@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PITCH_STYLE_IDS } from '@/lib/domain/pitch-style';
 
 /**
  * The pipeline's inputs, as read by `enrichment_snapshot()` in one round trip and
@@ -38,9 +39,11 @@ export const snapshotSchema = z.object({
       /** Which spelling the pitch uses. */
       language: z.enum(['en-GB', 'en-US']).catch('en-GB'),
       /** The rep's standing pitch voice. Style, one of their own sentences, and words to avoid. */
-      pitch_tone: z.enum(['warm', 'direct', 'formal']).catch('warm'),
+      pitch_tone: z.enum(PITCH_STYLE_IDS).catch('warm'),
       pitch_hook: text.optional().catch(null),
       pitch_avoid: text.optional().catch(null),
+      /** Something the rep wrote themselves, for the "like me" style. Never a source of facts. */
+      pitch_sample: text.optional().catch(null),
       /** Whether the prospect page will show a booking button (older snapshots: unknown). */
       booking_url: text.optional().catch(null),
       linkedin_url: text.optional().catch(null),
