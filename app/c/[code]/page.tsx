@@ -213,5 +213,7 @@ export default async function CardPage({ params, searchParams }: PageProps<'/c/[
     }
   });
 
-  return <ProspectView resolved={resolved} />;
+  return (
+    <ProspectView resolved={resolved} visitorZone={requestHeaders.get('x-vercel-ip-timezone')} />
+  );
 }

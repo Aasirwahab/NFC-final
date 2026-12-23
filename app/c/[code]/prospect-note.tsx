@@ -4,12 +4,15 @@ import { midSentence, pitchParagraphs, sentenceEnds } from '@/lib/domain/pitch';
 
 export function ProspectIntro({
   context,
+  greeting = null,
   prospectFirst,
   lead,
   tagline,
   companyLine,
 }: {
   context: string;
+  /** By the visitor's clock; without one it is a plain "Hi". */
+  greeting?: string | null;
   prospectFirst: string | null;
   lead: string | null;
   tagline: string | null;
@@ -24,10 +27,10 @@ export function ProspectIntro({
       </p>
       <h1
         className={prospectFirst ? `${styles.headline} ${styles.greeting}` : styles.headline}
-        data-size={prospectFirst ? greetingSize(prospectFirst) : undefined}
+        data-size={prospectFirst ? greetingSize(prospectFirst, greeting) : undefined}
       >
         {prospectFirst
-          ? `Hi ${prospectFirst}`
+          ? hello(prospectFirst, greeting)
           : lead
             ? `About ${midSentence(lead)}`
             : `Nice to meet you`}
@@ -58,9 +61,13 @@ export function firstName(fullName: string): string {
   return fullName.trim().split(/\s+/)[0] || fullName;
 }
 
+function hello(name: string, greeting: string | null): string {
+  return greeting ? `${greeting}, ${name}` : `Hi ${name}`;
+}
+
 /** The big greeting shrinks for long names so it never runs off a phone. */
-function greetingSize(name: string): 'l' | 'm' | 's' {
-  const length = `Hi ${name}`.length;
+function greetingSize(name: string, greeting: string | null): 'l' | 'm' | 's' {
+  const length = hello(name, greeting).length;
   return length <= 7 ? 'l' : length <= 10 ? 'm' : 's';
 }
 

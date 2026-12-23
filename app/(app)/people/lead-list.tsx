@@ -47,6 +47,7 @@ function Marked({ text, search }: { text: string; search: string }) {
 function rowStatus(lead: PeopleLead) {
   if (lead.status === 'Reply now')
     return lead.nextAction === 'Reply via phone' ? 'Call now' : 'Reply';
+  if (lead.openedBooking) return 'Opened booking';
   if (lead.stage === 'Closed' || lead.stage === 'Sent' || lead.stage === 'Replied')
     return lead.stage;
   if (lead.status.startsWith('Booked')) return 'Booked';

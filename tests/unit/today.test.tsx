@@ -6,7 +6,13 @@ import { RepNav, tabs } from '@/app/(app)/rep-nav';
 import { People } from '@/app/(app)/people/people-board';
 import type { BoardSession, EventSummary } from '@/lib/db/rep';
 import { leadSubtitle } from '@/lib/rep/board';
-import { todayMode, todaySections, todayQueue, type TodayLead } from '@/lib/rep/today';
+import {
+  todayMode,
+  todaySections,
+  openedNotBooked,
+  todayQueue,
+  type TodayLead,
+} from '@/lib/rep/today';
 
 const pathname = vi.hoisted(() => ({ value: '/dashboard' }));
 vi.mock('next/navigation', () => ({
@@ -370,6 +376,7 @@ describe('Today queue', () => {
     const groups = {
       reply: ids('reply'),
       due: ids('reply', 'due'),
+      booking: [],
       needs: ids('due', 'needs'),
       recovery: ids('reply', 'needs', 'recovery'),
       send: ids('needs', 'send'),
@@ -378,10 +385,52 @@ describe('Today queue', () => {
     expect(todayQueue({ ...groups, reply: [] }).next?.reason).toBe('due');
     expect(todayQueue({ ...groups, reply: [], due: [] }).next?.reason).toBe('recovery');
     expect(todayQueue({ ...groups, reply: [], due: [], needs: [] }).next?.reason).toBe('recovery');
-    expect(todayQueue({ reply: [], due: [], needs: [], recovery: [], send: [] })).toMatchObject({
+    expect(
+      todayQueue({ reply: [], due: [], booking: [], needs: [], recovery: [], send: [] }),
+    ).toMatchObject({
       count: 0,
       next: undefined,
     });
+  });
+
+  it('tells the rep who opened the calendar and did not book', () => {
+    const at = (ms: number) => new Date(now.getTime() - ms).toISOString();
+    const hour = 3_600_000;
+    const open = { bookingOpenedAt: at(2 * hour) };
+    const waiting = (lead: Parameters<typeof openedNotBooked>[0], booked = false) =>
+      openedNotBooked(lead, booked, now.getTime());
+    expect(waiting(open)).toBe(true);
+    expect(waiting({})).toBe(false);
+    expect(waiting(open, true)).toBe(false);
+    expect(waiting({ bookingOpenedAt: at(hour / 6) })).toBe(false); // may still be booking
+    expect(waiting({ bookingOpenedAt: at(15 * 24 * hour) })).toBe(false);
+    expect(waiting({ ...open, followup_sent_at: at(hour) })).toBe(false);
+    expect(waiting({ ...open, followup_sent_at: at(3 * hour) })).toBe(true);
+    const second = { followup_sent_at: at(3 * hour), lastSentAt: at(hour) };
+    expect(waiting({ ...open, ...second })).toBe(false); // the first send keeps its date
+    for (const followup_outcome of ['dropped', 'replied', 'met_in_person'])
+      expect(waiting({ ...open, followup_outcome })).toBe(false);
+
+    const html = (over: Partial<BoardSession>) =>
+      renderToStaticMarkup(
+        <Today
+          sessions={[session('open', { ...open, ...over })]}
+          events={[]}
+          timezone="UTC"
+          reviewBeforeLive={false}
+          now={now}
+        />,
+      );
+    expect(html({ linkedin_url: 'https://www.linkedin.com/in/made-up' })).toMatch(
+      /Opened booking, not booked[\s\S]*Write to/,
+    );
+    const noContact = html({
+      linkedin_url: null,
+      prospect_email: null,
+      prospect_phone: null,
+    });
+    expect(noContact).toContain('Opened booking, not booked');
+    expect(noContact).not.toContain('Write to');
   });
 
   it('excludes dropped leads from work unless they have an open ask', () => {

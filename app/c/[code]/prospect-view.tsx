@@ -5,6 +5,7 @@ import type { Resolved } from '@/lib/db/landing';
 import { parseBookingUrl } from '@/lib/booking/link';
 import { availableActions } from '@/lib/landing/actions';
 import {
+  BOOK_AGAIN_LABEL,
   BOOK_MEETING_LABEL,
   choosePrimaryCta,
   directReplyAction,
@@ -13,6 +14,7 @@ import {
 import { publicWebsiteHref } from '@/lib/domain/public-profile';
 import { contactLinks } from '@/lib/landing/contact-links';
 import { formatEventDate, greetingName } from '@/lib/landing/meta';
+import { pageMoment, pickZone } from '@/lib/landing/moment';
 import { openingLine } from '@/lib/chat/assistant';
 import {
   promisesBooking,
@@ -64,8 +66,11 @@ type ProspectResolved = Extract<Resolved, { audience: 'prospect' }>;
 export function ProspectView({
   resolved,
   preview = false,
+  visitorZone = null,
 }: {
   resolved: ProspectResolved;
+  /** The visitor's time zone, when the host knows it. */
+  visitorZone?: string | null;
   /** The rep's own preview (§14.5): the page as-is, but nothing that spends the prospect's questions. */
   preview?: boolean;
 }) {
@@ -114,11 +119,33 @@ export function ProspectView({
     hasBooking: Boolean(bookingLink),
     canReply: canAsk,
   });
+  const moment = pageMoment({
+    now: new Date(),
+    zone: pickZone(visitorZone, rep.timezone),
+    metZone: pickZone(null, rep.timezone),
+    registeredAt: session.registered_at,
+    eventDate,
+    firstViewedAt: session.first_viewed_at,
+    hasBooking: Boolean(bookingLink),
+    bookingOpened: resolved.bookingOpened,
+    booked: resolved.booked,
+    asked: resolved.asked,
+    closed: ['dropped', 'replied'].includes(session.followup_outcome ?? ''),
+  });
+  const bookAgain = moment.nudge === 'book';
+  // Takes the tagline's place for someone who has already read it, so nothing is added.
+  const nudge = bookAgain
+    ? 'Still want to find a time?'
+    : moment.nudge === 'back'
+      ? 'Let’s pick up where we left off.'
+      : null;
   const metaDate = publicEvent ? formatEventDate(eventDate) : null;
   const context = publicEvent
-    ? metaDate
-      ? `${publicEvent} · ${metaDate}`
-      : `Great meeting you at ${publicEvent}`
+    ? moment.met
+      ? `Good to meet you at ${publicEvent} ${moment.met}`
+      : metaDate
+        ? `${publicEvent} · ${metaDate}`
+        : `Great meeting you at ${publicEvent}`
     : `A note from ${first}`;
   const companyLine = [company, topics.length > 1 ? `Also: ${topics.slice(1).join(', ')}` : null]
     .filter(Boolean)
@@ -185,7 +212,11 @@ export function ProspectView({
   // rep subsequently removes the calendar. Otherwise give Save one home only.
   const saveInBar = !resolved.booked && !preview && !directReply && primaryCta === 'save';
   const primaryAction = bookingLink ? (
-    <BookMeetingAction code={code} link={bookingLink} />
+    <BookMeetingAction
+      code={code}
+      link={bookingLink}
+      label={bookAgain ? BOOK_AGAIN_LABEL : undefined}
+    />
   ) : saveInBar ? (
     <SaveContact code={code} repName={first} primary />
   ) : (
@@ -259,9 +290,10 @@ export function ProspectView({
         )}
         <ProspectIntro
           context={context}
+          greeting={moment.greeting}
           prospectFirst={prospectFirst}
           lead={lead}
-          tagline={tagline}
+          tagline={nudge ?? tagline}
           companyLine={companyLine}
         />
 

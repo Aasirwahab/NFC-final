@@ -6,6 +6,8 @@ export type PeopleLead = {
   nextAction?: string;
   channels?: string[];
   noContact?: boolean;
+  /** Opened the booking calendar and did not book. */
+  openedBooking?: boolean;
   lastActivity?: number;
   id: string;
   eventId: string;

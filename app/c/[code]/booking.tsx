@@ -128,7 +128,15 @@ export function Booking({
   );
 }
 
-export function BookMeetingAction({ code, link }: { code: string; link: BookingLink }) {
+export function BookMeetingAction({
+  code,
+  link,
+  label = BOOK_MEETING_LABEL,
+}: {
+  code: string;
+  link: BookingLink;
+  label?: string;
+}) {
   const { bookRequests, requestBook } = useCtaChain();
   // A count, not a gate: a failure here must never stop anyone booking.
   const count = () => apiSend(`/api/landing/${code}/booking-opened`, 'POST').catch(() => {});
@@ -146,7 +154,7 @@ export function BookMeetingAction({ code, link }: { code: string; link: BookingL
           className={`${styles.primaryAction} ${styles.bookAction}`}
         >
           <Video className="h-5 w-5" aria-hidden="true" />
-          {BOOK_MEETING_LABEL}
+          {label}
         </a>
         <p className="text-ink-3 mt-1 text-center text-[12px] wrap-anywhere">Opens {link.host}</p>
       </div>
@@ -165,7 +173,7 @@ export function BookMeetingAction({ code, link }: { code: string; link: BookingL
       className={`${styles.primaryAction} ${styles.bookAction}`}
     >
       <Video className="h-5 w-5" aria-hidden="true" />
-      {BOOK_MEETING_LABEL}
+      {label}
     </button>
   );
 }

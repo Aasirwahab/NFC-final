@@ -10,6 +10,7 @@ import { TodayTabs } from './today-tabs';
 import type { BoardSession, EventSummary, FollowupItem } from '@/lib/db/rep';
 import { askActionLabel, boardDateContext, boardTimestamp, relativeTime } from '@/lib/rep/board';
 import {
+  openedNotBooked,
   todayMode,
   todayQueue,
   todaySections,
@@ -25,7 +26,7 @@ import { composerChannelLabels, type ComposerChannel } from '@/lib/followup/comp
 import styles from '../signal.module.css';
 
 type Lead = ReturnType<typeof buildLead>;
-type Reason = 'reply' | 'due' | 'recovery' | 'needs' | 'send';
+type Reason = 'reply' | 'due' | 'booking' | 'recovery' | 'needs' | 'send';
 type Row = { lead: Lead; href: string; description: string; end: string; action: string };
 
 const reminderHref = (item: DueFollowup) =>
@@ -55,6 +56,14 @@ function rowFor(lead: Lead, reason: Reason | undefined, reminder: DueFollowup | 
     row.description = 'Reminder due';
     row.end = 'Open';
     row.action = 'Open reminder';
+  } else if (reason === 'booking') {
+    row.description = 'Opened booking, not booked';
+    row.end = relativeTime(session.bookingOpenedAt!, now).replace(/ ago$/, '');
+    if (needsContact(session)) {
+      const { label, target } = recoveryAction(session.prospect_name, session.prospect_company);
+      row.href = tabHref(lead.id, 'details') + target;
+      row.action = label;
+    } else row.action = `Write to ${session.prospect_name?.trim().split(/\s+/)[0] || 'them'}`;
   } else if (reason === 'recovery') {
     const { label, target } = recoveryAction(session.prospect_name, session.prospect_company);
     row.href = tabHref(lead.id, 'details') + target;
@@ -150,6 +159,13 @@ export function Today({
   const queue = todayQueue({
     reply: replyNow,
     due: [...dueByLead.keys()].map((id) => ({ id })),
+    booking: leads
+      .filter(({ booked, cardProps }) => openedNotBooked(cardProps.session, booked, now.getTime()))
+      .sort(
+        (a, b) =>
+          Date.parse(b.cardProps.session.bookingOpenedAt!) -
+          Date.parse(a.cardProps.session.bookingOpenedAt!),
+      ),
     recovery: leads.filter(({ cardProps }) => needsContact(cardProps.session)).sort(todayWorkOrder),
     needs: needsYou,
     send: toSend.sort(todayWorkOrder),

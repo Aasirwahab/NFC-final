@@ -122,8 +122,33 @@ export function todayWorkOrder(a: Pick<TodayLead, 'opened' | 'registeredAt' | 'i
   );
 }
 
-type QueueReason = 'reply' | 'due' | 'needs' | 'recovery' | 'send';
-const queuePriority: QueueReason[] = ['reply', 'due', 'recovery', 'needs', 'send'];
+type QueueReason = 'reply' | 'due' | 'booking' | 'needs' | 'recovery' | 'send';
+const queuePriority: QueueReason[] = ['reply', 'due', 'booking', 'recovery', 'needs', 'send'];
+
+// Long enough to finish booking before the rep is told they did not.
+const BOOKING_GRACE_MS = 30 * 60_000;
+const BOOKING_LEAD_MS = 14 * 86_400_000;
+
+/**
+ * They opened the calendar and did not book: the rep's cue to get in touch. It clears once
+ * they book, the rep sends something after it, the lead is closed, or two weeks pass.
+ */
+export function openedNotBooked(
+  lead: {
+    bookingOpenedAt?: string | null;
+    followup_sent_at?: string | null;
+    lastSentAt?: string | null;
+    followup_outcome?: string | null;
+  },
+  booked: boolean,
+  now: number,
+): boolean {
+  const opened = Date.parse(lead.bookingOpenedAt ?? '');
+  if (booked || !Number.isFinite(opened)) return false;
+  if (now - opened < BOOKING_GRACE_MS || now - opened > BOOKING_LEAD_MS) return false;
+  if (['dropped', 'replied', 'met_in_person'].includes(lead.followup_outcome ?? '')) return false;
+  return ![lead.followup_sent_at, lead.lastSentAt].some((at) => Date.parse(at ?? '') >= opened);
+}
 
 export function todayQueue(groups: Record<QueueReason, readonly { id: string }[]>) {
   const assigned = new Map<string, QueueReason>();

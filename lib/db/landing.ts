@@ -217,6 +217,10 @@ export type Resolved =
       repliesOpen: boolean;
       /** A confirmed or rescheduled booking exists: the page says so instead of asking for a call. */
       booked: boolean;
+      /** The calendar was opened from this page before. */
+      bookingOpened: boolean;
+      /** A "message me" ask is waiting for the rep. */
+      asked: boolean;
     };
 
 export type Playbook = { why: string | null; checks: string[]; resourceUrl: string | null };
@@ -531,10 +535,12 @@ async function prospectView(
       playbook: null,
       repliesOpen: false,
       booked: false,
+      bookingOpened: false,
+      asked: false,
     };
   }
 
-  const [face, eventRes, playbook, bookedRes] = await Promise.all([
+  const [face, eventRes, playbook, bookedRes, openedRes, askedRes] = await Promise.all([
     repFace(session.user_id),
     db.from('events').select('name, event_date').eq('id', session.event_id).maybeSingle(),
     playbookFor(session.user_id, session.problems ?? []),
@@ -543,6 +549,19 @@ async function prospectView(
       .select('status')
       .eq('session_id', session.id)
       .in('status', REPLY_CLOSING_BOOKING_STATUSES)
+      .limit(1),
+    // These two only choose a line of copy: a failed read means the plain page.
+    db
+      .from('session_events')
+      .select('id')
+      .eq('session_id', session.id)
+      .eq('type', 'booking_opened')
+      .limit(1),
+    db
+      .from('prospect_requests')
+      .select('id')
+      .eq('session_id', session.id)
+      .eq('status', 'open')
       .limit(1),
   ]);
 
@@ -566,6 +585,9 @@ async function prospectView(
     playbook,
     repliesOpen: repliesOpen(session, bookedRes),
     booked: (bookedRes.data ?? []).some((b) => REPLY_CLOSING_BOOKING_STATUSES.includes(b.status)),
+    bookingOpened: Boolean(openedRes.data?.length),
+    // A failed read counts as asked: unsure what they did, the page nudges nobody.
+    asked: Boolean(bookedRes.error || openedRes.error || askedRes.error || askedRes.data?.length),
   };
 }
 

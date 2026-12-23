@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { attentionReason } from '@/lib/rep/events';
 import { newestLeadsFirst, peopleStatus, shortAge, type PeopleLead } from '@/lib/rep/people';
 import { needsContact } from '@/lib/rep/recovery';
+import { openedNotBooked } from '@/lib/rep/today';
 import { printedCode } from '@/lib/cards/issue-batch';
 import {
   peopleNeedsAction,
@@ -48,6 +49,8 @@ export function peopleLeads(
         channels.push('Phone');
       const request = session.openRequest;
       const outcome = session.followup_outcome;
+      const openedBooking =
+        !request && openedNotBooked(session, lead.state.booked, context.now.getTime());
       const [stage, nextAction] =
         outcome === 'dropped'
           ? ['Closed', 'No further outreach']
@@ -97,7 +100,8 @@ export function peopleLeads(
         profileIssue: session.profileIssue,
         opens: session.view_count,
         stage,
-        nextAction,
+        nextAction: openedBooking ? 'Opened booking, not booked' : nextAction,
+        openedBooking,
         channels,
         noContact: needsContact(session),
         lastActivity,

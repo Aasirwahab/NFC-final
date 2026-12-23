@@ -95,7 +95,8 @@ export default function PrivacyPage() {
         </ul>
         <p>
           Opening a card does not by itself tell us who opened it. We use the network address and
-          browser information to filter repeat and automated activity.
+          browser information to filter repeat and automated activity, and to estimate your local
+          time for the greeting on the page.
         </p>
       </Section>
 

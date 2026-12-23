@@ -146,6 +146,10 @@ export type BoardSession = SessionListItem &
     /** Every open request id on this lead, so Today can tell when the set changes. */
     openRequestIds?: string[];
     bookings: (Pick<Row<'bookings'>, 'status'> & Partial<Pick<Row<'bookings'>, 'starts_at'>>)[];
+    /** When the prospect last opened the booking calendar. */
+    bookingOpenedAt?: string | null;
+    /** The latest send; followup_sent_at keeps only the first. */
+    lastSentAt?: string | null;
   };
 
 export type SessionFilter = {
@@ -201,12 +205,20 @@ export async function listSessions(
         id: string;
         status: string;
       })[];
+      session_events?: { occurred_at: string }[];
+      followup_events?: { created_at: string }[];
     };
     const readPage = async (after?: string) => {
       let query = sessionsQuery(
-        `${SESSION_LIST_COLUMNS}, view_count, last_viewed_at, prospect_phone, problems, custom_problems, memorable_info, details_revision, pitch_approved_revision, followup_outcome, followup_sent_at, rep_pitch, bookings(status, starts_at), prospect_requests(id, status, channel, created_at, best_time)`,
+        `${SESSION_LIST_COLUMNS}, view_count, last_viewed_at, prospect_phone, problems, custom_problems, memorable_info, details_revision, pitch_approved_revision, followup_outcome, followup_sent_at, rep_pitch, bookings(status, starts_at), prospect_requests(id, status, channel, created_at, best_time), session_events(occurred_at), followup_events(created_at)`,
       )
         .eq('prospect_requests.status', 'open')
+        .eq('session_events.type', 'booking_opened')
+        .order('occurred_at', { referencedTable: 'session_events', ascending: false })
+        .limit(1, { referencedTable: 'session_events' })
+        .eq('followup_events.kind', 'marked_sent')
+        .order('created_at', { referencedTable: 'followup_events', ascending: false })
+        .limit(1, { referencedTable: 'followup_events' })
         .order('id')
         .limit(SESSION_PAGE_SIZE);
       if (after) query = query.gt('id', after);
@@ -214,11 +226,13 @@ export async function listSessions(
     };
 
     const rows = await readSessionPages(readPage);
-    return rows.map(({ rep_pitch, prospect_requests, ...row }) => {
+    return rows.map(({ rep_pitch, prospect_requests, session_events, followup_events, ...row }) => {
       const openRequest = prospect_requests.find(({ status }) => status === 'open');
       return {
         ...listLeadIdentity(row),
         has_rep_pitch: Boolean(rep_pitch?.trim()),
+        bookingOpenedAt: session_events?.[0]?.occurred_at ?? null,
+        lastSentAt: followup_events?.[0]?.created_at ?? null,
         openRequestIds: prospect_requests
           .filter(({ status }) => status === 'open')
           .map(({ id }) => id),

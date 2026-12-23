@@ -33,6 +33,7 @@ export function parsePeopleSort(value: unknown): PeopleSort | undefined {
 export function peopleNeedsAction(lead: PeopleLead) {
   if (lead.status === 'Reply now' || lead.stage === 'Requested' || lead.stage === 'Replied')
     return true;
+  if (lead.openedBooking) return true;
   if (lead.stage && ['Closed', 'Booked', 'Sent', 'Met'].includes(lead.stage)) return false;
   return Boolean(
     lead.noContact || lead.attention || lead.stage === 'Ready' || lead.group === 'hot',
