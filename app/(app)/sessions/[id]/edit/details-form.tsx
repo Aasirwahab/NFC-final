@@ -1293,6 +1293,10 @@ function LeadDetailsForm({
   const photoActions = (
     <KeptPhotos
       id={session.id}
+      onUsed={(revision, server) => {
+        localRevision.current = revision;
+        serverRevision.current = Math.max(serverRevision.current, server);
+      }}
       read={async (photo) => {
         setEditing(true);
         setTopics(false);
@@ -1507,6 +1511,8 @@ function LeadDetailsForm({
             reading={reading}
             onKeep={(photo) => {
               latestPhoto.current = photo;
+              // Retake undoes this photo, not what an earlier one filled in.
+              scanFilled.current = {};
               keep((list) => [...list, photo]);
             }}
             profilePhoto={profilePhoto}

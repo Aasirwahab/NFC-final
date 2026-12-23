@@ -112,3 +112,20 @@ it('does not drop a short number on paste', () => {
     phone: '12345',
   });
 });
+
+it.each([
+  ['typed over a number', '5551234567', ['a', 'al', 'al@', 'al@b.co', 'al@b.com'], '', 'al@b.com'],
+  ['starting with digits', '', ['1234567', '1234567@', '1234567@b.co'], '', '1234567@b.co'],
+])('keeps an address %s', (_, start, typed, phone, email) => {
+  let now = { phone: start, email: '' };
+  for (const value of typed) {
+    now = contactChange(value, now.email, now.phone);
+    expect(now.phone || now.email).toBe(value);
+  }
+  expect(now).toEqual({ phone, email });
+});
+it('does not write half an address over a stored email', () => {
+  const now = contactChange('5551234567x', 'a@example.org', '5551234567');
+  expect(now).toEqual({ phone: '5551234567x', email: 'a@example.org' });
+  expect(contactChange('5551234567', now.email, now.phone).email).toBe('a@example.org');
+});

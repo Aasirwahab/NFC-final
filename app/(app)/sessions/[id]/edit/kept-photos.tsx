@@ -8,8 +8,11 @@ import s from './session.module.css';
 export function KeptPhotos({
   id,
   read,
+  onUsed,
 }: {
   id: string;
+  /** The phone copy moved on: its new revision, or nothing left on the phone. */
+  onUsed: (revision: number | undefined, serverRevision: number) => void;
   read: (photo: KeptPhoto) => Promise<boolean | undefined>;
 }) {
   const phone = usePhone();
@@ -23,6 +26,7 @@ export function KeptPhotos({
     try {
       if (!(await offlineStore.remove(entry.owner, id, entry.revision)))
         show('Draft changed. Reopen it before saving.');
+      else onUsed(undefined, entry.serverRevision);
       phone.refresh();
     } catch (e) {
       show(storageMessage(e));
@@ -48,6 +52,11 @@ export function KeptPhotos({
               if (await read(photo)) {
                 if (!(await offlineStore.consumePhoto(entry.owner, id, entry.revision, i)))
                   show('Draft changed. Reopen it before saving.');
+                else
+                  onUsed(
+                    entry.photos.length > 1 ? entry.revision + 1 : undefined,
+                    entry.serverRevision,
+                  );
                 phone.refresh();
               }
             } catch (error) {

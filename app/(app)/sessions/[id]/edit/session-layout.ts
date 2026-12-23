@@ -11,14 +11,17 @@ export function promote(list: string[], index: number) {
   next.splice(index - 1, 2, list[index]!, list[index - 1]!);
   return next;
 }
-// An address can start with digits. Only move it between fields while the other is empty.
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const NOT_PHONE = /[^+\d\s().-]/;
+/** One box shows the phone, or else the email. What the rep types must stay visible in it. */
 export function contactChange(value: string, email: string, phone: string) {
   if (!value) return phone ? { phone: '', email } : { phone, email: '' };
-  if (/[^+\d\s().-]/.test(value))
-    return {
-      email: value,
-      phone: !email && value.startsWith(phone) && phone.length < 7 ? '' : phone,
-    };
+  // A whole address joins a real number; one that was typed over the number replaces it.
+  if (EMAIL.test(value))
+    return { email: value, phone: NOT_PHONE.test(phone) || value.startsWith(phone) ? '' : phone };
+  // Half an address: keep it in the box, and never write it over a stored email.
+  if (NOT_PHONE.test(value))
+    return phone && email ? { phone: value, email } : { phone: '', email: value };
   if (!phone && email && email.startsWith(value)) return { email: value, phone };
   return { phone: value, email };
 }

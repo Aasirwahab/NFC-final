@@ -9,14 +9,18 @@ import { forgetScan } from '@/lib/browser/scan-backup';
  * prospect details and private notes, and must not outlive the session.
  */
 export function SignOutButton({ action }: { action: () => Promise<void> }) {
-  const [state, setState] = useState<'ready' | 'busy' | 'retry'>('ready');
+  const [state, setState] = useState<'ready' | 'offline' | 'busy' | 'retry'>('ready');
   return (
     <form
       className={
-        state === 'ready' ? undefined : 'bg-surface fixed inset-0 z-50 grid place-items-center'
+        state === 'busy' || state === 'retry'
+          ? 'bg-surface fixed inset-0 z-50 grid place-content-center justify-items-center gap-4'
+          : undefined
       }
       onSubmit={async (event) => {
         event.preventDefault();
+        // Nothing is cleared until there is a chance of signing out.
+        if (!navigator.onLine) return setState('offline');
         setState('busy');
         try {
           (window as { insignarClosing?: boolean }).insignarClosing = true;
@@ -29,7 +33,6 @@ export function SignOutButton({ action }: { action: () => Promise<void> }) {
             await cleared;
 
             await forgetScan().catch(() => {});
-            if (!navigator.onLine) throw new Error('Offline');
             await action();
           });
         } catch (error) {
@@ -41,14 +44,25 @@ export function SignOutButton({ action }: { action: () => Promise<void> }) {
       <button
         type="submit"
         disabled={state === 'busy'}
-        className="text-ink-3 [@media(hover:hover)_and_(pointer:fine)]:hover:text-ink-2 text-[13px] underline underline-offset-2"
+        className="text-ink-3 [@media(hover:hover)_and_(pointer:fine)]:hover:text-ink-2 min-h-11 text-[13px] underline underline-offset-2"
       >
         {state === 'ready'
           ? 'Sign out'
           : state === 'busy'
             ? 'Signing out…'
-            : 'Couldn’t sign out. Retry'}
+            : state === 'offline'
+              ? 'No signal. Try sign out again'
+              : 'Couldn’t sign out. Retry'}
       </button>
+      {state === 'retry' && (
+        <button
+          type="button"
+          className="text-ink-3 min-h-11 text-[13px] underline underline-offset-2"
+          onClick={() => location.reload()}
+        >
+          Stay signed in
+        </button>
+      )}
     </form>
   );
 }
