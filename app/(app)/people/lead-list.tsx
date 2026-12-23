@@ -327,17 +327,13 @@ export function PeopleView({
         <div className={styles.workCard}>
           {rows.length ? (
             <ul>
-              {rows.slice(0, limit).map((lead, index) => (
+              {rows.slice(0, limit).map((lead) => (
                 <PersonRow
                   key={lead.id}
                   lead={lead}
                   nav={nav}
                   search={search}
-                  event={
-                    mixedEvents && rows[index - 1]?.eventName !== lead.eventName
-                      ? lead.eventName
-                      : null
-                  }
+                  event={mixedEvents ? lead.eventName : null}
                 />
               ))}
             </ul>

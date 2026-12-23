@@ -198,7 +198,7 @@ export function Today({
       <div className={styles.score}>
         <span className={styles.scoreWaiting}>
           <span aria-hidden="true">
-            <LiveCount value={queue.count} />
+            <LiveCount value={queue.count} scope={event?.id} />
           </span>
           <span>
             <span className="sr-only">{queue.count} </span>
