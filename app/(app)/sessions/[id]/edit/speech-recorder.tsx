@@ -2,7 +2,7 @@
 
 import { startTransition, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Mic, Square } from 'lucide-react';
-import { ApiError, apiSend, apiUpload } from '@/lib/http/client';
+import { ApiError, apiSend, apiUpload, dailyLimitMessage } from '@/lib/http/client';
 import { keepScreenAwake } from '@/lib/browser/screen-qr';
 import { CLOSED, OWNER } from '@/lib/capture/phone-owner';
 import type { NoteFill, NoteNiche } from '@/lib/capture/note';
@@ -25,6 +25,7 @@ type Recording = {
   tick?: ReturnType<typeof setInterval>;
   limit?: ReturnType<typeof setTimeout>;
   sleep?: () => void;
+  stopping?: boolean;
 };
 
 function release(recording: Recording, discard = false): boolean {
@@ -157,8 +158,14 @@ export function useSpeechRecorder({
         cancel();
         setUnsupported(true);
       } else {
-        setPhase({ kind: 'retry', mode });
+        const limit = dailyLimitMessage(error);
+        const refused = error instanceof ApiError && [400, 413].includes(error.status);
         request.current = null;
+        // Sending the same audio again cannot help here.
+        if (limit || refused) {
+          clip.current = null;
+          setPhase({ kind: 'message', message: limit ?? 'Couldn’t read that recording. Type it.' });
+        } else setPhase({ kind: 'retry', mode });
       }
       return;
     }
@@ -182,9 +189,12 @@ export function useSpeechRecorder({
 
   function stop() {
     const current = recording.current;
-    if (!current?.recorder || current.recorder.state === 'inactive') return;
+    if (!current?.recorder || current.stopping) return;
+    current.stopping = true;
     setPhase({ kind: 'writing', mode: current.mode });
-    if (!release(current)) {
+    // A call can end the recorder without telling us.
+    const dead = current.recorder.state === 'inactive';
+    if (!release(current) || dead) {
       release(current, true);
       recording.current = null;
       setPhase({ kind: 'message', message: 'The microphone stopped recording.' });
@@ -234,6 +244,7 @@ export function useSpeechRecorder({
       });
       if (recording.current !== current || !context.current.active || document.hidden) {
         release(current, true);
+        if (recording.current === current) cancel();
         return;
       }
       const recorder = new MediaRecorder(current.stream, { mimeType, audioBitsPerSecond: 32_000 });
@@ -318,6 +329,7 @@ export function SpeechRecordingBar({ recorder }: { recorder: Recorder }) {
     <div className={s.recording}>
       <span className={s.recordingDot} aria-hidden="true" />
       <span aria-label="Recording time">{recorder.phase.seconds}s</span>
+      {recorder.phase.mode === 'both' && <span>Recording both of you</span>}
       <button type="button" aria-label="Stop recording" onClick={recorder.stop}>
         <Square size={16} fill="currentColor" aria-hidden="true" />
       </button>
@@ -408,7 +420,7 @@ export function RecordBoth({ recorder, began }: { recorder: Recorder; began: () 
         They said yes to recording
       </label>
       <button
-        className="min-h-11 underline disabled:opacity-50"
+        className={s.pill}
         type="button"
         disabled={!consent || recorder.busy || recorder.phase.kind === 'retry'}
         onClick={() => {

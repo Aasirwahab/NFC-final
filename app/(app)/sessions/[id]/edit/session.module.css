@@ -295,6 +295,9 @@
   background: var(--tile);
   padding-inline: 12px;
 }
+.recordingBanner button {
+  margin-left: auto;
+}
 .speechFeedback {
   display: contents;
   font-size: 13px;

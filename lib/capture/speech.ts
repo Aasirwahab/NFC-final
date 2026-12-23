@@ -21,8 +21,9 @@ const signatures = {
 type AudioType = keyof typeof formats;
 
 export function checkedAudioType(type: string, bytes: Uint8Array): AudioType | null {
-  if (!Object.hasOwn(signatures, type)) return null;
-  const mime = type as AudioType;
+  const base = type.split(';')[0]!.trim().toLowerCase();
+  if (!Object.hasOwn(signatures, base)) return null;
+  const mime = base as AudioType;
   const offset = mime === 'audio/mp4' ? 4 : 0;
   return signatures[mime].every((byte, index) => bytes[offset + index] === byte) ? mime : null;
 }
@@ -40,8 +41,8 @@ const answerSchema = z.object({
     .array(
       z.object({
         word: z.string(),
-        speaker: z.number().int().optional(),
-        speaker_label: z.string().trim().optional(),
+        speaker: z.number().int().nullish(),
+        speaker_label: z.string().trim().nullish(),
       }),
     )
     .optional(),
@@ -52,7 +53,7 @@ function formatAnswer(answer: z.infer<typeof answerSchema>, both: boolean) {
   if (
     !both ||
     !words?.length ||
-    !words.some((word) => word.speaker_label || word.speaker !== undefined)
+    !words.some((word) => word.speaker_label || word.speaker != null)
   ) {
     return { text: answer.text, speakers: false };
   }

@@ -1378,3 +1378,20 @@ it('keeps browser dictation and AudioMemo when speech is off, and shows neither 
   expect(offline.node(VoiceRecap)).toBeUndefined();
   expect(offline.node(AudioMemo)).toBeUndefined();
 });
+
+it.each([
+  [400, 'invalid_audio', 'Type it'],
+  [429, 'Daily limit reached for voice recaps.', 'Daily limit'],
+])('does not offer to resend audio refused with %i', async (status, code, message) => {
+  const ui = speechForm();
+  vi.mocked(apiUpload).mockRejectedValueOnce(new ApiError(status, code));
+  ui.start();
+  await ui.settle();
+  ui.stop();
+  await ui.settle();
+  const phase = ui.node(SpeechMic)!.recorder.phase;
+  expect(phase).toMatchObject({ kind: 'message', message: expect.stringContaining(message) });
+  ui.start();
+  await ui.settle();
+  expect(ui.starts).toHaveBeenCalledTimes(2);
+});

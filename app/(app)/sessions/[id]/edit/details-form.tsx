@@ -384,6 +384,7 @@ function LeadDetailsForm({
   >(null);
   const linkedinRequest = useRef(0);
   const [saving, setSaving] = useState(false);
+  const [quietSave, setQuietSave] = useState(false);
   const busyRef = useRef(false);
   const qrSave = useRef<{ url: string; sent?: string; waiting?: boolean } | null>(null);
   const [linkedinNotice, setLinkedinNotice] = useState<string | null>(null);
@@ -885,7 +886,8 @@ function LeadDetailsForm({
     enabled: speechEnabled,
     editing,
     online,
-    blocked: saving || leaving || !!run?.busy,
+    // A QR link saving itself in the background must not swallow a recording.
+    blocked: (saving && !quietSave) || leaving || !!run?.busy,
     keyterms: speechKeyterms(
       name,
       company,
@@ -1007,7 +1009,6 @@ function LeadDetailsForm({
       qrSave.current = null;
     }
     setLinkedinNotice(null);
-    if (automatic) speech.cancel();
     const sent = formJson;
     const sentDraft = draftNow;
     // Another tab may write a newer draft to the same key while this save is in flight.
@@ -1016,6 +1017,7 @@ function LeadDetailsForm({
     let outcome: 'ok' | 'error' = 'error';
     busyRef.current = true;
     setSaving(true);
+    setQuietSave(automatic);
     setError(null);
 
     try {
