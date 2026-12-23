@@ -14,7 +14,7 @@ export function SettingsRow({
   warning?: string;
 }) {
   return (
-    <Link href={href} className={styles.settingsRow}>
+    <Link href={href} className={styles.settingsRow} transitionTypes={['nav-forward']}>
       <span>
         {title}
         <small>

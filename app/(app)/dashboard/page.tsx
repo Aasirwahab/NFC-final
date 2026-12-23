@@ -27,6 +27,7 @@ import { env } from '@/lib/env';
 import { Today } from './today';
 import { parseFollowupPrefs } from '@/lib/domain/followup-prefs';
 import signal from '../signal.module.css';
+import { PageSlide } from '../page-slide';
 
 export const metadata = { title: 'Today' };
 export const dynamic = 'force-dynamic';
@@ -84,93 +85,95 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
   );
 
   return (
-    <div className={signal.dashboard}>
-      <Today
-        owner={rep.userId}
-        sessions={sessions}
-        events={events}
-        timezone={timezone}
-        now={now}
-        reviewBeforeLive={profile?.review_before_live ?? false}
-        phoneOff={parseFollowupPrefs(profile?.followup_prefs).phone_off}
-        setupWarnings={repSetupWarnings(profile?.booking_url)}
-        due={due}
-        followups={followups}
-      />
-      {bookings.length ? (
-        <details className={signal.folded}>
-          <summary>Meetings · {bookings.length}</summary>
-          <ul className={signal.foldedBody}>
-            {bookings.map((b) => (
-              <li key={b.id} className={signal.workRow}>
-                <span>
-                  <bdi>{b.name ?? b.email ?? 'Someone'}</bdi>
-                  <small>{formatInZone(b.startsAt, timezone)}</small>
-                </span>
-                {b.sessionId ? (
-                  <Link href={`/sessions/${b.sessionId}/edit`}>Conversation</Link>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
-      {sharedDetails.length ? (
-        <details className={signal.folded}>
-          <summary>Shared details · {sharedDetails.length}</summary>
-          <div className={signal.foldedBody}>
-            <SharedDetailsList initial={sharedDetails} />
-          </div>
-        </details>
-      ) : null}
-      {removals.length > 0 ? (
-        <details className={signal.folded} data-alert={removals.some((item) => item.restorable)}>
-          <summary>
-            <span>Prospect removals · {removals.length}</span>
-            {removals.some((item) => item.restorable) ? <strong>Restore</strong> : null}
-          </summary>
-          <ul className={signal.foldedBody}>
-            {removals.map((removal) => (
-              <li key={removal.id}>
-                {removal.status === 'pending'
-                  ? 'Prospect details hidden'
-                  : removal.status === 'restored'
-                    ? 'Prospect page restored'
-                    : 'Prospect details erased'}
-                {removal.eventName ? ` (${removal.eventName})` : ''} ·{' '}
-                {formatInZone(removal.removedAt, timezone)}
-                {removal.status === 'pending' ? (
-                  <>
-                    {removal.restorable ? (
-                      <>
-                        {' · Permanently deleted after seven days.'}
-                        <RestoreProspect id={removal.id} />
-                      </>
-                    ) : (
-                      ' · Awaiting permanent deletion.'
-                    )}
-                  </>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
-      {steps?.some(({ done }) => !done) ? (
-        <details className={signal.folded}>
-          <summary>
-            First steps · {steps.filter(({ done }) => done).length} of {steps.length} done
-          </summary>
-          <div className={signal.foldedBody}>
-            <FirstRunChecklist steps={steps} />
-          </div>
-        </details>
-      ) : null}
-      {!requestsRead.ok ? <PanelError label="Replies" /> : null}
-      {!sharedRead.ok ? <PanelError label="Shared details" /> : null}
-      {!removalsRead.ok ? <PanelError label="Prospect removals" /> : null}
-      {!bookingsRead.ok ? <PanelError label="Meetings" /> : null}
-    </div>
+    <PageSlide>
+      <div className={signal.dashboard}>
+        <Today
+          owner={rep.userId}
+          sessions={sessions}
+          events={events}
+          timezone={timezone}
+          now={now}
+          reviewBeforeLive={profile?.review_before_live ?? false}
+          phoneOff={parseFollowupPrefs(profile?.followup_prefs).phone_off}
+          setupWarnings={repSetupWarnings(profile?.booking_url)}
+          due={due}
+          followups={followups}
+        />
+        {bookings.length ? (
+          <details className={signal.folded}>
+            <summary>Meetings · {bookings.length}</summary>
+            <ul className={signal.foldedBody}>
+              {bookings.map((b) => (
+                <li key={b.id} className={signal.workRow}>
+                  <span>
+                    <bdi>{b.name ?? b.email ?? 'Someone'}</bdi>
+                    <small>{formatInZone(b.startsAt, timezone)}</small>
+                  </span>
+                  {b.sessionId ? (
+                    <Link href={`/sessions/${b.sessionId}/edit`}>Conversation</Link>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        {sharedDetails.length ? (
+          <details className={signal.folded}>
+            <summary>Shared details · {sharedDetails.length}</summary>
+            <div className={signal.foldedBody}>
+              <SharedDetailsList initial={sharedDetails} />
+            </div>
+          </details>
+        ) : null}
+        {removals.length > 0 ? (
+          <details className={signal.folded} data-alert={removals.some((item) => item.restorable)}>
+            <summary>
+              <span>Prospect removals · {removals.length}</span>
+              {removals.some((item) => item.restorable) ? <strong>Restore</strong> : null}
+            </summary>
+            <ul className={signal.foldedBody}>
+              {removals.map((removal) => (
+                <li key={removal.id}>
+                  {removal.status === 'pending'
+                    ? 'Prospect details hidden'
+                    : removal.status === 'restored'
+                      ? 'Prospect page restored'
+                      : 'Prospect details erased'}
+                  {removal.eventName ? ` (${removal.eventName})` : ''} ·{' '}
+                  {formatInZone(removal.removedAt, timezone)}
+                  {removal.status === 'pending' ? (
+                    <>
+                      {removal.restorable ? (
+                        <>
+                          {' · Permanently deleted after seven days.'}
+                          <RestoreProspect id={removal.id} />
+                        </>
+                      ) : (
+                        ' · Awaiting permanent deletion.'
+                      )}
+                    </>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        {steps?.some(({ done }) => !done) ? (
+          <details className={signal.folded}>
+            <summary>
+              First steps · {steps.filter(({ done }) => done).length} of {steps.length} done
+            </summary>
+            <div className={signal.foldedBody}>
+              <FirstRunChecklist steps={steps} />
+            </div>
+          </details>
+        ) : null}
+        {!requestsRead.ok ? <PanelError label="Replies" /> : null}
+        {!sharedRead.ok ? <PanelError label="Shared details" /> : null}
+        {!removalsRead.ok ? <PanelError label="Prospect removals" /> : null}
+        {!bookingsRead.ok ? <PanelError label="Meetings" /> : null}
+      </div>
+    </PageSlide>
   );
 }
 

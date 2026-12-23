@@ -1,4 +1,5 @@
 'use client';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { hasContact, leadSaveError } from '@/lib/capture/lead-validation';
 import { saveCapture, type startPerson } from '@/lib/capture/phone-save';
@@ -8,6 +9,7 @@ import type { QrResult } from '@/lib/capture/qr';
 import { CameraView } from './camera';
 import { useRun } from './run';
 import { contactChange } from './session-layout';
+import { SaveLabel } from './save-label';
 import s from './session.module.css';
 
 export function PhonePerson({
@@ -41,6 +43,8 @@ export function PhonePerson({
     [prompt, ask] = useState(false),
     [busy, wait] = useState(false),
     [error, show] = useState('');
+  const [moved, setMoved] = useState(false);
+  if (topics && !moved) setMoved(true);
   const cameraPhoto = useRef<Blob | null>(null);
   const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {
@@ -131,15 +135,15 @@ export function PhonePerson({
   }
   return (
     <div className={s.root}>
-      <div className={s.capture} inert={busy || run.busy}>
+      <div className={s.capture} inert={busy || run.busy} data-moved={moved || undefined}>
         <header className={s.top}>
           {run.closePhone ? (
-            <button className={s.pill} onClick={run.closePhone}>
-              ‹ Today
+            <button className={s.back} aria-label="Back to Today" onClick={run.closePhone}>
+              <ChevronLeft size={24} aria-hidden="true" />
             </button>
           ) : (
-            <a className={s.pill} href="/dashboard" onClick={run.finish}>
-              ‹ Today
+            <a className={s.back} aria-label="Back to Today" href="/dashboard" onClick={run.finish}>
+              <ChevronLeft size={24} aria-hidden="true" />
             </a>
           )}
         </header>
@@ -163,6 +167,7 @@ export function PhonePerson({
             small={!!(name || phone || email || company)}
             active={!topics && !busy && !prompt}
             paid={false}
+            reading={busy}
             onPhoto={(file) => {
               void photo(file, true);
             }}
@@ -235,7 +240,7 @@ export function PhonePerson({
               key={p}
               onClick={() => set((f) => ({ ...f, problems: f.problems?.filter((x) => x !== p) }))}
             >
-              {p} ×
+              {p} <X size={16} aria-hidden="true" />
             </button>
           ))}
           <textarea
@@ -290,11 +295,12 @@ export function PhonePerson({
               ) : null}
               <div className={s.row}>
                 <button className={s.primary} onClick={() => void save()}>
-                  Save
+                  {run.notice ? <SaveLabel saved={run.notice.id}>Save</SaveLabel> : 'Save'}
                 </button>
                 {!topics && (
                   <button className={s.next} onClick={() => step(true)}>
-                    Next ›
+                    Next
+                    <ChevronRight size={20} aria-hidden="true" />
                   </button>
                 )}
               </div>

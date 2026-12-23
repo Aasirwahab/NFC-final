@@ -1,4 +1,5 @@
 'use client';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { useSyncExternalStore } from 'react';
 import { searchPosition } from '../../../people/search-queue';
@@ -33,9 +34,15 @@ export function Neighbours({
   const next = search ? search.state.next : order[index + 1];
   return (
     <nav className={s.row} aria-label="People list">
-      <Link className={s.pill} href={peopleHref(nav, id)}>
-        ‹ People
+      <Link
+        className={s.back}
+        aria-label="Back to People"
+        href={peopleHref(nav, id)}
+        transitionTypes={['nav-back']}
+      >
+        <ChevronLeft size={24} aria-hidden="true" />
       </Link>
+      <span className={s.grow} />
       {previous && (
         <Link
           prefetch={false}
@@ -43,7 +50,7 @@ export function Neighbours({
           aria-label="Previous contact"
           href={leadHref(previous, nav)}
         >
-          ←
+          <ChevronLeft size={20} aria-hidden="true" />
         </Link>
       )}
       {next && (
@@ -53,7 +60,7 @@ export function Neighbours({
           aria-label="Next contact"
           href={leadHref(next, nav)}
         >
-          →
+          <ChevronRight size={20} aria-hidden="true" />
         </Link>
       )}
     </nav>

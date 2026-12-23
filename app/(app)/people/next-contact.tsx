@@ -181,7 +181,7 @@ export function NextContact({
       className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1"
     >
       <Link className={styles.textAction} href={peopleHref(nav, currentId)}>
-        <ArrowLeft size={18} aria-hidden="true" />
+        <ArrowLeft size={20} aria-hidden="true" />
         <span>
           Back to <bdi>{listName}</bdi>
         </span>
@@ -194,7 +194,7 @@ export function NextContact({
           <span>
             Next contact<span className="sr-only"> in {listName}</span>
           </span>
-          <ArrowRight size={18} aria-hidden="true" />
+          <ArrowRight size={20} aria-hidden="true" />
         </Link>
       ) : (
         <span className={styles.label}>Last contact</span>

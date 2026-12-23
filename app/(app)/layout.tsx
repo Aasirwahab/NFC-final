@@ -6,8 +6,10 @@ import { TimezoneSync } from '@/components/timezone-sync';
 import { getRep, requireRep } from '@/lib/db/server';
 import { readRepTheme } from './settings/setup-elements';
 import { RepNav } from './rep-nav';
+import { Touch } from './touch';
 import { RepThemeShell } from './rep-theme-shell';
 import styles from './signal.module.css';
+import './transitions.css';
 
 const grotesk = Space_Grotesk({ subsets: ['latin'], variable: '--signal-geist', display: 'swap' });
 const mono = Space_Mono({
@@ -51,6 +53,7 @@ export default async function AppLayout({ children }: LayoutProps<'/'>) {
         <TimezoneSync />
         <main className={styles.main}>{children}</main>
         <RepNav />
+        <Touch />
       </PhoneShell>
     </RepThemeShell>
   );

@@ -92,7 +92,7 @@ export function DockActions({
       onClick={() => void createLead()}
       disabled={busy}
     >
-      {label ?? (busy ? <span aria-hidden="true">…</span> : <Plus size={25} aria-hidden="true" />)}
+      {label ?? (busy ? <span aria-hidden="true">…</span> : <Plus size={24} aria-hidden="true" />)}
     </button>
   );
 

@@ -3,7 +3,7 @@ import { Bell, Pencil, Phone, Search } from 'lucide-react';
 import { FollowupCard } from '@/components/followup-card';
 import { ShowQr } from '@/components/show-qr';
 import { buildLead, needsLeadAction } from '../lead-card';
-import { DotNumber } from '../events/event-detail';
+import { LiveCount } from './live-count';
 import { SetupButton } from '../rep-header-actions';
 import { RequestRefresh } from './request-refresh';
 import { TodayTabs } from './today-tabs';
@@ -196,7 +196,7 @@ export function Today({
       <div className={styles.score}>
         <span className={styles.scoreWaiting}>
           <span aria-hidden="true">
-            <DotNumber value={queue.count} minimumDigits={1} />
+            <LiveCount value={queue.count} />
           </span>
           <span>
             <span className="sr-only">{queue.count} </span>
@@ -288,8 +288,8 @@ function NextUp({ row, phoneOff }: { row: Row; phoneOff: boolean }) {
       ) : null}
       <p className={styles.nextUpReason}>{row.description}</p>
       <div className={styles.nextUpActions}>
-        <Link className={styles.nextUpPrimary} href={row.href}>
-          <Icon size={19} aria-hidden="true" />
+        <Link className={styles.nextUpPrimary} href={row.href} transitionTypes={['nav-forward']}>
+          <Icon size={20} aria-hidden="true" />
           <bdi>{row.action}</bdi>
         </Link>
         {phone ? (
@@ -305,7 +305,12 @@ function NextUp({ row, phoneOff }: { row: Row; phoneOff: boolean }) {
 function TodayRows({ rows, empty }: { rows: Row[]; empty: string }) {
   const renderRow = ({ lead, href, description, end }: Row) => (
     <li key={lead.id}>
-      <Link href={href} className={styles.todayWorkRow} data-reply={lead.asked || undefined}>
+      <Link
+        href={href}
+        className={styles.todayWorkRow}
+        data-reply={lead.asked || undefined}
+        transitionTypes={['nav-forward']}
+      >
         <span className={styles.workRing} aria-hidden="true" />
         <span className={styles.workText}>
           <strong>

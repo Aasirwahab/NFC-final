@@ -534,8 +534,12 @@
   font-size: 12px;
 }
 .root .camera strong {
+  width: fit-content;
+  margin: 34px auto 0;
+  padding: 6px 14px;
   background: #0008;
-  border-radius: 10px;
+  border-radius: 999px;
+  font-size: 15px;
 }
 .root .camera[data-small='true'] button {
   min-height: 44px;
@@ -715,5 +719,371 @@
 @media (max-width: 370px) {
   .root .camera strong {
     font-size: 15px;
+  }
+}
+
+/* ---- Shared language ---- */
+
+.root .back {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--signal-raised);
+  color: var(--ink);
+}
+
+.grow {
+  margin-inline-end: auto;
+}
+
+.root .lead,
+.root .capture {
+  padding: 8px 14px calc(env(safe-area-inset-bottom) + 8px);
+}
+
+.root .lead {
+  padding-bottom: calc(32px + env(safe-area-inset-bottom));
+}
+
+.root .top {
+  min-height: 56px;
+  flex: none;
+}
+
+.root .top nav {
+  flex: 1;
+}
+
+/* Sentence case everywhere; mono stays on real data. */
+.root .label,
+.root .panel > summary,
+.root .fold,
+.root .steps button,
+.root .capture .steps button {
+  font: 600 13px/1.4 var(--font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.root h1 i {
+  font-size: 22px;
+}
+
+/* One primary, quiet secondary. */
+.root
+  :is(.pill, .suggestions button, .channels button[aria-pressed='false'], .top > span > button) {
+  gap: 6px;
+  border: 0;
+  background: var(--signal-raised);
+  font-weight: 600;
+}
+
+.root .next {
+  gap: 4px;
+  border: 0;
+  background: var(--signal-raised);
+}
+
+.root .primary {
+  font-weight: 700;
+}
+
+.root .camera button.pill {
+  background: white;
+  color: #0e0f11;
+}
+
+/* Who and Topics: the thumb slides. */
+.root .steps {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  gap: 0;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--signal-raised);
+}
+
+.root .steps::before {
+  position: absolute;
+  z-index: -1;
+  inset-block: 2px;
+  inset-inline-start: 2px;
+  width: calc(50% - 2px);
+  border-radius: 999px;
+  background: var(--ink);
+  content: '';
+  transition: translate var(--spring-time) var(--spring);
+}
+
+.root .steps:has(> :nth-child(2)[aria-current])::before {
+  translate: 100% 0;
+}
+
+.root .steps button,
+.root .steps [aria-current='step'] {
+  border: 0;
+  text-align: center;
+  transition: color var(--state) var(--ease);
+}
+
+.root .steps [aria-current='step'] {
+  color: var(--tile);
+}
+
+.root .capture[data-moved] .body {
+  transition:
+    opacity var(--move) var(--ease),
+    translate var(--move) var(--ease);
+}
+
+@starting-style {
+  .root .capture[data-moved] .body {
+    opacity: 0;
+    translate: -24px 0;
+  }
+
+  .root .capture[data-moved] .body + .body {
+    translate: 24px 0;
+  }
+}
+
+/* Fields: one calm style, related ones grouped by proximity. */
+.root :is(input:not([type='radio'], [type='checkbox'], [type='file']), textarea, select) {
+  border-color: var(--signal-field);
+  border-radius: 14px;
+  background-color: var(--signal-tile);
+}
+
+.root .body input,
+.root .panel textarea {
+  border: 1px solid var(--signal-field) !important;
+}
+
+.root .stack > :global(*) {
+  min-width: 0;
+}
+
+.root .say,
+.root .mine {
+  border-width: 1px;
+  border-color: var(--signal-field);
+}
+
+.root .say:focus-within,
+.root .mine:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
+.root .say textarea,
+.root .mine textarea {
+  background: transparent !important;
+}
+
+/* What the camera or a card filled in settles into place, one after another. */
+.root .capture .stack[class] :is(input, h2) {
+  transition:
+    opacity 180ms var(--ease),
+    translate 180ms var(--ease);
+}
+
+@starting-style {
+  .root .capture .stack[class] :is(input, h2) {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+.root .capture .stack[class] > :nth-child(2) input {
+  transition-delay: 40ms;
+}
+
+.root .capture .stack[class] input ~ input,
+.root .capture .stack[class] > :nth-child(n + 3) input {
+  transition-delay: 80ms;
+}
+
+.root .panel,
+.root .fold,
+.root .progress {
+  border-radius: 20px;
+}
+
+.root .panel > summary,
+.root .fold {
+  min-height: 52px !important;
+  padding: 0 16px;
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.root .panel {
+  padding: 16px;
+}
+
+.root details.panel {
+  padding-block: 0;
+}
+
+.root details.panel > summary {
+  padding-inline: 0;
+}
+
+.root details.panel[open] {
+  padding-bottom: 16px;
+}
+
+.root .panel > summary::after,
+.root .fold::after {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  background: var(--signal-muted);
+  mask: var(--chevron) center / contain no-repeat;
+  content: '';
+  transition: rotate var(--state) var(--ease);
+}
+
+.root .panel[open] > summary::after {
+  content: '';
+  rotate: 180deg;
+}
+
+/* Viewfinder corners: loose while waiting, tight while reading, solid once read. */
+.camera .frame {
+  --corner: linear-gradient(currentcolor 0 0);
+
+  position: absolute;
+  inset: 12px;
+  z-index: 1;
+  background:
+    var(--corner) top left / 26px 3px,
+    var(--corner) top left / 3px 26px,
+    var(--corner) top right / 26px 3px,
+    var(--corner) top right / 3px 26px,
+    var(--corner) bottom left / 26px 3px,
+    var(--corner) bottom left / 3px 26px,
+    var(--corner) bottom right / 26px 3px,
+    var(--corner) bottom right / 3px 26px;
+  background-repeat: no-repeat;
+  opacity: 0.8;
+  pointer-events: none;
+  transition:
+    scale var(--move) var(--ease),
+    opacity var(--state) var(--ease);
+}
+
+.camera .frame[data-state] {
+  scale: 0.94 0.95;
+  opacity: 1;
+}
+
+.camera .frame[data-state='read'] {
+  border: 3px solid;
+  border-radius: 14px;
+  background: none;
+}
+
+.camera:has(> .frame[data-state='reading'])::after {
+  position: absolute;
+  z-index: 1;
+  inset: auto 24px 92px;
+  height: 6px;
+  background: radial-gradient(circle, white 2.5px, transparent 3px) 0 0 / 14px 6px;
+  mask: linear-gradient(90deg, transparent, #000, transparent) no-repeat;
+  mask-size: 40% 100%;
+  content: '';
+  animation: sweep 1.6s linear infinite;
+}
+
+@keyframes sweep {
+  from {
+    mask-position: -67% 0;
+  }
+
+  to {
+    mask-position: 167% 0;
+  }
+}
+
+.meter {
+  width: 72px;
+  height: 30px;
+  flex: none;
+  fill: currentcolor;
+  display: none;
+}
+
+.meter[data-on] {
+  display: block;
+}
+
+.meter circle {
+  opacity: 0.18;
+}
+
+.meter circle[data-lit] {
+  opacity: 1;
+}
+
+.saveLabel {
+  display: inline-grid;
+  place-items: center;
+}
+
+.saveLabel > * {
+  grid-area: 1 / 1;
+}
+
+.saveLabel svg {
+  width: 32px;
+  height: 24px;
+  fill: currentcolor;
+  opacity: 0;
+  animation: tickIn 600ms var(--ease);
+}
+
+.saveLabel svg ~ *,
+.saveLabel > span:has(+ svg) {
+  animation: labelBack 600ms var(--ease);
+}
+
+@keyframes tickIn {
+  0% {
+    opacity: 0;
+    scale: 0.7;
+  }
+
+  20%,
+  80% {
+    opacity: 1;
+    scale: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes labelBack {
+  0%,
+  80% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root .saveLabel svg {
+    animation: tickIn 600ms !important;
+    scale: 1;
+  }
+
+  .root .saveLabel > span:has(+ svg) {
+    animation: labelBack 600ms !important;
   }
 }

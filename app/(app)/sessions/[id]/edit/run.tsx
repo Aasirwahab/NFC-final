@@ -1,4 +1,5 @@
 'use client';
+import { ChevronLeft } from 'lucide-react';
 import {
   Activity,
   createContext,
@@ -315,7 +316,7 @@ export function CaptureRun({
         <>
           <button onClick={() => (pending.current ? void next() : void refresh())}>{error}</button>
           <a href="/dashboard" onClick={finish}>
-            ‹ Today
+            <ChevronLeft size={20} aria-hidden="true" /> Today
           </a>
         </>
       ) : (

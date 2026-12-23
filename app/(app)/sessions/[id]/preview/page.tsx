@@ -1,4 +1,5 @@
-import { RepBack } from '../../../rep-header-actions';
+import { ChevronLeft } from 'lucide-react';
+import { ScreenHeader } from '../../../screen-header';
 import { notFound } from 'next/navigation';
 import { ProspectView } from '@/app/c/[code]/prospect-view';
 import { previewForRep, shownPitch } from '@/lib/db/landing';
@@ -56,14 +57,19 @@ export default async function PreviewPage({ params }: PageProps<'/sessions/[id]/
   const title = leadTitle(stored);
   const header = (
     <>
-      <header className={signal.captureHeader}>
-        <RepBack href="/dashboard" label="Today" />
-        <h1 className="min-w-0 wrap-anywhere" dir="auto">
-          <bdi>{title}</bdi>
-        </h1>
-      </header>
-      <Link className="inline-flex items-center underline" href={`/sessions/${id}/edit?tab=page`}>
-        ‹ Back to lead
+      <ScreenHeader
+        back={{ href: '/dashboard', label: 'Today' }}
+        title={
+          <bdi dir="auto" className="wrap-anywhere">
+            {title}
+          </bdi>
+        }
+      />
+      <Link
+        className="flex w-fit items-center gap-1 underline"
+        href={`/sessions/${id}/edit?tab=page`}
+      >
+        <ChevronLeft size={16} aria-hidden="true" /> Back to lead
       </Link>
     </>
   );

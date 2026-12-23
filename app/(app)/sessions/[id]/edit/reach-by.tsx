@@ -871,7 +871,7 @@ export function ReachBy({
               if (promptFor && promptFor.token === token.current) void markSent('sent');
             }}
           >
-            <Check size={18} aria-hidden="true" />
+            <Check size={20} aria-hidden="true" />
             Sent
           </button>
         </div>

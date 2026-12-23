@@ -1,3 +1,4 @@
+import { ArrowUpRight } from 'lucide-react';
 import { serviceClient } from '@/lib/db/service';
 import { personEnrichOn } from '@/lib/enrich/person/flag';
 import { ProfilePending } from './profile-pending';
@@ -112,7 +113,8 @@ export async function AboutThem({
           rel="noopener noreferrer"
           className="text-ink-2 -mb-1 inline-flex min-h-11 items-center text-sm underline underline-offset-2"
         >
-          View on LinkedIn ↗
+          View on LinkedIn
+          <ArrowUpRight size={16} aria-hidden="true" className="ml-1" />
         </a>
       )}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">

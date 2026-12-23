@@ -5,6 +5,7 @@ import { serviceClient } from '@/lib/db/service';
 import { SetupHeading } from '../settings/setup-elements';
 import styles from '../signal.module.css';
 import { CardsOverview } from './cards-overview';
+import { PageSlide } from '../page-slide';
 
 export const metadata = { title: 'NFC cards' };
 export const dynamic = 'force-dynamic';
@@ -52,17 +53,19 @@ export default async function CardsPage() {
   ]);
 
   return (
-    <div className={styles.cardsScreen}>
-      <SetupHeading>NFC cards</SetupHeading>
-      <CardsOverview
-        batches={readMany('rep card batches read', batchResult)}
-        cards={cards.map(({ code, status, verified_at, sessions }) => ({
-          code,
-          status,
-          verified: Boolean(verified_at),
-          session: sessions[0] ? withLeadIdentity(sessions[0]) : null,
-        }))}
-      />
-    </div>
+    <PageSlide>
+      <div className={styles.cardsScreen}>
+        <SetupHeading>NFC cards</SetupHeading>
+        <CardsOverview
+          batches={readMany('rep card batches read', batchResult)}
+          cards={cards.map(({ code, status, verified_at, sessions }) => ({
+            code,
+            status,
+            verified: Boolean(verified_at),
+            session: sessions[0] ? withLeadIdentity(sessions[0]) : null,
+          }))}
+        />
+      </div>
+    </PageSlide>
   );
 }

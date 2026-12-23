@@ -4,7 +4,8 @@ import { requireRep } from '@/lib/db/server';
 import { getProfile, getSetupProgress } from '@/lib/db/rep';
 import { env } from '@/lib/env';
 import { emailConfigured } from '@/lib/email/mailer';
-import { RepBack } from '../rep-header-actions';
+import { ScreenHeader } from '../screen-header';
+import { PageSlide } from '../page-slide';
 import styles from '../signal.module.css';
 
 export const metadata = { title: 'Settings' };
@@ -22,78 +23,77 @@ export default async function SettingsPage() {
   ].filter(Boolean).length;
 
   return (
-    <div className={styles.settingsScreen}>
-      <header className={styles.settingsHeading}>
-        <RepBack href="/dashboard" label="Today" />
-        <h1>Settings</h1>
-      </header>
-      {done < 4 ? (
+    <PageSlide>
+      <div className={styles.settingsScreen}>
+        <ScreenHeader back={{ href: '/dashboard', label: 'Today' }} title="Settings" />
+        {done < 4 ? (
+          <div className={styles.settingsCard}>
+            <SettingsRow
+              href="/settings/setup"
+              title="Finish your setup"
+              subtitle={`${done} of 4 done. Skip any of it.`}
+            />
+          </div>
+        ) : null}
+
+        <h2 className={styles.label}>You</h2>
         <div className={styles.settingsCard}>
           <SettingsRow
-            href="/settings/setup"
-            title="Finish your setup"
-            subtitle={`${done} of 4 done. Skip any of it.`}
+            href={progress.booking ? '/settings/card' : '/settings/card#booking_url'}
+            title="My profile"
+            subtitle="Name, photo, links, booking"
+            warning={progress.booking ? undefined : 'Add a booking link'}
+          />
+          <SettingsRow
+            href="/settings/portfolio"
+            title="Portfolio"
+            subtitle="What may be said about you"
+          />
+          <SettingsRow
+            href="/settings/topics"
+            title="My topics"
+            subtitle="Suggested while you capture"
           />
         </div>
-      ) : null}
 
-      <h2 className={styles.label}>You</h2>
-      <div className={styles.settingsCard}>
-        <SettingsRow
-          href={progress.booking ? '/settings/card' : '/settings/card#booking_url'}
-          title="My profile"
-          subtitle="Name, photo, links, booking"
-          warning={progress.booking ? undefined : 'Add a booking link'}
-        />
-        <SettingsRow
-          href="/settings/portfolio"
-          title="Portfolio"
-          subtitle="What may be said about you"
-        />
-        <SettingsRow
-          href="/settings/topics"
-          title="My topics"
-          subtitle="Suggested while you capture"
-        />
-      </div>
+        <h2 className={styles.label}>Their page</h2>
+        <div className={styles.settingsCard}>
+          <SettingsRow
+            href="/settings/page-writing"
+            title="Page and writing"
+            subtitle="Tone, review, contact form"
+          />
+          <SettingsRow
+            href="/settings/follow-up"
+            title="Follow-up"
+            subtitle="Channels, in your order"
+          />
+        </div>
 
-      <h2 className={styles.label}>Their page</h2>
-      <div className={styles.settingsCard}>
-        <SettingsRow
-          href="/settings/page-writing"
-          title="Page and writing"
-          subtitle="Tone, review, contact form"
-        />
-        <SettingsRow
-          href="/settings/follow-up"
-          title="Follow-up"
-          subtitle="Channels, in your order"
-        />
-      </div>
+        <h2 className={styles.label}>Your work</h2>
+        <div className={styles.settingsCard}>
+          <SettingsRow href="/events" title="Events" subtitle="Prep, people and results" />
+          <SettingsRow href="/cards" title="NFC cards" subtitle="Stock, assigned, lost" />
+        </div>
 
-      <h2 className={styles.label}>Your work</h2>
-      <div className={styles.settingsCard}>
-        <SettingsRow href="/events" title="Events" subtitle="Prep, people and results" />
-        <SettingsRow href="/cards" title="NFC cards" subtitle="Stock, assigned, lost" />
+        <h2 className={styles.label}>Account</h2>
+        <div className={styles.settingsCard}>
+          <SettingsRow
+            href="/settings/privacy"
+            title="Account and privacy"
+            subtitle="Sign out, data, notices"
+            warning={emailConfigured() ? undefined : 'Email alerts off'}
+          />
+          <SettingsRow
+            href="/settings/appearance"
+            title="Appearance"
+            subtitle="Light, dark or system"
+          />
+          {isStaffEmail(rep.confirmedEmail, env.STAFF_EMAILS) ? (
+            <SettingsRow href="/ops" title="Operator console" subtitle="Staff tools" />
+          ) : null}
+        </div>
       </div>
-
-      <h2 className={styles.label}>Account</h2>
-      <div className={styles.settingsCard}>
-        <SettingsRow
-          href="/settings/privacy"
-          title="Account and privacy"
-          subtitle="Sign out, data, notices"
-          warning={emailConfigured() ? undefined : 'Email alerts off'}
-        />
-        <SettingsRow
-          href="/settings/appearance"
-          title="Appearance"
-          subtitle="Light, dark or system"
-        />
-        {isStaffEmail(rep.confirmedEmail, env.STAFF_EMAILS) ? (
-          <SettingsRow href="/ops" title="Operator console" subtitle="Staff tools" />
-        ) : null}
-      </div>
-    </div>
+    </PageSlide>
   );
 }

@@ -9,6 +9,7 @@ export function CameraView({
   active,
   id,
   paid,
+  reading,
   onRetake,
   onPhoto,
   onCode,
@@ -17,6 +18,7 @@ export function CameraView({
   active: boolean;
   id: string;
   paid: boolean;
+  reading?: boolean;
   onRetake: () => void;
   onPhoto: (file: File, automatic: boolean) => void;
   onCode: (qr: QrResult) => void;
@@ -164,6 +166,13 @@ export function CameraView({
         hidden={!live || locked}
       />
       <canvas ref={still} hidden={!locked} />
+      {!slim && (
+        <i
+          className={s.frame}
+          data-state={reading ? 'reading' : locked ? 'read' : undefined}
+          aria-hidden="true"
+        />
+      )}
       {!locked && !slim && (
         <strong>
           {picture === 'failed'

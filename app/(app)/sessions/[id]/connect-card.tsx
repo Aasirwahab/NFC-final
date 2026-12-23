@@ -1,5 +1,6 @@
 'use client';
 
+import { Plus } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -16,7 +17,9 @@ export function ConnectCard({
   id,
   title,
   label = 'Connect a card',
+  plus,
 }: {
+  plus?: boolean;
   id: string;
   title: string;
   label?: string;
@@ -64,7 +67,14 @@ export function ConnectCard({
           dialog.current?.showModal();
         }}
       >
-        {label}
+        {plus ? (
+          <>
+            <Plus size={16} aria-hidden="true" />
+            {label}
+          </>
+        ) : (
+          label
+        )}
       </Button>
       <dialog
         ref={dialog}

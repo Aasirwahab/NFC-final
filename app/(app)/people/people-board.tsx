@@ -1,4 +1,5 @@
-import { RepBack } from '../rep-header-actions';
+import { ScreenHeader } from '../screen-header';
+import { PageSlide } from '../page-slide';
 import { buildLead } from '../lead-card';
 import { LeadList } from './lead-list';
 import type { BoardSession, EventSummary } from '@/lib/db/rep';
@@ -171,28 +172,26 @@ export function People({
   const scope = filter && known ? eventId : undefined;
 
   return (
-    <section className={styles.peopleScreen} aria-label="People">
-      <header className={styles.peopleHeading}>
-        <RepBack href="/dashboard" label="Today" />
-        <div>
-          <p className={styles.label}>
-            {leads.length} met · {leads.filter(peopleNeedsAction).length} to do
-          </p>
-          <h1 className={styles.screenTitle}>People</h1>
-        </div>
-      </header>
-      <LeadList
-        owner={owner}
-        key={`${chip}:${scope ?? ''}:${Boolean(noContact)}:${sort ?? ''}`}
-        leads={leads}
-        events={events.map(({ id, name, event_date }) => ({ id, name, eventDate: event_date }))}
-        chip={chip}
-        scope={scope}
-        noContact={noContact}
-        sort={sort}
-        tools={action}
-      />
-      {footer}
-    </section>
+    <PageSlide>
+      <section className={styles.peopleScreen} aria-label="People">
+        <ScreenHeader
+          back={{ href: '/dashboard', label: 'Today' }}
+          title="People"
+          meta={`${leads.length} met · ${leads.filter(peopleNeedsAction).length} to do`}
+        />
+        <LeadList
+          owner={owner}
+          key={`${chip}:${scope ?? ''}:${Boolean(noContact)}:${sort ?? ''}`}
+          leads={leads}
+          events={events.map(({ id, name, event_date }) => ({ id, name, eventDate: event_date }))}
+          chip={chip}
+          scope={scope}
+          noContact={noContact}
+          sort={sort}
+          tools={action}
+        />
+        {footer}
+      </section>
+    </PageSlide>
   );
 }
