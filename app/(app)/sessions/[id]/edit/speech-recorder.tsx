@@ -3,12 +3,13 @@
 import { startTransition, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Mic, Square } from 'lucide-react';
 import { ApiError, apiSend, apiUpload } from '@/lib/http/client';
+import { keepScreenAwake } from '@/lib/browser/screen-qr';
 import { CLOSED, OWNER } from '@/lib/capture/phone-owner';
 import type { NoteFill, NoteNiche } from '@/lib/capture/note';
 import s from './session.module.css';
 
 type Mode = 'recap' | 'both';
-type Clip = { audio: Blob; mode: Mode };
+type Clip = { audio: Blob; mode: Mode; waiting?: boolean };
 type Phase =
   | { kind: 'idle' }
   | { kind: 'asking' | 'writing'; mode: Mode }
@@ -23,11 +24,14 @@ type Recording = {
   recorder?: MediaRecorder;
   tick?: ReturnType<typeof setInterval>;
   limit?: ReturnType<typeof setTimeout>;
+  sleep?: () => void;
 };
 
 function release(recording: Recording, discard = false): boolean {
   clearInterval(recording.tick);
   clearTimeout(recording.limit);
+  recording.sleep?.();
+  recording.sleep = undefined;
   if (recording.recorder && discard) {
     recording.recorder.ondataavailable = null;
     recording.recorder.onstop = null;
@@ -74,6 +78,10 @@ export function useSpeechRecorder({
   const recording = useRef<Recording | null>(null);
   const clip = useRef<Clip | null>(null);
   const request = useRef<AbortController | null>(null);
+  const resume = useRef<{ stop: () => void; write: (clip: Clip) => void }>({
+    stop: () => {},
+    write: () => {},
+  });
   const active = enabled && !unsupported && editing && !blocked;
   const context = useRef({ active, online, keyterms, niches, onFill, onReset });
   useLayoutEffect(() => {
@@ -100,7 +108,11 @@ export function useSpeechRecorder({
       return;
     }
     function hidden() {
-      if (document.hidden && recording.current) cancel();
+      const { recorder } = recording.current ?? {};
+      // A locked screen or a call ends the recording but keeps what was said.
+      if (document.hidden && recorder?.state === 'recording') resume.current.stop();
+      else if (document.hidden && recording.current) cancel();
+      else if (!document.hidden && clip.current?.waiting) resume.current.write(clip.current);
     }
     function accountChanged(event: StorageEvent) {
       if (!event.key || event.key === OWNER) cancel();
@@ -120,6 +132,7 @@ export function useSpeechRecorder({
 
   async function write(current: Clip) {
     if (request.current || !context.current.active) return;
+    current.waiting = false;
     const controller = new AbortController();
     request.current = controller;
     const wanted = () => request.current === controller && context.current.active;
@@ -178,6 +191,10 @@ export function useSpeechRecorder({
     }
   }
 
+  useLayoutEffect(() => {
+    resume.current = { stop, write: (current) => void write(current) };
+  });
+
   async function start(mode: Mode, consent = false) {
     if (
       !context.current.active ||
@@ -234,10 +251,16 @@ export function useSpeechRecorder({
           setPhase({ kind: 'message', message: 'No audio was recorded.' });
           return;
         }
-        clip.current = { audio: new Blob(chunks, { type: mimeType.split(';')[0] }), mode };
-        void write(clip.current);
+        clip.current = {
+          audio: new Blob(chunks, { type: mimeType.split(';')[0] }),
+          mode,
+          waiting: document.hidden,
+        };
+        // Uploads are frozen in the background: write it up when the rep is back.
+        if (!document.hidden) void write(clip.current);
       };
       recorder.start();
+      current.sleep = keepScreenAwake();
       const started = Date.now();
       setPhase({ kind: 'recording', mode, seconds: 0 });
       current.tick = setInterval(

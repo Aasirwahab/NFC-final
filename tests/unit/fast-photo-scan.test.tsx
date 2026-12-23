@@ -1240,24 +1240,36 @@ it('shows one sentence after microphone denial and allows retrying recording', a
   expect(ui.camera.stop).not.toHaveBeenCalled();
 });
 
-it.each(['hidden', 'error', 'sign-out'] as const)(
-  'releases the microphone on %s',
-  async (event) => {
-    const ui = speechForm();
-    ui.start();
-    await ui.settle();
-    if (event === 'hidden') {
-      Object.assign(ui.rep.doc, { hidden: true });
-      ui.rep.doc.dispatchEvent(new Event('visibilitychange'));
-    } else if (event === 'error') ui.recorderError();
-    else window.dispatchEvent(new Event('insignar:capture-closed'));
-    await ui.settle();
-    expect(ui.mic.stop).toHaveBeenCalledOnce();
-    expect(ui.camera.stop).not.toHaveBeenCalled();
-    expect(account.restart).not.toHaveBeenCalled();
-    expect(apiUpload).not.toHaveBeenCalled();
-  },
-);
+it.each(['error', 'sign-out'] as const)('releases the microphone on %s', async (event) => {
+  const ui = speechForm();
+  ui.start();
+  await ui.settle();
+  if (event === 'error') ui.recorderError();
+  else window.dispatchEvent(new Event('insignar:capture-closed'));
+  await ui.settle();
+  expect(ui.mic.stop).toHaveBeenCalledOnce();
+  expect(ui.camera.stop).not.toHaveBeenCalled();
+  expect(account.restart).not.toHaveBeenCalled();
+  expect(apiUpload).not.toHaveBeenCalled();
+});
+
+it('keeps what was said when the screen locks and writes it up on return', async () => {
+  const ui = speechForm();
+  ui.start();
+  await ui.settle();
+  Object.assign(ui.rep.doc, { hidden: true });
+  ui.rep.doc.dispatchEvent(new Event('visibilitychange'));
+  await ui.settle();
+  expect(ui.mic.stop).toHaveBeenCalled();
+  expect(ui.camera.stop).not.toHaveBeenCalled();
+  expect(apiUpload).not.toHaveBeenCalled();
+  Object.assign(ui.rep.doc, { hidden: false });
+  ui.rep.doc.dispatchEvent(new Event('visibilitychange'));
+  ui.rep.doc.dispatchEvent(new Event('visibilitychange'));
+  await ui.settle();
+  expect(apiUpload).toHaveBeenCalledOnce();
+  expect(ui.value('quick-note')).toContain('Send two samples');
+});
 
 it('stops a permission request that resolves after the old person unmounts', async () => {
   const ui = speechForm();
