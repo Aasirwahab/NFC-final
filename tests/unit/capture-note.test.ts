@@ -187,3 +187,31 @@ describe('appearsIn', () => {
     expect(fill.company).toBe('トヨタ');
   });
 });
+
+it('applies the same no-invention guards to a two-speaker transcript near the length limit', () => {
+  const line =
+    'Speaker 1: ' +
+    'The product works. '.repeat(199) +
+    '\nSpeaker 2: Sarah Whitlock at Whitlock Homes. We are stuck waiting on funding.';
+  expect(line.length).toBeGreaterThan(3500);
+  expect(
+    cleanFill(
+      raw({
+        name: 'Sarah Whitlock',
+        company: 'Invented Holdings',
+        niche: 'Property developers',
+        problems: ['Deals stall waiting on funding', 'Invented chip'],
+      }),
+      niches,
+      line,
+    ),
+  ).toEqual({
+    name: 'Sarah Whitlock',
+    company: null,
+    niche: 'Property developers',
+    problems: ['Deals stall waiting on funding'],
+    extra: null,
+  });
+  expect(noteInstructions(niches)).toContain('what the prospect needs or asked for');
+  expect(noteInstructions(niches)).toContain('small talk, prices the salesperson guessed');
+});

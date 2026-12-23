@@ -248,6 +248,9 @@
   max-height: 140px;
 }
 .root .mic {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
   list-style: none;
@@ -258,6 +261,57 @@
 }
 .mic::-webkit-details-marker {
   display: none;
+}
+.recording,
+.speechActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.recording {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.recordingDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d71921;
+}
+.root .recording button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  color: #d71921;
+}
+.recordingBanner {
+  position: sticky;
+  top: env(safe-area-inset-top);
+  z-index: 3;
+  border: 2px solid #d71921;
+  border-radius: 18px;
+  background: var(--tile);
+  padding-inline: 12px;
+}
+.speechFeedback {
+  display: contents;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.speechFeedback > [aria-live]:empty {
+  position: absolute;
+}
+.speechFeedback :is(button, summary) {
+  min-height: 44px;
+  cursor: pointer;
+}
+.speechFeedback button {
+  text-decoration: underline;
+}
+.transcript {
+  white-space: pre-wrap;
 }
 .dictate {
   position: absolute;

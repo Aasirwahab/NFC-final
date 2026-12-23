@@ -1,6 +1,7 @@
 import {
   Children,
   isValidElement,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -11,6 +12,15 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import { offlineStore, OfflineStorageError } from '@/lib/offline/store';
 import { DetailsForm } from '@/app/(app)/sessions/[id]/edit/details-form';
+import { AudioMemo } from '@/app/(app)/sessions/[id]/edit/audio-memo';
+import { VoiceRecap } from '@/app/(app)/sessions/[id]/edit/voice-recap';
+import {
+  RecordBoth,
+  SpeechFeedback,
+  SpeechMic,
+  SpeechRecordingBar,
+} from '@/app/(app)/sessions/[id]/edit/speech-recorder';
+import { EMPTY_FILL } from '@/lib/capture/note';
 import { ScanRecovery } from '@/app/(app)/sessions/[id]/edit/scan-recovery';
 import { Textarea } from '@/components/ui/field';
 import { shrinkToJpeg } from '@/lib/browser/image';
@@ -23,10 +33,20 @@ import type { Row } from '@/lib/db/types';
 import { ApiError, apiSend, apiUpload, NetworkError } from '@/lib/http/client';
 
 vi.mock('react', { spy: true });
-const account = vi.hoisted(() => ({ owner: '' }));
+const account = vi.hoisted(() => ({
+  owner: '',
+  picture: undefined as { getTracks: () => { stop: () => void }[] } | undefined,
+  restart: vi.fn(),
+}));
 const advanceRun = vi.hoisted(() => vi.fn());
 vi.mock('@/app/(app)/sessions/[id]/edit/run', () => ({
-  useRun: () => ({ owner: account.owner, next: advanceRun, refresh: router.refresh }),
+  useRun: () => ({
+    owner: account.owner,
+    next: advanceRun,
+    refresh: router.refresh,
+    picture: account.picture,
+    restart: account.restart,
+  }),
 }));
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock('next/navigation', () => ({ useRouter: () => router }));
@@ -70,6 +90,7 @@ function form(
   session: Partial<Row<'sessions'>> = {},
   lookupEnabled = false,
   render = draw,
+  settings: Partial<React.ComponentProps<typeof DetailsForm>> = {},
 ) {
   const props = {
     session: { id: 'fictional-scan', problems: [], ...session } as unknown as Row<'sessions'>,
@@ -83,6 +104,7 @@ function form(
     fastScan,
     aiEnabled: false,
     justRegistered: false,
+    ...settings,
   };
   const fields = elements(
     render(() => {
@@ -122,6 +144,7 @@ function editName(fields: ReturnType<typeof elements>) {
 }
 
 afterEach(() => {
+  account.picture = undefined;
   vi.resetAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -305,7 +328,7 @@ const otherProfile = 'https://www.linkedin.com/in/jo-example';
 
 function liveForm(
   extra: Partial<Row<'sessions'>> = {},
-  { online = true, full = false, denied = false, lookup = false } = {},
+  { online = true, full = false, denied = false, lookup = false, speechEnabled = false } = {},
 ) {
   vi.useFakeTimers();
   const store = new Map<string, string>();
@@ -338,11 +361,13 @@ function liveForm(
   // Drive the form's commits and effects with the existing node renderer.
   const state: unknown[] = [];
   const refs: { current: unknown }[] = [];
+  const callbacks: { fn: unknown; deps: readonly unknown[] }[] = [];
   const effects: { deps?: readonly unknown[]; cleanup?: () => void }[] = [];
   function render<T>(component: () => T): T {
     let stateIndex = 0;
     let refIndex = 0;
     let effectIndex = 0;
+    let callbackIndex = 0;
     const pending: (() => void)[] = [];
     const collect = (effect: () => void | (() => void), deps?: readonly unknown[]) => {
       const slot = effectIndex++;
@@ -358,6 +383,17 @@ function liveForm(
         effects[slot] = { deps, cleanup: effect() || undefined };
       });
     };
+    vi.mocked(useCallback).mockImplementation((fn, deps) => {
+      const slot = callbackIndex++;
+      const previous = callbacks[slot];
+      if (
+        previous?.deps.length === deps.length &&
+        deps.every((value, index) => Object.is(value, previous.deps[index]))
+      )
+        return previous.fn as typeof fn;
+      callbacks[slot] = { fn, deps };
+      return fn;
+    });
     vi.mocked(useEffect).mockImplementation(collect);
     vi.mocked(useLayoutEffect).mockImplementation(collect);
     vi.mocked(useRef).mockImplementation(
@@ -374,6 +410,7 @@ function liveForm(
       ];
     });
     const result = draw(component);
+    vi.mocked(useCallback).mockReset();
     vi.mocked(useEffect).mockReset();
     vi.mocked(useLayoutEffect).mockReset();
     vi.mocked(useRef).mockReset();
@@ -381,7 +418,13 @@ function liveForm(
     pending.forEach((effect) => effect());
     return result;
   }
-  const current = () => form(true, { prospect_name: 'Ada Example', ...extra }, lookup, render);
+  const current = () =>
+    form(true, { prospect_name: 'Ada Example', ...extra }, lookup, render, {
+      speechEnabled,
+      niches: speechEnabled
+        ? [{ name: 'Events', problems: ['Needs a demo', 'Needs samples'] }]
+        : [],
+    });
   const nodes = () => current().fields;
   function click(label: string) {
     const button = nodes().find(({ props }) => props.children === label && props.onClick);
@@ -1015,4 +1058,311 @@ it('offers a single explicit website search only after company changes', () => {
   expect(runIfChanged).toHaveBeenCalledOnce();
   expect(offered()).toBe(false);
   expect(lookup.props.retryInline).toBe(false);
+});
+
+const fakeTranscript = 'Synthetic transcription. They asked for a demo and two samples.';
+const privateNote = 'Synthetic private observation';
+
+function speechForm(online = true, enabled = true, fields: Partial<Row<'sessions'>> = {}) {
+  const mic = { stop: vi.fn() };
+  const camera = { stop: vi.fn() };
+  account.picture = { getTracks: () => [camera] };
+  const rep = liveForm(
+    {
+      prospect_company: 'Example Events',
+      memorable_info: privateNote,
+      custom_problems: 'Previously typed',
+      prospect_email: 'ada@example.test',
+      ...fields,
+    },
+    { online, speechEnabled: enabled },
+  );
+  const microphoneStream = { getTracks: () => [mic] };
+  const getUserMedia = vi.fn().mockResolvedValue(microphoneStream);
+  Object.assign(navigator, { mediaDevices: { getUserMedia } });
+  const starts = vi.fn();
+  let recorderError: (() => void) | undefined;
+  class FakeRecorder {
+    static isTypeSupported = (type: string) => type.startsWith('audio/webm');
+    state = 'inactive';
+    onerror: (() => void) | null = null;
+    onstop: (() => void) | null = null;
+    ondataavailable: ((event: { data: Blob }) => void) | null = null;
+    constructor(stream: unknown, options: MediaRecorderOptions) {
+      expect(stream).toBe(microphoneStream);
+      expect(options).toEqual({ mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 32000 });
+      recorderError = () => this.onerror?.();
+    }
+    start() {
+      this.state = 'recording';
+      starts();
+    }
+    stop() {
+      this.state = 'inactive';
+      void Promise.resolve().then(() => {
+        this.ondataavailable?.({ data: new Blob(['synthetic']) });
+        this.onstop?.();
+      });
+    }
+  }
+  vi.stubGlobal('MediaRecorder', FakeRecorder);
+  vi.mocked(apiUpload).mockResolvedValue({ text: fakeTranscript, speakers: false });
+  vi.mocked(apiSend).mockResolvedValue({
+    ...EMPTY_FILL,
+    niche: 'Events',
+    name: 'Replacement Name',
+    company: 'Replacement Company',
+    problems: ['Needs a demo'],
+    extra: 'Send two samples',
+  });
+  rep.click('Topics');
+  function node<P>(component: (props: P) => ReactNode) {
+    return rep.nodes().find(({ type }) => type === component)?.props as P | undefined;
+  }
+  function control<P>(component: (props: P) => ReactNode, label: string) {
+    const props = node(component);
+    const button =
+      props &&
+      elements(component(props)).find(
+        ({ type, props }) =>
+          type === 'button' && (props['aria-label'] === label || props.children === label),
+      );
+    expect(button, label).toBeTruthy();
+    return button!.props as { onClick: () => void; disabled?: boolean };
+  }
+  function value(id: string) {
+    return rep.nodes().find(({ props }) => props.id === id)?.props.value;
+  }
+  const start = () => control(SpeechMic, 'Record a recap').onClick();
+  const stop = () => control(SpeechRecordingBar, 'Stop recording').onClick();
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+  return {
+    rep,
+    mic,
+    camera,
+    getUserMedia,
+    starts,
+    node,
+    control,
+    value,
+    start,
+    stop,
+    settle,
+    recorderError: () => recorderError?.(),
+  };
+}
+
+it('records with a single tap, rejects a double tap and applies and undoes just the proposed fields', async () => {
+  const ui = speechForm();
+  const click = ui.control(SpeechMic, 'Record a recap').onClick;
+  click();
+  click();
+  await ui.settle();
+  expect(ui.starts).toHaveBeenCalledOnce();
+  expect(ui.getUserMedia).toHaveBeenCalledExactlyOnceWith({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    video: false,
+  });
+  ui.stop();
+  expect(ui.mic.stop).toHaveBeenCalledOnce();
+  expect(ui.camera.stop).not.toHaveBeenCalled();
+  expect(account.restart).not.toHaveBeenCalled();
+  await ui.settle();
+  expect(ui.value('quick-note')).toBe('Previously typed\nSend two samples');
+  expect(ui.rep.nodes().some(({ props }) => props['aria-label'] === 'Remove Needs a demo')).toBe(
+    true,
+  );
+  const [, form] = vi.mocked(apiUpload).mock.calls[0]!;
+  expect(form).toBeInstanceOf(FormData);
+  expect((form as FormData).get('keyterms')).toBe(
+    JSON.stringify(['Ada Example', 'Example Events', 'Needs a demo', 'Needs samples']),
+  );
+  expect((form as FormData).get('mode')).toBe('recap');
+  expect(JSON.stringify(vi.mocked(apiSend).mock.calls)).not.toContain(privateNote);
+  expect(ui.value('name')).toBe('Ada Example');
+  expect(ui.value('company')).toBe('Example Events');
+  expect(ui.value('quick-note')).not.toContain(fakeTranscript);
+  ui.control(SpeechFeedback, 'Undo').onClick();
+  expect(ui.value('quick-note')).toBe('Previously typed');
+  expect(ui.rep.nodes().some(({ props }) => props['aria-label'] === 'Remove Needs a demo')).toBe(
+    false,
+  );
+});
+
+it('drops Undo after a rep edit and opens a failed extraction for explicit append', async () => {
+  const ui = speechForm();
+  ui.start();
+  await ui.settle();
+  ui.stop();
+  await ui.settle();
+  ui.rep.edit('quick-note', 'Edited after speech');
+  expect(ui.node(SpeechFeedback)?.undo).toBeUndefined();
+
+  vi.mocked(apiSend).mockRejectedValueOnce(new Error('synthetic failure'));
+  ui.start();
+  await ui.settle();
+  ui.stop();
+  await ui.settle();
+  const result = elements(SpeechFeedback(ui.node(SpeechFeedback)!));
+  expect(result.find(({ type }) => type === 'details')?.props.open).toBe(true);
+  expect(ui.value('quick-note')).toBe('Edited after speech');
+  ui.control(SpeechFeedback, 'Use my words').onClick();
+  expect(ui.value('quick-note')).toBe('Edited after speech\n' + fakeTranscript);
+  expect(ui.control(SpeechFeedback, 'Use my words').disabled).toBe(true);
+});
+
+it('leaves typed text intact when the proposed addition would exceed the discussion limit', async () => {
+  const ui = speechForm();
+  const full = 'a'.repeat(995);
+  ui.rep.edit('quick-note', full);
+  ui.start();
+  await ui.settle();
+  ui.stop();
+  await ui.settle();
+  expect(ui.value('quick-note')).toBe(full);
+  expect(ui.control(SpeechFeedback, 'Use my words').disabled).toBe(true);
+});
+
+it('shows one sentence after microphone denial and allows retrying recording', async () => {
+  const ui = speechForm();
+  ui.getUserMedia.mockRejectedValueOnce(new DOMException('made up reason', 'NotAllowedError'));
+  ui.start();
+  await ui.settle();
+  expect(ui.node(SpeechFeedback)?.recorder.phase).toEqual({
+    kind: 'message',
+    message: 'Microphone access was denied.',
+  });
+  ui.start();
+  await ui.settle();
+  expect(ui.starts).toHaveBeenCalledOnce();
+  ui.rep.unmount();
+  expect(ui.mic.stop).toHaveBeenCalledOnce();
+  expect(ui.camera.stop).not.toHaveBeenCalled();
+});
+
+it.each(['hidden', 'error', 'sign-out'] as const)(
+  'releases the microphone on %s',
+  async (event) => {
+    const ui = speechForm();
+    ui.start();
+    await ui.settle();
+    if (event === 'hidden') {
+      Object.assign(ui.rep.doc, { hidden: true });
+      ui.rep.doc.dispatchEvent(new Event('visibilitychange'));
+    } else if (event === 'error') ui.recorderError();
+    else window.dispatchEvent(new Event('insignar:capture-closed'));
+    await ui.settle();
+    expect(ui.mic.stop).toHaveBeenCalledOnce();
+    expect(ui.camera.stop).not.toHaveBeenCalled();
+    expect(account.restart).not.toHaveBeenCalled();
+    expect(apiUpload).not.toHaveBeenCalled();
+  },
+);
+
+it('stops a permission request that resolves after the old person unmounts', async () => {
+  const ui = speechForm();
+  const permission = Promise.withResolvers<{ getTracks: () => { stop: () => void }[] }>();
+  ui.getUserMedia.mockReturnValueOnce(permission.promise);
+  ui.start();
+  ui.rep.unmount();
+  permission.resolve({ getTracks: () => [ui.mic] });
+  await ui.settle();
+  expect(ui.starts).not.toHaveBeenCalled();
+  expect(ui.mic.stop).toHaveBeenCalledOnce();
+});
+
+it.each(['save', 'change person'] as const)(
+  'drops a late extraction when the rep chooses to %s',
+  async (action) => {
+    const ui = speechForm();
+    const late = Promise.withResolvers<object>();
+    vi.mocked(apiSend).mockReturnValueOnce(late.promise);
+    ui.start();
+    await ui.settle();
+    ui.stop();
+    await ui.settle();
+    const signal = vi.mocked(apiSend).mock.calls[0]?.[3]?.signal;
+    expect(signal?.aborted).toBe(false);
+    if (action === 'save') {
+      ui.rep.click('Save');
+      expect(vi.mocked(apiSend).mock.calls[1]?.[0]).toBe('/api/sessions/fictional-scan');
+    } else ui.rep.unmount();
+    expect(signal?.aborted).toBe(true);
+    late.resolve({ ...EMPTY_FILL, extra: 'Late from the previous person' });
+    await ui.settle();
+    expect(ui.value('quick-note')).toBe('Previously typed');
+    if (action === 'change person') {
+      const next = speechForm(true, true, { id: 'fictional-next', custom_problems: 'Next lead' });
+      expect(next.value('quick-note')).toBe('Next lead');
+    }
+  },
+);
+
+it('retries only the in-memory upload and drops it on Delete', async () => {
+  const ui = speechForm();
+  vi.mocked(apiUpload).mockRejectedValue(new NetworkError(false));
+  ui.start();
+  await ui.settle();
+  ui.stop();
+  await ui.settle();
+  expect(ui.node(SpeechFeedback)?.recorder.phase.kind).toBe('retry');
+  ui.control(SpeechFeedback, 'Try again').onClick();
+  await ui.settle();
+  const [first, second] = vi.mocked(apiUpload).mock.calls;
+  expect(await ((first![1] as FormData).get('audio') as File).text()).toBe(
+    await ((second![1] as FormData).get('audio') as File).text(),
+  );
+  ui.control(SpeechFeedback, 'Delete').onClick();
+  await ui.settle();
+  expect(ui.node(SpeechFeedback)?.recorder.phase.kind).toBe('idle');
+  expect(ui.rep.write).not.toHaveBeenCalledWith(
+    expect.anything(),
+    expect.stringContaining('synthetic'),
+  );
+});
+
+it('requires consent, auto-stops both mode at three minutes and never offers to append its transcript', async () => {
+  const ui = speechForm();
+  ui.rep.click('More');
+  const row = ui.node(RecordBoth)!;
+  const refused = draw(() => RecordBoth(row));
+  expect(elements(refused).find(({ props }) => props.children === 'Start')?.props.disabled).toBe(
+    true,
+  );
+  await row.recorder.start('both', false);
+  expect(ui.getUserMedia).not.toHaveBeenCalled();
+  vi.mocked(useState).mockReturnValueOnce([true, vi.fn()]);
+  const consented = draw(() => RecordBoth(row));
+  (
+    elements(consented).find(({ props }) => props.children === 'Start')!.props.onClick as () => void
+  )();
+  await ui.settle();
+  await vi.advanceTimersByTimeAsync(179_999);
+  expect(ui.mic.stop).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(ui.mic.stop).toHaveBeenCalledOnce();
+  expect((vi.mocked(apiUpload).mock.calls[0]?.[1] as FormData).get('mode')).toBe('both');
+  const feedback = elements(SpeechFeedback(ui.node(SpeechFeedback)!));
+  expect(feedback.some(({ props }) => props.children === 'Use my words')).toBe(false);
+});
+
+it('auto-stops recap after one minute and falls back to browser dictation after a 501', async () => {
+  const ui = speechForm();
+  vi.mocked(apiUpload).mockRejectedValueOnce(new ApiError(501, 'speech_not_configured'));
+  ui.start();
+  await ui.settle();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(ui.mic.stop).toHaveBeenCalledOnce();
+  expect(ui.node(SpeechMic)).toBeUndefined();
+  expect(ui.node(VoiceRecap)).toBeDefined();
+});
+
+it('keeps browser dictation and AudioMemo when speech is off, and shows neither offline', () => {
+  const off = speechForm(true, false);
+  expect(off.node(VoiceRecap)).toBeDefined();
+  expect(off.node(AudioMemo)).toBeDefined();
+  expect(off.node(SpeechMic)).toBeUndefined();
+  const offline = speechForm(false, false);
+  expect(offline.node(VoiceRecap)).toBeUndefined();
+  expect(offline.node(AudioMemo)).toBeUndefined();
 });

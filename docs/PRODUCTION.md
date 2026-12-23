@@ -35,6 +35,7 @@ Long-term fix: move Supabase and Vercel functions to London (`eu-west-2` / `lhr1
 ## Working rules that came out of the 2026-10-30/31 handover
 
 - Claude covered Aasir's merge and deploy duty on those two days only, with a per-action log in Obsidian; merges need Zaid's explicit yes each time. Vercel settings are never changed without asking. Preview builds fail by design until `NEXT_PUBLIC_APP_URL` is set for previews; `verify` is the check that matters.
+- Voice recaps and consented conversation recording use optional `MODEL_SPEECH` and `MODEL_SPEECH_FALLBACK` ids. Real ids require `MODEL_PROVIDER=openrouter` and `MODEL_API_KEY`. A blank or `mock` primary keeps browser dictation. Choose models that support keyterms and diarization when recording both people.
 - Scan and lookups need `MODEL_VISION` and a search key; locally the throwaway test reps and a mock search are used, never real accounts.
 
 ## Open items

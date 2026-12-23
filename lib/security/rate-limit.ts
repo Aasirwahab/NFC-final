@@ -63,6 +63,7 @@ export const LIMITS = {
   /** POST /api/insignar/pilot: requests whose body does not parse, per IP. */
   pilotMalformed: { tokens: 20, window: '1 h' },
   /** Photographing a business card: its own budget, so lookups as you type never block a scan. */
+  speech: { tokens: 20, window: '10 m' },
   cardScan: { tokens: 20, window: '10 m' },
   /** Best-effort browser timing, in its own per-rep bucket. */
   timing: { tokens: 60, window: '1 m' },

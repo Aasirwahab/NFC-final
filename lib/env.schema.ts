@@ -90,6 +90,8 @@ export const serverEnvSchema = z
      * research pass — but not a cheaper pitch model" as a margin lever.
      */
     MODEL_RESEARCH: blankAsUnset(z.string().optional()),
+    MODEL_SPEECH: blankAsUnset(z.string().optional()),
+    MODEL_SPEECH_FALLBACK: blankAsUnset(z.string().optional()),
     MODEL_NOTE: blankAsUnset(z.string().optional()),
     MODEL_PLAN: blankAsUnset(z.string().optional()),
     MODEL_REWRITE: blankAsUnset(z.string().optional()),
@@ -315,6 +317,8 @@ export const serverEnvSchema = z
       vars.MODEL_RESEARCH,
       vars.MODEL_VISION,
       vars.MODEL_SCAN_FALLBACK,
+      vars.MODEL_SPEECH,
+      vars.MODEL_SPEECH_FALLBACK,
       vars.MODEL_NOTE,
       vars.MODEL_PLAN,
       vars.MODEL_REWRITE,
@@ -324,11 +328,20 @@ export const serverEnvSchema = z
         code: 'custom',
         path: ['MODEL_API_KEY'],
         message:
-          'required when a scan, note, research, plan, pitch, chat or rewrite model is a real model id',
+          'required when a scan, speech, note, research, plan, pitch, chat or rewrite model is a real model id',
       });
     }
 
     if (vars.MODEL_PROVIDER === 'gateway') {
+      for (const key of ['MODEL_SPEECH', 'MODEL_SPEECH_FALLBACK'] as const) {
+        if (vars[key] && vars[key] !== 'mock') {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'a real speech model requires MODEL_PROVIDER=openrouter',
+          });
+        }
+      }
       for (const key of thinkingKeys) {
         if (vars[key] !== 'default') {
           ctx.addIssue({
