@@ -17,6 +17,7 @@ export const DAILY_BUDGETS = {
   /** Photographed business cards (vision model). */
   cardScan: { limit: 60, label: 'card scans' },
   /** Dictated or typed notes read by the chat model. */
+  speech: { limit: 80, label: 'voice recaps' },
   noteReading: { limit: 120, label: 'reading notes' },
   /** Company website and LinkedIn searches (paid search calls). */
   lookups: { limit: 200, label: 'searches' },
@@ -55,6 +56,7 @@ export function limitMessage(name: BudgetName): string {
  */
 const REP_FALLBACK: ReadonlySet<BudgetName> = new Set<BudgetName>([
   'cardScan',
+  'speech',
   'noteReading',
   'lookups',
   'playbookDraft',

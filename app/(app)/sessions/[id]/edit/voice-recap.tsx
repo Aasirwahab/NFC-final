@@ -1,4 +1,6 @@
 'use client';
+import { Mic } from 'lucide-react';
+import { CLOSED } from '@/lib/capture/phone-owner';
 import s from './session.module.css';
 import { useEffect, useRef, useState } from 'react';
 
@@ -45,8 +47,10 @@ export function VoiceRecap({
       }
     }
     document.addEventListener('visibilitychange', hidden);
+    window.addEventListener(CLOSED, cancel);
     return () => {
       document.removeEventListener('visibilitychange', hidden);
+      window.removeEventListener(CLOSED, cancel);
       cancel();
     };
   }, []);
@@ -107,8 +111,8 @@ export function VoiceRecap({
         }
       }}
     >
-      <summary aria-label="Dictate a recap" className={s.mic}>
-        ●
+      <summary aria-label="Record a recap" className={s.mic}>
+        <Mic size={22} aria-hidden="true" />
       </summary>
       <div className={s.dictate}>
         <p>

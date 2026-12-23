@@ -4,6 +4,8 @@ const stepNames = [
   'rate_limit',
   'budget',
   'vision',
+  'primary',
+  'fallback',
   'validate',
   'lookup',
   'save',

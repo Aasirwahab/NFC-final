@@ -102,9 +102,10 @@ export default function PrivacyPage() {
       <Section title="Where it comes from">
         <ul className="list-disc space-y-1.5 pl-5">
           <li>
-            <strong>The conversation.</strong> The person you met typed or dictated what you told
-            them. A language model provider reads that one line to suggest which fields to fill in;
-            we ask for it not to be kept or used for training.
+            <strong>The conversation.</strong> The person you met may type a note, record a short
+            spoken recap, or, if you agreed, record the conversation itself. A speech provider turns
+            recordings into text, and a language model can suggest which fields to fill in. We ask
+            the providers for no retention and no training, and INSIGNAR does not keep the audio.
           </li>
           <li>
             <strong>A public web search.</strong> They may have searched the web for your name and

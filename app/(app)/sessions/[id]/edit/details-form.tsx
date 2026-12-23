@@ -27,6 +27,15 @@ import { ScanRecovery } from './scan-recovery';
 import { forgetScan } from '@/lib/browser/scan-backup';
 import { AudioMemo } from './audio-memo';
 import { VoiceRecap } from './voice-recap';
+import {
+  appendSpeechText,
+  RecordBoth,
+  SpeechFeedback,
+  SpeechMic,
+  SpeechRecordingBar,
+  speechKeyterms,
+  useSpeechRecorder,
+} from './speech-recorder';
 import { conversation, nextQuestion } from '@/lib/domain/conversation';
 import { LinkedInScanDesk } from '@/components/scan-desk';
 import { ShowQr } from '@/components/show-qr';
@@ -131,6 +140,7 @@ function LeadDetailsForm({
   fastScan = false,
   timingsEnabled,
   aiEnabled,
+  speechEnabled = false,
   justRegistered,
   reach,
   lead,
@@ -165,6 +175,7 @@ function LeadDetailsForm({
   fastScan?: boolean;
   timingsEnabled?: boolean;
   aiEnabled: boolean;
+  speechEnabled?: boolean;
   justRegistered: boolean;
   /** The "Reach by" follow-up block; when present it replaces the channel shortcut icons. */
   reach?: React.ReactNode;
@@ -820,6 +831,85 @@ function LeadDetailsForm({
       ? `${label} ✓ card`
       : label;
 
+  const extractionNiches = noteNiches(niches, fallbackProblems);
+  const [speechUndo, setSpeechUndo] = useState<{
+    before: Pick<CaptureDraft, 'name' | 'company' | 'problems' | 'customProblems'>;
+    niches: string[];
+    after: string;
+  } | null>(null);
+
+  function applyNoteFill(fill: NoteFill, fromSpeech = false) {
+    const current = latest.current;
+    const nextName = current.name.trim() ? current.name : fill.name || current.name;
+    const nextCompany = current.company.trim() ? current.company : fill.company || current.company;
+    // Never swap a niche the rep already worked in.
+    const swap = fill.niche && fill.niche !== FALLBACK_NICHE && current.problemCount === 0;
+    const nextNiches = swap ? [fill.niche!] : current.selectedNiches;
+    const visible = chipProblemsForAll(niches, nextNiches, fallbackProblems);
+    const merged = mergeNoteProblems(current.problems, fill.problems, visible);
+    const nextProblems = fill.problems.length > 0 ? merged.problems : current.problems;
+    const appended =
+      fromSpeech && fill.extra ? appendSpeechText(current.customProblems, fill.extra) : '';
+    const nextNote = appended && appended.length <= 1000 ? appended : current.customProblems;
+    const next = {
+      name: nextName,
+      company: nextCompany,
+      niche: joinNiches(nextNiches),
+      problems: nextProblems,
+      customProblems: nextNote,
+    };
+    const after = JSON.stringify({ ...draftNow, ...next });
+    const changed = after !== formRef.current;
+
+    if (nextName !== current.name) setName(nextName);
+    if (nextCompany !== current.company) setCompany(nextCompany);
+    if (swap) setSelectedNiches(nextNiches);
+    if (fill.problems.length > 0) setProblems(nextProblems);
+    if (nextNote !== current.customProblems) setCustomProblems(nextNote);
+    if (fromSpeech && changed) {
+      setSpeechUndo({
+        before: {
+          name: current.name,
+          company: current.company,
+          problems: current.problems,
+          customProblems: current.customProblems,
+        },
+        niches: current.selectedNiches,
+        after,
+      });
+    }
+    return { added: merged.added, changed };
+  }
+
+  const speech = useSpeechRecorder({
+    enabled: speechEnabled,
+    editing,
+    online,
+    blocked: saving || leaving || !!run?.busy,
+    keyterms: speechKeyterms(
+      name,
+      company,
+      niches.flatMap((entry) => entry.problems),
+    ),
+    niches: extractionNiches,
+    onFill: (fill) => applyNoteFill(fill, true).changed,
+    onReset: () => setSpeechUndo(null),
+  });
+  const canUndoSpeech = speechUndo?.after === formJson;
+  useLayoutEffect(() => {
+    if (speechUndo && !canUndoSpeech) startTransition(() => setSpeechUndo(null));
+  }, [speechUndo, canUndoSpeech]);
+  function undoSpeech() {
+    if (!speechUndo || formRef.current !== speechUndo.after) return;
+    const { before } = speechUndo;
+    setName(before.name);
+    setCompany(before.company);
+    setSelectedNiches(speechUndo.niches);
+    setProblems(before.problems);
+    setCustomProblems(before.customProblems);
+    speech.cancel();
+  }
+
   function toggleProblem(problem: string) {
     setProblems((current) => {
       if (current.includes(problem)) return current.filter((p) => p !== problem);
@@ -854,6 +944,7 @@ function LeadDetailsForm({
       leavingRef.current ||
       Boolean((window as { insignarClosing?: boolean }).insignarClosing);
     if (busyRef.current || (typeof window !== 'undefined' && departed())) return;
+    if (!automatic) speech.cancel();
     const invalid = leadSaveError({
       ...draftNow,
       note: memorable,
@@ -916,6 +1007,7 @@ function LeadDetailsForm({
       qrSave.current = null;
     }
     setLinkedinNotice(null);
+    if (automatic) speech.cancel();
     const sent = formJson;
     const sentDraft = draftNow;
     // Another tab may write a newer draft to the same key while this save is in flight.
@@ -1111,6 +1203,7 @@ function LeadDetailsForm({
   // local draft is forgotten so it cannot come back on a card that is gone.
   async function leaveAfter(work: () => Promise<unknown>, failure: string) {
     if (leavingRef.current) return;
+    speech.cancel();
     leavingRef.current = true;
     setLeaving(true);
     (window as { insignarClosing?: boolean }).insignarClosing = true;
@@ -1278,7 +1371,14 @@ function LeadDetailsForm({
     </>
   );
   const today = (
-    <Link className={s.pill} href="/dashboard" onClick={run?.finish}>
+    <Link
+      className={s.pill}
+      href="/dashboard"
+      onClick={() => {
+        speech.cancel();
+        run?.finish();
+      }}
+    >
       ‹ Today
     </Link>
   );
@@ -1288,7 +1388,10 @@ function LeadDetailsForm({
     if (dirty) {
       setEditing(true);
       void save('preview');
-    } else router.push('/sessions/' + session.id + '/preview');
+    } else {
+      speech.cancel();
+      router.push('/sessions/' + session.id + '/preview');
+    }
   };
   const photoActions = (
     <KeptPhotos
@@ -1310,6 +1413,12 @@ function LeadDetailsForm({
     />
   );
   const titleLine = memorable.match(/^Job title: (.*)$/m);
+  const recordingBar =
+    speech.phase.kind === 'recording' ? (
+      <div className={s.recordingBanner}>
+        <SpeechRecordingBar recorder={speech} />
+      </div>
+    ) : null;
   return (
     <div data-reach-host className={s.root}>
       {!capturing && (
@@ -1464,11 +1573,20 @@ function LeadDetailsForm({
         </div>
       )}
       <div hidden={!editing} inert={run?.busy} className={s.capture}>
+        {speech.phase.kind === 'recording' &&
+          (speech.phase.mode === 'both' || !topics) &&
+          recordingBar}
         <header className={s.top}>
           {capturing ? (
             today
           ) : (
-            <button className={s.pill} onClick={() => setEditing(false)}>
+            <button
+              className={s.pill}
+              onClick={() => {
+                speech.cancel();
+                setEditing(false);
+              }}
+            >
               ‹ Lead
             </button>
           )}
@@ -1756,12 +1874,24 @@ function LeadDetailsForm({
               placeholder="Speak or type"
               dir="auto"
             />
-            <VoiceRecap
-              visible={topics && editing}
+            {speech.available ? (
+              speech.phase.kind === 'recording' && speech.phase.mode === 'recap' ? (
+                <SpeechRecordingBar recorder={speech} />
+              ) : online ? (
+                <SpeechMic recorder={speech} />
+              ) : null
+            ) : online && topics && editing && !saving ? (
+              <VoiceRecap note={customProblems} append={setCustomProblems} />
+            ) : null}
+          </div>
+          {speech.available && (
+            <SpeechFeedback
+              recorder={speech}
               note={customProblems}
               append={setCustomProblems}
+              undo={canUndoSpeech ? undoSpeech : undefined}
             />
-          </div>
+          )}
           {picked.length
             ? picked.map((x, i) => (
                 <div className={s.pick} key={x}>
@@ -1835,11 +1965,23 @@ function LeadDetailsForm({
                 Saved <bdi>{run.notice.name}</bdi>
               </span>{' '}
               ·{' '}
-              <button disabled={run.busy || saving} onClick={run.undo}>
+              <button
+                disabled={run.busy || saving}
+                onClick={() => {
+                  speech.cancel();
+                  run.undo();
+                }}
+              >
                 Undo
               </button>{' '}
               ·{' '}
-              <a href={'/sessions/' + run.notice.id + '/edit'} onClick={run.finish}>
+              <a
+                href={'/sessions/' + run.notice.id + '/edit'}
+                onClick={() => {
+                  speech.cancel();
+                  run.finish();
+                }}
+              >
                 Open
               </a>
             </div>
@@ -1883,10 +2025,15 @@ function LeadDetailsForm({
             )}
           </div>
         </footer>
-        <Sheet open={sheet === 'type'} close={close} title="Who is it?">
+        <Sheet recording={recordingBar} open={sheet === 'type'} close={close} title="Who is it?">
           {sheet === 'type' && row}
         </Sheet>
-        <Sheet open={sheet === 'link'} close={close} title="Their LinkedIn link">
+        <Sheet
+          recording={recordingBar}
+          open={sheet === 'link'}
+          close={close}
+          title="Their LinkedIn link"
+        >
           <Field
             label={linkedin.trim() ? 'LinkedIn ✓' : 'LinkedIn'}
             htmlFor="linkedin"
@@ -1934,6 +2081,7 @@ function LeadDetailsForm({
           </Field>
         </Sheet>
         <Sheet
+          recording={recordingBar}
           open={sheet === 'own'}
           close={close}
           title="In your words"
@@ -1954,7 +2102,7 @@ function LeadDetailsForm({
             onChange={(e) => setOwn(e.target.value)}
           />
         </Sheet>
-        <Sheet open={sheet === 'more'} close={close} title="More">
+        <Sheet recording={recordingBar} open={sheet === 'more'} close={close} title="More">
           <Field label="WhatsApp or phone" htmlFor="phone">
             <Input
               id="phone"
@@ -2087,30 +2235,25 @@ function LeadDetailsForm({
               ))}
             </select>
           </label>
-          <AudioMemo visible={sheet === 'more'} key={`memo-${session.id}`} />
+          {speech.available ? (
+            online &&
+            sheet === 'more' && (
+              <RecordBoth
+                recorder={speech}
+                began={() => {
+                  setTopics(true);
+                  close();
+                }}
+              />
+            )
+          ) : online ? (
+            <AudioMemo visible={sheet === 'more'} key={`memo-${session.id}`} />
+          ) : null}
           <NoteBox
             enabled={aiEnabled}
             value={customProblems}
-            niches={noteNiches(niches, fallbackProblems)}
-            onFill={(fill): number => {
-              const fillIfEmpty = (value: string) => (current: string) =>
-                current.trim() ? current : value;
-              if (fill.name) setName(fillIfEmpty(fill.name));
-              if (fill.company) setCompany(fillIfEmpty(fill.company));
-              // Never swap a niche the rep already worked in.
-              const swap =
-                fill.niche && fill.niche !== FALLBACK_NICHE && latest.current.problemCount === 0;
-              if (swap) setSelectedNiches([fill.niche!]);
-              // Only problems whose chip will be on screen may be ticked, five at most.
-              const visible = chipProblemsForAll(
-                niches,
-                swap ? [fill.niche!] : latest.current.selectedNiches,
-                fallbackProblems,
-              );
-              const merged = mergeNoteProblems(latest.current.problems, fill.problems, visible);
-              if (fill.problems.length > 0) setProblems(merged.problems);
-              return merged.added;
-            }}
+            niches={extractionNiches}
+            onFill={(fill) => applyNoteFill(fill).added}
           />
           {niches.length > 1 ? (
             <fieldset>
@@ -2267,6 +2410,7 @@ function LeadDetailsForm({
           {error && <p role="alert">{error}</p>}
         </Sheet>
         <Sheet
+          recording={recordingBar}
           open={!!contactPrompt && !reachable}
           close={() => setContactPrompt(null)}
           title="How can you reach them?"
@@ -2329,6 +2473,7 @@ function Sheet({
   close,
   done,
   plain,
+  recording,
 }: {
   open: boolean;
   title: string;
@@ -2336,6 +2481,7 @@ function Sheet({
   close: () => void;
   done?: () => void;
   plain?: boolean;
+  recording?: React.ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -2357,6 +2503,7 @@ function Sheet({
       }}
     >
       <div className={s.stack}>
+        {open && recording}
         <b>{title}</b>
         {children}
         {!plain && (
@@ -2892,7 +3039,7 @@ function NoteBox({
     setMessage(null);
     try {
       const fill = await apiSend<NoteFill>('/api/capture/note', 'POST', {
-        line: asked.slice(0, 600),
+        line: asked.slice(0, 4000),
         niches,
       });
       if (stale()) return;

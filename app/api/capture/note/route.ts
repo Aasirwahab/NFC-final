@@ -6,7 +6,7 @@ import { extractNote } from '@/lib/capture/note';
 import { checkRateLimit } from '@/lib/security/rate-limit';
 
 const bodySchema = z.object({
-  line: z.string().trim().min(3).max(600),
+  line: z.string().trim().min(3).max(4000),
   niches: z
     .array(
       z.object({
@@ -40,6 +40,7 @@ export const POST = withRep(async (rep, request) => {
       model: note.model,
       line: parsed.data.line,
       niches: parsed.data.niches,
+      signal: request.signal,
     });
     return json(fill);
   } catch (error) {

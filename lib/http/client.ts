@@ -206,14 +206,21 @@ export function apiSend<T>(
 }
 
 /**
- * POST a binary body (a photo) to a same-origin endpoint. Throws ApiError on non-2xx, and
+ * POST a binary body or a multipart form to a same-origin endpoint. Throws ApiError on non-2xx, and
  * NetworkError on no signal or a missed deadline (60s unless `timeoutMs` says otherwise).
  */
-export function apiUpload<T>(path: string, body: Blob, options?: RequestOptions): Promise<T> {
+export function apiUpload<T>(
+  path: string,
+  body: Blob | FormData,
+  options?: RequestOptions,
+): Promise<T> {
   return withDeadline({ timeoutMs: DEFAULT_UPLOAD_TIMEOUT_MS, ...options }, async (signal) => {
     const response = await apiFetch(path, {
       method: 'POST',
-      headers: { 'content-type': body.type || 'application/octet-stream' },
+      headers:
+        body instanceof Blob
+          ? { 'content-type': body.type || 'application/octet-stream' }
+          : undefined,
       body,
       signal,
     });

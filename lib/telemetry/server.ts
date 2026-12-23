@@ -4,7 +4,7 @@ import { env } from '@/lib/env';
 import { startTimer } from './timer';
 import type { ClientTiming } from './schema';
 
-const journeys = ['scan', 'save', 'linkedin_lookup'] as const;
+const journeys = ['scan', 'speech', 'save', 'linkedin_lookup'] as const;
 type Journey = (typeof journeys)[number];
 type RequestTimer = Pick<ReturnType<typeof startTimer>, 'step' | 'endStep'> & {
   model(id: string): void;

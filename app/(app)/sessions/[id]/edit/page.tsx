@@ -1,3 +1,4 @@
+import { speechModel } from '@/lib/capture/speech';
 import { conversation } from '@/lib/domain/conversation';
 import { ProspectRequestInbox } from '@/components/prospect-request-inbox';
 import { latestRequestStatus, listProspectRequests } from '@/lib/db/requests';
@@ -470,6 +471,7 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
       scanEnabled={visionModel() !== null}
       fastScan={visionModel('fallback') !== null}
       aiEnabled={!chatUsesMock('note')}
+      speechEnabled={speechModel() !== null}
       justRegistered={registered === '1'}
     >
       {requestStatus?.status === 'done' || requestStatus?.status === 'withdrawn' ? (

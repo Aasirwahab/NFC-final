@@ -352,3 +352,25 @@ it('keeps the calibrated default and treats a mock fallback as unset', () => {
     }).success,
   ).toBe(true);
 });
+
+it('keeps speech optional, and requires an OpenRouter key for either real speech model', () => {
+  const unset = serverEnvSchema.parse({
+    ...valid,
+    MODEL_SPEECH: '',
+    MODEL_SPEECH_FALLBACK: 'mock',
+  });
+  expect(unset.MODEL_SPEECH).toBeUndefined();
+  expect(unset.MODEL_SPEECH_FALLBACK).toBe('mock');
+  for (const key of ['MODEL_SPEECH', 'MODEL_SPEECH_FALLBACK']) {
+    const configured = { ...valid, [key]: 'test/speech' };
+    const invalid = serverEnvSchema.safeParse(configured);
+    expect(invalid.error?.issues.map((issue) => issue.path[0])).toEqual(['MODEL_API_KEY', key]);
+    expect(
+      serverEnvSchema.safeParse({
+        ...configured,
+        MODEL_API_KEY: 'fake',
+        MODEL_PROVIDER: 'openrouter',
+      }).success,
+    ).toBe(true);
+  }
+});

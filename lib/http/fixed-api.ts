@@ -34,6 +34,7 @@ export async function callFixedApi(input: {
   body?: unknown;
   timeoutMs: number;
   signal?: AbortSignal;
+  redirect?: 'error';
   /** `text` for APIs that do not answer in JSON. Default `json`. */
   responseType?: 'json' | 'text';
 }): Promise<unknown> {
@@ -54,6 +55,7 @@ export async function callFixedApi(input: {
       body: input.body === undefined ? undefined : JSON.stringify(input.body),
       signal: input.signal ? AbortSignal.any([input.signal, timeout]) : timeout,
       cache: 'no-store',
+      redirect: input.redirect,
     });
   } catch (error) {
     const timedOut = error instanceof Error && error.name === 'TimeoutError';
