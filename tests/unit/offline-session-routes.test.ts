@@ -125,3 +125,38 @@ it.each([
     expect(await result.json()).toEqual({ error });
   },
 );
+
+it('returns the rep’s current fields on a stale online edit', async () => {
+  const current = { details_revision: 2, prospect_name: 'Newer' };
+  const query = {
+    select: () => query,
+    eq: () => query,
+    is: () => query,
+    maybeSingle: async () => ({ data: current, error: null }),
+  };
+  m.from.mockReturnValue(query);
+  m.rpc.mockImplementation(async (_name, args) =>
+    args.p_expected_revision === 1
+      ? { data: null, error: { code: 'P5A03' } }
+      : { data: { id }, error: null },
+  );
+  const response = await PATCH(
+    new Request('http://localhost/api/sessions/' + id, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        edit: { ...offline, expected_revision: 1 },
+        custom_problems: 'Topic',
+      }),
+    }),
+    context,
+  );
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({ error: 'lead_changed', current });
+  expect(m.rpc).toHaveBeenCalledWith(
+    'save_session_details',
+    expect.objectContaining({
+      p_expected_revision: 1,
+      p_offline_save_id: token,
+    }),
+  );
+});

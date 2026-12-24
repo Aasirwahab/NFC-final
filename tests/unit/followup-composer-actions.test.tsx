@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   states: [] as unknown[],
@@ -10,6 +10,9 @@ const m = vi.hoisted(() => ({
 }));
 vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
+  useEffectEvent: (fn: unknown) => fn,
+  useContext: () => 'follow',
+  useLayoutEffect: () => undefined,
   useEffect: (effect: () => void) => {
     if (!m.effectRun) {
       m.effectRun = true;
@@ -110,44 +113,121 @@ beforeEach(() => {
   m.refs = [];
   m.effectRun = false;
   m.send.mockReset();
+  vi.stubGlobal('window', {
+    location: {
+      href: '',
+      assign(href: string) {
+        this.href = href;
+      },
+    },
+  });
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }));
 });
+afterEach(() => vi.unstubAllGlobals());
 
-it('copies during the tap before checking, then opens LinkedIn in a new tab', async () => {
+it('copies and opens LinkedIn in the tap before recording the hand-off', async () => {
   const copy = vi.fn().mockResolvedValue(undefined);
-  const open = vi.fn();
+  const popup = { opener: {} };
+  const open = vi.fn(() => popup);
   vi.stubGlobal('navigator', { clipboard: { writeText: copy } });
   vi.stubGlobal('window', { open });
-  m.send.mockResolvedValueOnce({ contacts }).mockResolvedValueOnce({ id: 'h', contacts });
+  m.send
+    .mockResolvedValueOnce({ contacts, ask: null })
+    .mockResolvedValueOnce({ id: 'h', contacts });
   button(render({ initialChannel: 'linkedin' }), 'Get LinkedIn ready')!();
   await tick();
   button(render({ initialChannel: 'linkedin' }), 'Copy & open LinkedIn')!();
   expect(copy).toHaveBeenCalledWith('Hello Sam');
+  expect(open).toHaveBeenCalledExactlyOnceWith(contacts.linkedin, '_blank');
+  expect(popup.opener).toBeNull();
   expect(copy.mock.invocationCallOrder[0]!).toBeLessThan(m.send.mock.invocationCallOrder[1]!);
+  expect(open.mock.invocationCallOrder[0]!).toBeLessThan(m.send.mock.invocationCallOrder[1]!);
   await tick();
-  expect(open).toHaveBeenCalledWith(contacts.linkedin, '_blank', 'noopener');
   vi.unstubAllGlobals();
 });
 
-it('copies SMS text before the hand-off request', async () => {
+it('shows a plain link and records nothing when LinkedIn is blocked', async () => {
+  vi.stubGlobal('window', { open: vi.fn(() => null) });
+  vi.stubGlobal('navigator', {});
+  m.send.mockResolvedValueOnce({ contacts, ask: null });
+  button(render({ initialChannel: 'linkedin' }), 'Get LinkedIn ready')!();
+  await tick();
+  button(render({ initialChannel: 'linkedin' }), 'Copy & open LinkedIn')!();
+  const content = JSON.stringify(render({ initialChannel: 'linkedin' }));
+  expect(content).toContain(contacts.linkedin);
+  expect(content).toContain('"target":"_blank"');
+  expect(content).not.toContain('Did you send it');
+  expect(m.send).toHaveBeenCalledTimes(1);
+});
+
+it('opens email in the tap and records only once the browser goes hidden', async () => {
+  m.send.mockResolvedValueOnce({ contacts, ask: null }).mockResolvedValueOnce({ id: 'h' });
+  button(render({ initialChannel: 'email' }), 'Get Email ready')!();
+  await tick();
+  button(render({ initialChannel: 'email' }), 'Open email')!();
+  expect(window.location.href).toMatch(/^mailto:/);
+  expect(m.send).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(render({ initialChannel: 'email' }))).not.toContain('Did you send it');
+  Object.assign(document, { visibilityState: 'hidden' });
+  document.dispatchEvent(new Event('visibilitychange'));
+  document.dispatchEvent(new Event('visibilitychange'));
+  await tick();
+  expect(m.send).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(render({ initialChannel: 'email' }))).toContain('Did you send it');
+});
+
+it('drops a prepared handoff when the contact changes on refresh', async () => {
+  m.send.mockResolvedValueOnce({ contacts, ask: null });
+  button(render({ initialChannel: 'linkedin' }), 'Get LinkedIn ready')!();
+  await tick();
+  expect(
+    button(
+      render({ initialChannel: 'linkedin', contacts: { ...contacts, linkedin: null } }),
+      'Copy & open LinkedIn',
+    ),
+  ).toBeUndefined();
+});
+
+it('copies SMS text in the tap and records the hand-off only when the browser goes hidden', async () => {
   const copy = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal('navigator', { clipboard: { writeText: copy } });
-  vi.stubGlobal('window', { location: { href: '' } });
-  m.send.mockResolvedValueOnce({ contacts }).mockResolvedValueOnce({ id: 'h', contacts });
+  vi.stubGlobal('window', {
+    location: {
+      href: '',
+      assign(href: string) {
+        this.href = href;
+      },
+    },
+  });
+  m.send
+    .mockResolvedValueOnce({ contacts, ask: null })
+    .mockResolvedValueOnce({ id: 'h', contacts });
   button(render(), 'Get Text ready')!();
   await tick();
   button(render(), 'Copy & open Messages')!();
   expect(copy).toHaveBeenCalledWith('Hello Sam');
+  expect(window.location.href).toMatch(/^sms:/);
+  expect(m.send).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(render())).not.toContain('Did you send it');
+  Object.assign(document, { visibilityState: 'hidden' });
+  document.dispatchEvent(new Event('visibilitychange'));
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(m.send).toHaveBeenCalledTimes(2);
   expect(copy.mock.invocationCallOrder[0]!).toBeLessThan(m.send.mock.invocationCallOrder[1]!);
   await tick();
-  expect(window.location.href).toMatch(/^sms:/);
+  expect(JSON.stringify(render())).toContain('Did you send it');
   vi.unstubAllGlobals();
 });
 
 it.each([409, 422, 404])('clears ready after a %s hand-off failure', async (status) => {
-  m.send.mockResolvedValueOnce({ contacts }).mockRejectedValueOnce(new ApiError(status, 'failure'));
+  m.send
+    .mockResolvedValueOnce({ contacts, ask: null })
+    .mockRejectedValueOnce(new ApiError(status, 'failure'));
   button(render({ initialChannel: 'email' }), 'Get Email ready')!();
   await tick();
   button(render({ initialChannel: 'email' }), 'Open email')!();
+  Object.assign(document, { visibilityState: 'hidden' });
+  document.dispatchEvent(new Event('visibilitychange'));
   await tick();
   expect(button(render({ initialChannel: 'email' }), 'Get Email ready')).toBeDefined();
 });
@@ -161,11 +241,15 @@ it('reuses the saved own version on a direct visit', async () => {
     subject: null,
     createdAt: '2026-01-01',
   };
-  m.send.mockResolvedValueOnce({ contacts });
+  m.send.mockResolvedValueOnce({ contacts, ask: null });
   button(render({ state: { ...props.state, latest: { sms: own } } }), 'Get Text ready')!();
   await tick();
   expect(m.send).toHaveBeenCalledTimes(1);
-  expect(m.send.mock.calls[0]![2]).toEqual({ action: 'handoff', versionId: 'own-v1' });
+  expect(m.send.mock.calls[0]![2]).toEqual({
+    action: 'handoff',
+    versionId: 'own-v1',
+    expectedAsk: null,
+  });
 });
 
 it('restores typed own words after reload and clears them after saving', async () => {
@@ -184,7 +268,9 @@ it('restores typed own words after reload and clears them after saving', async (
   m.effectRun = false;
   render();
   expect(element(render(), 'textarea')!.props.value).toBe('Unsaved words');
-  m.send.mockResolvedValueOnce({ version: 'own-v2' }).mockResolvedValueOnce({ contacts });
+  m.send
+    .mockResolvedValueOnce({ version: 'own-v2' })
+    .mockResolvedValueOnce({ contacts, ask: null });
   button(render(), 'Get Text ready')!();
   await tick();
   expect(data.size).toBe(0);

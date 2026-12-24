@@ -66,6 +66,14 @@ export async function POST(request: Request) {
     p_email: change.email,
     p_name: change.name,
     p_rescheduled_from: change.rescheduledFrom,
+    ...(!change.sessionId &&
+    change.hostEmail &&
+    change.email &&
+    change.startsAt &&
+    change.status === 'confirmed' &&
+    !change.rescheduledFrom
+      ? { p_host_email: change.hostEmail }
+      : {}),
   });
 
   if (error) {

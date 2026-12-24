@@ -5,6 +5,7 @@ import { createTestDb, seedFixture } from './harness';
 const migration = '20261210040000_mark_session_booked.sql';
 const fixes = '20261210050000_manual_booking_fixes.sql';
 const fixes2 = '20261210060000_manual_booking_fixes_2.sql';
+const matchManual = '20261222100000_match_manual_booking.sql';
 
 async function setup(db: Awaited<ReturnType<typeof createTestDb>>) {
   const { userId, eventId, codes } = await seedFixture(db, { cards: 1 });
@@ -187,6 +188,190 @@ it('a Cal.com booking supersedes a by-hand mark, whichever arrives first', async
   }
 });
 
+it('replaces a dated manual mark when host, attendee and start match without metadata', async () => {
+  const db = await createTestDb();
+  try {
+    const { userId, sessionId, other } = await setup(db);
+    const otherSession = crypto.randomUUID();
+    const startsAt = '2026-12-26T10:00:00Z';
+    await db.query(
+      "update auth.users set email = 'rep@example.test', email_confirmed_at = now() where id = $1",
+      [userId],
+    );
+    await db.query("update sessions set prospect_email = 'guest@example.test' where id = $1", [
+      sessionId,
+    ]);
+    await db.query('select public.create_rep_lead($1, $2)', [otherSession, other]);
+    await db.query('update auth.users set email_confirmed_at = now() where id = $1', [other]);
+    await db.query("update sessions set prospect_email = 'guest@example.test' where id = $1", [
+      otherSession,
+    ]);
+    await mark(db, otherSession, other, startsAt);
+    await mark(db, sessionId, userId, startsAt);
+    await db.query(
+      "select public.record_booking('wrong-host', 'confirmed', null, $1, 'guest@example.test', null, null, 'other@example.test')",
+      [startsAt],
+    );
+    expect(await confirmed(db, sessionId)).toEqual(['manual']);
+    await db.query(
+      "select public.record_booking('matching-host', 'confirmed', null, $1, 'Guest@example.test', null, null, 'Rep@example.test')",
+      [startsAt],
+    );
+    expect(await confirmed(db, sessionId)).toEqual(['cal.com']);
+    expect(await confirmed(db, otherSession)).toEqual(['manual']);
+  } finally {
+    await db.close();
+  }
+});
+
+it.each([
+  { secondMark: 'none', startsAt: '2026-12-26T10:00:00Z' },
+  { secondMark: 'none', startsAt: null },
+  { secondMark: 'undated', startsAt: '2026-12-26T10:00:00Z' },
+  { secondMark: 'same slot', startsAt: '2026-12-26T10:00:00Z' },
+] as const)(
+  'matches one undated manual mark with start $startsAt and second mark $secondMark',
+  async ({ secondMark, startsAt }) => {
+    const db = await createTestDb();
+    try {
+      const { userId, sessionId } = await setup(db);
+      const otherSession = crypto.randomUUID();
+      await db.query(
+        "update auth.users set email = 'host@example.test', email_confirmed_at = now() where id = $1",
+        [userId],
+      );
+      await db.query('select public.create_rep_lead($1, $2)', [otherSession, userId]);
+      await db.query(
+        "update sessions set prospect_submitted_email = 'attendee@example.test' where id in ($1, $2)",
+        [sessionId, otherSession],
+      );
+      await mark(db, sessionId, userId);
+      const ambiguous = secondMark !== 'none';
+      if (ambiguous)
+        await mark(db, otherSession, userId, secondMark === 'same slot' ? startsAt! : undefined);
+      await db.query(
+        `select public.record_booking('undated-match', 'confirmed', null, $1,
+                                      'attendee@example.test', 'Example Attendee', null, 'host@example.test')`,
+        [startsAt],
+      );
+      const delivery = await db.query(
+        `select session_id, prospect_email, prospect_name from bookings
+          where provider = 'cal.com' and provider_event_id = 'undated-match'`,
+      );
+      expect(delivery.rows).toEqual([
+        {
+          session_id: ambiguous ? null : sessionId,
+          prospect_email: 'attendee@example.test',
+          prospect_name: 'Example Attendee',
+        },
+      ]);
+      expect(await confirmed(db, sessionId)).toEqual([ambiguous ? 'manual' : 'cal.com']);
+      expect(await confirmed(db, otherSession)).toEqual(ambiguous ? ['manual'] : []);
+    } finally {
+      await db.close();
+    }
+  },
+);
+
+it.each(['ambiguous', 'removed'] as const)(
+  'checks whether to scrub the attendee when the candidate becomes %s during the lock',
+  async (change) => {
+    const db = await createTestDb();
+    try {
+      const { userId, sessionId } = await setup(db);
+      const otherSession = crypto.randomUUID();
+      await db.query(
+        "update auth.users set email = 'host@example.test', email_confirmed_at = now() where id = $1",
+        [userId],
+      );
+      await db.query('select public.create_rep_lead($1, $2)', [otherSession, userId]);
+      await db.query(
+        "update sessions set prospect_email = 'attendee@example.test' where id in ($1, $2)",
+        [sessionId, otherSession],
+      );
+      await mark(db, sessionId, userId);
+      const concurrentChange =
+        change === 'ambiguous'
+          ? `insert into public.bookings(session_id, provider, provider_event_id, status)
+             values ('${otherSession}', 'manual', 'another-mark', 'confirmed');`
+          : `update public.sessions set erasure_requested_at = now() where id = candidate;`;
+      // The in-process database has one backend. Place the competing change at the lock boundary.
+      await db.exec(`
+        alter function public.lock_session_tree(uuid) rename to original_lock_session_tree;
+        create function public.lock_session_tree(candidate uuid) returns void language plpgsql as $$
+        begin
+          perform public.original_lock_session_tree(candidate);
+          ${concurrentChange}
+        end $$;
+      `);
+      const delivery = (host: string | null) =>
+        db.query(
+          `select public.record_booking('racing-delivery', 'confirmed', null, now() + interval '2 days',
+                                        'attendee@example.test', 'Example Attendee', null, $1)`,
+          [host],
+        );
+      await delivery(null);
+      await delivery('host@example.test');
+      expect(
+        (
+          await db.query(`select session_id, prospect_email, prospect_name from bookings
+                          where provider = 'cal.com' and provider_event_id = 'racing-delivery'`)
+        ).rows,
+      ).toEqual([
+        {
+          session_id: null,
+          prospect_email: change === 'removed' ? null : 'attendee@example.test',
+          prospect_name: change === 'removed' ? null : 'Example Attendee',
+        },
+      ]);
+    } finally {
+      await db.close();
+    }
+  },
+);
+
+it.each([
+  { address: 'submitted', corrected: 'corrected@example.test', days: 1, linked: false },
+  { address: 'corrected', corrected: 'corrected@example.test', days: 59, linked: true },
+  { address: 'corrected', corrected: 'corrected@example.test', days: 61, linked: false },
+  { address: 'submitted', corrected: '', days: 1, linked: true },
+])(
+  'matches $address email with a $days-day-old undated mark (linked: $linked)',
+  async ({ address, corrected, days, linked }) => {
+    const db = await createTestDb();
+    try {
+      const { userId, sessionId } = await setup(db);
+      await db.query(
+        "update auth.users set email = 'host@example.test', email_confirmed_at = now() where id = $1",
+        [userId],
+      );
+      await db.query(
+        "update sessions set prospect_email = $2, prospect_submitted_email = 'submitted@example.test' where id = $1",
+        [sessionId, corrected],
+      );
+      const manual = await mark(db, sessionId, userId);
+      await db.query(
+        'update bookings set created_at = now() - make_interval(days => $2) where id = $1',
+        [manual, days],
+      );
+      await db.query(
+        "select public.record_booking('email-and-age', 'confirmed', null, now(), $1, null, null, 'host@example.test')",
+        [`${address}@example.test`],
+      );
+      expect(await confirmed(db, sessionId)).toEqual([linked ? 'cal.com' : 'manual']);
+      expect(
+        (
+          await db.query(
+            "select session_id from bookings where provider_event_id = 'email-and-age'",
+          )
+        ).rows,
+      ).toEqual([{ session_id: linked ? sessionId : null }]);
+    } finally {
+      await db.close();
+    }
+  },
+);
+
 it('a Cal.com booking recorded before the mark leaves the mark a no-op', async () => {
   const db = await createTestDb();
   try {
@@ -274,6 +459,8 @@ it('a by-hand mark never keeps a lead past the normal retention period', async (
       db.query('select public.purge_expired_sessions(12, $1) as n', [at]);
     const exists = async () =>
       (await db.query('select 1 from public.sessions where id = $1', [sessionId])).rows.length;
+    const backlog = async (at: string) =>
+      (await db.query('select public.purge_backlog_exists(12, $1) as pending', [at])).rows;
 
     // Marked now, undated: it protects the lead for the normal period only.
     await purge(new Date(Date.now() + 6 * 30 * 86_400_000).toISOString());
@@ -283,10 +470,14 @@ it('a by-hand mark never keeps a lead past the normal retention period', async (
     await db.query("update public.bookings set starts_at = $1 where provider_event_id = 'm1'", [
       meeting.toISOString(),
     ]);
-    await purge(new Date(meeting.getTime() + 6 * 30 * 86_400_000).toISOString());
+    const protectedAt = new Date(meeting.getTime() + 6 * 30 * 86_400_000).toISOString();
+    expect(await backlog(protectedAt)).toEqual([{ pending: false }]);
+    await purge(protectedAt);
     expect(await exists()).toBe(1);
     // Past the period from the later of the two, it no longer protects the lead.
-    await purge(new Date(meeting.getTime() + 14 * 30 * 86_400_000).toISOString());
+    const expiredAt = new Date(meeting.getTime() + 14 * 30 * 86_400_000).toISOString();
+    expect(await backlog(expiredAt)).toEqual([{ pending: true }]);
+    await purge(expiredAt);
     expect(await exists()).toBe(0);
     expect(userId).toBeTruthy();
   } finally {
@@ -315,6 +506,13 @@ it('is service-role only, and the published rollbacks remove the functions they 
               has_function_privilege('service_role', 'public.unmark_session_booked(uuid,uuid,uuid)', 'execute') as c`,
     );
     expect(acl.rows[0]).toEqual({ a: false, b: false, c: true });
+    await db.exec(rollbackOf(matchManual));
+    expect(
+      await exists(db, 'public.record_booking(text,text,uuid,timestamptz,text,text,text,text)'),
+    ).toBe(false);
+    expect(
+      await exists(db, 'public.record_booking(text,text,uuid,timestamptz,text,text,text)'),
+    ).toBe(true);
     await db.exec(rollbackOf(fixes2));
     expect(await exists(db, 'public.count_booked_sessions(uuid[])')).toBe(false);
     await db.exec(rollbackOf(fixes));

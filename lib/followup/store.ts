@@ -1,10 +1,11 @@
 import 'server-only';
 import { serviceClient } from '@/lib/db/service';
+import type { RequestSnapshot } from '@/lib/domain/prospect-requests-view';
 import type { ComposerChannel } from './composer';
 
 /**
- * Reads and writes for the follow-up composer. Every write is one security-definer function
- * (migration 20261214090000) that checks the lead is this rep's, active and not pending removal.
+ * Reads and writes for the follow-up composer. Each write uses one RPC that checks the lead
+ * is this rep's, active and not pending removal.
  * Reads run as the service role, always filtered to a session the caller already owns.
  */
 
@@ -185,6 +186,26 @@ export async function recordEvent(
   });
   if (error?.message?.includes('followup_closed')) return 'closed';
   if (error) throw new Error(`followup_record failed: ${error.message}`);
+  return data;
+}
+
+export async function recordHandoff(
+  sessionId: string,
+  userId: string,
+  versionId: string,
+  ask: RequestSnapshot | null,
+): Promise<string | null> {
+  const { data, error } = await serviceClient().rpc('followup_record_handoff', {
+    p_session_id: sessionId,
+    p_user_id: userId,
+    p_version_id: versionId,
+    p_ask_id: ask?.id ?? null,
+    p_ask_channel: ask?.channel ?? null,
+    p_ask_contact: ask?.contact ?? null,
+  });
+  if (error?.message === 'ask_changed') return 'ask_changed';
+  if (error?.message === 'followup_closed') return 'closed';
+  if (error) throw new Error(`followup_record_handoff failed: ${error.message}`);
   return data;
 }
 

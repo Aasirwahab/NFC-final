@@ -25,6 +25,8 @@ export const EMAILED_EVENTS = [
   'search_all_down',
   'apify_unavailable',
   'ai_provider_unavailable',
+  'server_crash',
+  'browser_crash',
 ] as const;
 
 /** Plain subject for the search alerts so staff know what to fix without opening the email. */

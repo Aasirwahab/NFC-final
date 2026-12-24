@@ -2,11 +2,14 @@
 import s from './session.module.css';
 import { tomorrow } from './session-layout';
 
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { X } from 'lucide-react';
 import signal from '../../../signal.module.css';
 import { ApiError, apiSend } from '@/lib/http/client';
+import { openContactTab } from '@/lib/browser/open-contact';
+import { sameRequest, type RequestSnapshot } from '@/lib/domain/prospect-requests-view';
+import { HANDOFF_WINDOW_MS } from '@/lib/domain/sent-prompt';
 import { followupPath } from '@/lib/domain/reach-by';
 import {
   composerChannelLabels,
@@ -16,7 +19,6 @@ import {
   EMAIL_BODY_MAX_WORDS,
   EMAIL_SUBJECT_MAX,
   handoffBlock,
-  handoffAfterCheck,
   pinnedOwnKey,
   handoffHref,
   handoffLabel,
@@ -27,6 +29,8 @@ import {
   type ComposerContacts,
 } from '@/lib/followup/composer';
 import type { ComposerState, HistoryItem } from '@/lib/followup/store';
+import { ActiveTab } from '../lead-tabs';
+import { ASK_CHANGED, CHECK_FAILED, CONTACT_CHECK_MS, useContactCheck } from './contact-check';
 
 type Ai = { body: string; subject: string | null; versionId: string | null };
 type Refine = 'shorter' | 'friendlier' | 'mention';
@@ -158,10 +162,11 @@ export function Composer({
   state: ComposerState;
   closed: 'replied' | 'booked' | 'dropped' | null;
   /** The prospect's open ask: marking sent also completes it. */
-  request: { id: string } | null;
+  request: RequestSnapshot | null;
   timeZone: string;
 }) {
   const router = useRouter();
+  const followActive = useContext(ActiveTab) === 'follow';
   const sheet = useRef<HTMLDialogElement>(null);
   const api = `/api/sessions/${encodeURIComponent(sessionId)}/followup/compose`;
   const them = first === 'They' ? 'them' : first;
@@ -221,15 +226,55 @@ export function Composer({
   const [message, setMessage] = useState('');
   const [due, setDue] = useState('');
   // The server has rechecked and the link is built from the saved version; the next tap opens it.
-  const [ready, setReady] = useState<{ key: string; versionId: string; href: string } | null>(null);
+  const [ready, setReady] = useState<{ key: string; versionId: string; until: number } | null>(
+    null,
+  );
+  const stopWatching = useRef<(() => void) | null>(null);
+  const draftToken = useRef(0);
 
   const body = mode === 'ai' ? ai[channel].body : own;
   const subj = channel === 'email' ? (mode === 'ai' ? ai.email.subject : subject) : null;
   const block = handoffBlock(channel, body, subj);
   const reachable = Boolean(contacts[channel]);
   const href = handoffHref(channel, contacts, body, subj);
-  const key = JSON.stringify([channel, body, subj]);
-  const live = ready?.key === key ? ready : null;
+  const key = JSON.stringify([
+    sessionId,
+    channel,
+    body,
+    subj,
+    href,
+    request?.id,
+    request?.channel,
+    request?.contact,
+  ]);
+  const context = JSON.stringify([key, followActive, closed]);
+  const [seenContext, setSeenContext] = useState(context);
+  if (seenContext !== context) {
+    setSeenContext(context);
+    if (ready) setReady(null);
+  }
+  const live = followActive && !closed && ready?.key === key ? ready : null;
+  useLayoutEffect(
+    () => () => {
+      draftToken.current++;
+      stopWatching.current?.();
+    },
+    [key, closed, followActive],
+  );
+  const confirmation = useContactCheck({
+    key: live ? JSON.stringify([key, live.versionId, live.until]) : null,
+    initialUntil: live?.until,
+    checkOnShow: false,
+    check: () => checkVersion(live!.versionId),
+    rejected: (reason, refresh) => {
+      setMessage(reason);
+      if (refresh) {
+        setReady(null);
+        router.refresh();
+      }
+    },
+    confirmed: () => setMessage(''),
+  });
 
   /**
    * Customise the suggested draft: its body (and email subject) become the rep's own words, kept
@@ -286,6 +331,11 @@ export function Composer({
     } catch (caught) {
       const status = caught instanceof ApiError ? caught.status : 0;
       setReady(null);
+      if (caught instanceof ApiError && caught.code === 'ask_changed') {
+        setMessage(ASK_CHANGED);
+        router.refresh();
+        return null;
+      }
       setMessage(
         caught instanceof ApiError && caught.message === 'past_reminder'
           ? 'Pick a time in the future.'
@@ -332,63 +382,110 @@ export function Composer({
       ...(channel === 'email' ? { subject: subj } : {}),
     });
     ownSaved.current = { key, id: saved.version };
-    writeOwn(sessionId, channel, null);
+    const stored = readOwn(sessionId, channel);
+    if (stored?.body === own && stored.subject === subject) writeOwn(sessionId, channel, null);
     return saved.version;
+  }
+
+  async function checkVersion(versionId: string) {
+    try {
+      const checked = await apiSend<{ contacts: ComposerContacts; ask: RequestSnapshot | null }>(
+        api,
+        'POST',
+        { action: 'handoff', versionId, expectedAsk: request },
+      );
+      if (!sameRequest(request, checked.ask)) return ASK_CHANGED;
+      const link = handoffHref(channel, checked.contacts, body, subj);
+      return link === href ? null : 'The contact detail changed. Refreshing.';
+    } catch (caught) {
+      if (caught instanceof ApiError && [404, 409, 422].includes(caught.status)) {
+        if (caught.code === 'ask_changed') return ASK_CHANGED;
+        const checked = caught.data as { ask?: RequestSnapshot | null } | undefined;
+        return checked?.ask !== undefined && !sameRequest(request, checked.ask)
+          ? ASK_CHANGED
+          : 'This follow-up or its contact details changed. Refreshing.';
+      }
+      throw caught;
+    }
   }
 
   /** Tap 1: save, and have the server recheck. Nothing opens and nothing is logged yet. */
   async function prepare() {
     if (!href) return;
+    const started = draftToken.current;
     await run('prepare', async () => {
       const id = await version();
-      const checked = await apiSend<{ contacts: ComposerContacts }>(api, 'POST', {
-        action: 'handoff',
-        versionId: id,
-      });
-      // LinkedIn opens the profile the server confirmed just now, not the one on this page.
-      const link = handoffHref(channel, checked.contacts, body, subj);
-      if (link) setReady({ key, versionId: id, href: link });
+      const until = Date.now() + CONTACT_CHECK_MS;
+      const reason = await checkVersion(id);
+      if (draftToken.current !== started) return;
+      if (reason) {
+        setReady(null);
+        setMessage(reason);
+        router.refresh();
+      } else if (Date.now() < until) {
+        setReady({ key, versionId: id, until });
+      } else {
+        setReady(null);
+        setMessage(CHECK_FAILED);
+      }
     });
   }
 
-  /** Record the hand-off and recheck the recipient before opening an external app. */
-  function open() {
-    if (!live || busy) return;
-    if (copiesFirst(channel)) {
-      if (!navigator.clipboard) {
-        setMessage('Could not copy. Select the text and copy it yourself.');
-        return;
-      }
-      void navigator.clipboard
-        .writeText(body)
-        .catch(() => setMessage('Could not copy. Select the text and copy it yourself.'));
-    }
+  function recordHandoff(versionId: string) {
     void run('handoff', async () => {
-      await handoffAfterCheck(
-        () =>
-          apiSend<{ id: string; contacts: ComposerContacts }>(api, 'POST', {
-            action: 'event',
-            kind: 'handed_off',
-            versionId: live.versionId,
-          }),
-        (logged) => {
-          const link = handoffHref(channel, logged.contacts, body, subj);
-          if (!link) {
-            setReady(null);
-            setMessage('The contact detail is no longer available. Update it in Details.');
-            return;
-          }
-          setPending({
-            handoffId: logged.id,
-            versionId: live.versionId,
-            channel,
-            at: new Date().toISOString(),
-          });
-          if (channel === 'linkedin') window.open(link, '_blank', 'noopener');
-          else window.location.href = link;
-        },
-      );
+      const logged = await apiSend<{ id: string }>(api, 'POST', {
+        action: 'event',
+        kind: 'handed_off',
+        versionId,
+        expectedAsk: request,
+      });
+      setPending({ handoffId: logged.id, versionId, channel, at: new Date().toISOString() });
     });
+  }
+
+  function watchLaunch(versionId: string) {
+    stopWatching.current?.();
+    function onVisibility() {
+      if (document.visibilityState !== 'hidden') return;
+      stopWatching.current?.();
+      recordHandoff(versionId);
+    }
+    const timer = setTimeout(() => stopWatching.current?.(), HANDOFF_WINDOW_MS);
+    stopWatching.current = () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      stopWatching.current = null;
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+  }
+
+  /** The preceding prepare step checked this version and recipient. Open inside this tap. */
+  function open() {
+    if (!live || !href || busy) return;
+    if (!confirmation.fresh()) {
+      setMessage('Checking this follow-up…');
+      void confirmation.verify(true);
+      return;
+    }
+    confirmation.hideLink();
+    stopWatching.current?.();
+    void copyDraft();
+    if (channel === 'linkedin' || channel === 'whatsapp') {
+      if (openContactTab(href)) recordHandoff(live.versionId);
+      else confirmation.showLink();
+    } else {
+      watchLaunch(live.versionId);
+      window.location.assign(href);
+    }
+  }
+
+  async function copyDraft() {
+    if (!copiesFirst(channel)) return;
+    try {
+      await navigator.clipboard.writeText(body);
+    } catch {
+      setMessage('Could not copy. Select the text and copy it yourself.');
+    }
   }
 
   async function answer(sent: boolean) {
@@ -651,6 +748,26 @@ export function Composer({
                   ? 'Add email address'
                   : `Get ${composerChannelLabels[channel]} ready`}
           </button>
+          {href && live && confirmation.offerLink ? (
+            <a
+              href={href}
+              target={channel === 'linkedin' || channel === 'whatsapp' ? '_blank' : undefined}
+              rel="noopener noreferrer"
+              className="underline"
+              onClick={(event) => {
+                if (!confirmation.fresh() || busy) {
+                  event.preventDefault();
+                  if (!busy) void confirmation.verify(true);
+                  return;
+                }
+                confirmation.hideLink();
+                void copyDraft();
+                watchLaunch(live.versionId);
+              }}
+            >
+              {handoffLabel[channel]}
+            </a>
+          ) : null}
           {live ? (
             <p role="status" className="text-ink-2 mt-2 text-sm">
               Ready. Tap to open. Did not open? Tap again.

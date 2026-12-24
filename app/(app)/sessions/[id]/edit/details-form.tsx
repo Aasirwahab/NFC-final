@@ -68,7 +68,7 @@ import { CONVERSATION_REQUIRED, hasConversation } from '@/lib/domain/pitch';
 import { unusedCard } from '@/lib/domain/unused-card';
 import { readQrFromPhoto } from '@/lib/browser/qr-photo';
 import { isShortLink } from '@/lib/capture/qr';
-import { grandfatherLinks } from '@/lib/schemas/sessions';
+import { grandfatherLinks, type SessionDetails } from '@/lib/schemas/sessions';
 import { cleanWebsite, NO_CARD } from '@/lib/capture/card-fields';
 import type { NoteFill } from '@/lib/capture/note';
 import {
@@ -130,6 +130,7 @@ import signal from '../../../signal.module.css';
 
 type SaveDestination = 'dashboard' | 'preview';
 type Session = Row<'sessions'>;
+type CurrentEdit = SessionDetails & { details_revision: number };
 
 const QR_TAP_SAVE = 'LinkedIn on this phone. Tap Save.';
 const QR_ADD_NAME = 'LinkedIn on this phone. Add their name, then Save.';
@@ -213,6 +214,7 @@ function LeadDetailsForm({
   children?: React.ReactNode;
 }) {
   const router = useRouter();
+  const canContact = session.status === 'active' && session.followup_outcome !== 'dropped';
 
   const [name, setName] = useState(session.prospect_name ?? '');
   const [company, setCompany] = useState(session.prospect_company ?? '');
@@ -222,6 +224,12 @@ function LeadDetailsForm({
   const [online, signalChanged] = useState(true);
   const lookupEnabled = canLookUp && online;
   const serverRevision = useRef(session.details_revision ?? 0);
+  const saveOperation = useRef<{ key: string; id: string } | null>(null);
+  const [conflict, setConflict] = useState<{
+    current: CurrentEdit;
+    destination?: SaveDestination;
+    allowNoContact: boolean;
+  } | null>(null);
   const localRevision = useRef<number | undefined>(undefined);
   const latestPhoto = useRef<KeptPhoto | null>(null);
   const [kept, keep] = useState<KeptPhoto[]>([]);
@@ -260,6 +268,14 @@ function LeadDetailsForm({
     enable?.(editing);
   }, [editing, enable]);
   const tab = editing ? 'details' : 'follow';
+  useEffect(() => {
+    if (tab !== 'follow') return;
+    const refreshVisible = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) router.refresh();
+    };
+    document.addEventListener('visibilitychange', refreshVisible);
+    return () => document.removeEventListener('visibilitychange', refreshVisible);
+  }, [router, tab]);
   const refresh = capturing && run ? run.refresh : router.refresh;
   const [extra, setExtra] = useState<string[]>([]);
   const [target, aim] = useState('');
@@ -563,6 +579,55 @@ function LeadDetailsForm({
     (window as { insignarClosing?: boolean }).insignarClosing = false;
   }, [session.id]);
   const dirty = !sameDraft(draftNow, baseline);
+  function applyServerDetails(current: CurrentEdit) {
+    const selected = parseNicheList(current.niche, niches);
+    const newer: CaptureDraft = {
+      name: current.prospect_name ?? '',
+      company: current.prospect_company ?? '',
+      website: current.prospect_website ?? '',
+      email: current.prospect_email ?? '',
+      phone: current.prospect_phone ?? '',
+      linkedin: current.linkedin_url ?? '',
+      niche: joinNiches(selected),
+      problems: current.problems ?? [],
+      customProblems: current.custom_problems ?? '',
+      memorable: current.memorable_info ?? '',
+    };
+    serverRevision.current = current.details_revision;
+    setName(newer.name);
+    setCompany(newer.company);
+    setWebsite(newer.website);
+    setEmail(newer.email);
+    setPhone(newer.phone);
+    setLinkedin(newer.linkedin);
+    setSelectedNiches(selected);
+    setExtra(
+      newer.problems.filter(
+        (problem) =>
+          !niches.some((entry) => entry.problems.includes(problem)) &&
+          !fallbackProblems.includes(problem),
+      ),
+    );
+    setProblems(newer.problems);
+    setCustomProblems(newer.customProblems);
+    setMemorable(newer.memorable);
+    setBaseline(newer);
+    setSavedJson(null);
+  }
+
+  useLayoutEffect(() => {
+    if (
+      session.details_revision > serverRevision.current &&
+      !dirty &&
+      !saving &&
+      !offline &&
+      !conflict &&
+      localRevision.current === undefined
+    ) {
+      // Commit the fields with their revision before the next edit or save can use them.
+      applyServerDetails(session);
+    }
+  });
   const action = draftAction({ saved, dirty });
   const writeDraft = useCallback(
     (current: CaptureDraft, base: CaptureDraft) => {
@@ -953,13 +1018,23 @@ function LeadDetailsForm({
       custom_problems: baseline.customProblems,
     }) || hasConversation(session);
 
-  async function save(destination?: SaveDestination, allowNoContact = false, automatic = false) {
+  async function save(
+    destination?: SaveDestination,
+    allowNoContact = false,
+    automatic = false,
+    resolveConflict = false,
+  ) {
     const departed = () =>
       !mounted.current ||
       pageLeft.current ||
       leavingRef.current ||
       Boolean((window as { insignarClosing?: boolean }).insignarClosing);
-    if (busyRef.current || (typeof window !== 'undefined' && departed())) return;
+    if (
+      (conflict && !resolveConflict) ||
+      busyRef.current ||
+      (typeof window !== 'undefined' && departed())
+    )
+      return;
     if (!automatic) speech.cancel();
     const invalid = leadSaveError({
       ...draftNow,
@@ -1053,11 +1128,20 @@ function LeadDetailsForm({
               : null,
           )
         : null;
-      if (!captureSave)
-        await apiSend(`/api/sessions/${session.id}`, 'PATCH', payload, {
-          timeoutMs: capturing ? 4000 : SAVE_TIMEOUT_MS,
-        });
-      if (!stored) serverRevision.current++;
+      if (!captureSave) {
+        const expected_revision = serverRevision.current;
+        const key = JSON.stringify([expected_revision, payload]);
+        if (saveOperation.current?.key !== key)
+          saveOperation.current = { key, id: crypto.randomUUID() };
+        const { session: saved } = await apiSend<{ session: CurrentEdit }>(
+          `/api/sessions/${session.id}`,
+          'PATCH',
+          { ...payload, edit: { expected_revision, save_id: saveOperation.current.id } },
+          { timeoutMs: capturing ? 4000 : SAVE_TIMEOUT_MS },
+        );
+        serverRevision.current = saved.details_revision;
+        saveOperation.current = null;
+      } else if (!stored) serverRevision.current++;
       else localRevision.current = stored.revision;
 
       outcome = 'ok';
@@ -1136,10 +1220,21 @@ function LeadDetailsForm({
           sent,
           readStoredDraft(draftKey),
           storedAtStart,
-          Boolean((window as { insignarClosing?: boolean }).insignarClosing),
+          typeof window !== 'undefined' &&
+            Boolean((window as { insignarClosing?: boolean }).insignarClosing),
         )
       )
         writeDraft(sentDraft, baseline);
+      if (caught instanceof ApiError && caught.status === 409 && caught.code === 'lead_changed') {
+        const current = (caught.data as { current?: CurrentEdit } | undefined)?.current;
+        if (current) {
+          qrSave.current = null;
+          setOffline(null);
+          setConflict({ current, destination, allowNoContact });
+          setEditing(true);
+          return;
+        }
+      }
       if (automatic) {
         if (request && qrSave.current === request && caught instanceof NetworkError) {
           request.waiting = true;
@@ -1437,8 +1532,36 @@ function LeadDetailsForm({
         <SpeechRecordingBar recorder={speech} />
       </div>
     ) : null;
+  function acceptNewer(current: CurrentEdit) {
+    applyServerDetails(current);
+    flushPendingDraft.current = null;
+    clearDraft();
+    setConflict(null);
+    refresh();
+  }
   return (
     <div data-reach-host className={s.root}>
+      {conflict && (
+        <div className={s.panel}>
+          <p role="alert">Changed on another device</p>
+          <div className={s.row}>
+            <button
+              type="button"
+              className={s.pill}
+              onClick={() => {
+                serverRevision.current = conflict.current.details_revision;
+                setConflict(null);
+                void save(conflict.destination, conflict.allowNoContact, false, true);
+              }}
+            >
+              Keep mine
+            </button>
+            <button type="button" className={s.pill} onClick={() => acceptNewer(conflict.current)}>
+              Use newer
+            </button>
+          </div>
+        </div>
+      )}
       {!capturing && (
         <PageSlide>
           <div hidden={editing} className={s.lead}>
@@ -1556,7 +1679,7 @@ function LeadDetailsForm({
                     Find LinkedIn
                   </button>
                 )}
-                {call && (
+                {canContact && call && (
                   <a className={s.pill} href={call}>
                     Call
                   </a>
@@ -2385,13 +2508,15 @@ function LeadDetailsForm({
                   : 'This card is linked to a contact. Use a fresh card for the next person.'}
             </p>
           ) : null}
-          <LeadContactActions
-            name={name || 'this lead'}
-            phone={phone}
-            email={email}
-            submittedPhone={session.prospect_submitted_phone}
-            submittedEmail={session.prospect_submitted_email}
-          />
+          {canContact && (
+            <LeadContactActions
+              name={name || 'this lead'}
+              phone={phone}
+              email={email}
+              submittedPhone={session.prospect_submitted_phone}
+              submittedEmail={session.prospect_submitted_email}
+            />
+          )}
           {hasConversation(session) ? (
             <EnrichmentStatus
               status={session.enrichment_status}

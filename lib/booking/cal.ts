@@ -16,6 +16,7 @@ const webhookSchema = z.object({
     .object({
       uid: z.string().min(1).max(200),
       startTime: z.string().optional(),
+      organizer: z.object({ email: z.string().optional() }).nullish().catch(undefined),
       attendees: z
         .array(z.object({ email: z.string().optional(), name: z.string().optional() }))
         .optional(),
@@ -38,6 +39,7 @@ export type BookingChange = {
   sessionId: string | null;
   startsAt: string | null;
   email: string | null;
+  hostEmail?: string;
   name: string | null;
   /** The booking this one replaces, for BOOKING_RESCHEDULED. */
   rescheduledFrom: string | null;
@@ -61,6 +63,7 @@ export function readCalWebhook(body: unknown): BookingChange | null {
   const startsAt =
     payload.startTime && !Number.isNaN(Date.parse(payload.startTime)) ? payload.startTime : null;
   const attendee = payload.attendees?.[0];
+  const hostEmail = payload.organizer?.email?.trim().slice(0, 254);
 
   return {
     uid: payload.uid,
@@ -68,6 +71,7 @@ export function readCalWebhook(body: unknown): BookingChange | null {
     sessionId: typeof sessionId === 'string' && UUID.test(sessionId) ? sessionId : null,
     startsAt,
     email: attendee?.email?.trim().slice(0, 254) || null,
+    ...(hostEmail ? { hostEmail } : {}),
     name: attendee?.name?.trim().slice(0, 200) || null,
     rescheduledFrom:
       parsed.data.triggerEvent === 'BOOKING_RESCHEDULED' ? (payload.rescheduleUid ?? null) : null,

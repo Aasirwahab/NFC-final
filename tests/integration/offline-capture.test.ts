@@ -18,6 +18,42 @@ beforeAll(async () => {
 });
 afterAll(async () => db?.close());
 
+it('accepts a revision-zero online edit on a legacy saved lead and replays it once', async () => {
+  const id = crypto.randomUUID();
+  const token = crypto.randomUUID();
+  await create(id);
+  await db.query('update sessions set details_completed_at = now() where id = $1', [id]);
+  const args = [id, rep, token];
+  await expect(
+    db.query("select public.save_session_details($1, $2, '{}', false, 0, $3)", args),
+  ).rejects.toMatchObject({ code: 'P5A03' });
+  await expect(
+    db.query("select public.save_session_details($1, $2, '{}', false, 0, $3, null)", args),
+  ).rejects.toMatchObject({ code: 'P5A03' });
+  expect(
+    (
+      await db.query(
+        "select to_regprocedure('public.save_session_details(uuid,uuid,jsonb,boolean,integer,uuid)') as old",
+      )
+    ).rows,
+  ).toEqual([{ old: null }]);
+  const save = () =>
+    db.query(
+      `select (public.save_session_details($1, $2, '{"prospect_name":"Online"}', false, 0, $3, true)).details_revision as revision`,
+      args,
+    );
+  expect((await save()).rows).toEqual([{ revision: 1 }]);
+  expect((await save()).rows).toEqual([{ revision: 1 }]);
+  expect(
+    (
+      await db.query(
+        "select 1 from session_events where session_id = $1 and type = 'details_saved'",
+        [id],
+      )
+    ).rows,
+  ).toHaveLength(1);
+});
+
 describe('offline lead database contract', () => {
   it('creates once, uses the capture date for the event, and refuses a rep claiming another id', async () => {
     const id = crypto.randomUUID();

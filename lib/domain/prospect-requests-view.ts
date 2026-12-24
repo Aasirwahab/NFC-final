@@ -10,6 +10,15 @@ export const requestChannels = ['linkedin', 'whatsapp', 'email', 'text', 'call']
 export type RequestChannel = (typeof requestChannels)[number];
 export type RequestKind = 'call' | 'details';
 export type BestTime = 'today' | 'tomorrow_morning' | 'this_week';
+export type RequestSnapshot = { id: string; channel: RequestChannel; contact: string };
+
+export function sameRequest(expected: RequestSnapshot | null, current: RequestSnapshot | null) {
+  return expected
+    ? current?.id === expected.id &&
+        current.channel === expected.channel &&
+        current.contact === expected.contact
+    : current === null;
+}
 
 export const channelLabels: Record<RequestChannel, string> = {
   linkedin: 'LinkedIn',

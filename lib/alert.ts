@@ -8,7 +8,7 @@ import { after } from 'next/server';
  * beyond the log, and it needs no new dependency. Sentry is not wired
  * (SENTRY_DSN is optional in the env schema).
  */
-export function alert(event: string, details: Record<string, unknown>): void {
+export function alert(event: string, details: Record<string, unknown>): Promise<void> {
   console.error(
     JSON.stringify({ level: 'alert', event, at: new Date().toISOString(), ...details }),
   );
@@ -24,8 +24,9 @@ export function alert(event: string, details: Record<string, unknown>): void {
   try {
     after(send);
   } catch {
-    void send;
+    // The caller may still await the delivery outside a request.
   }
+  return send;
 }
 
 const SECRETISH =
@@ -56,6 +57,9 @@ export function reasonKey(details: Record<string, unknown>): string {
 
 /** Search providers with the same failure still need separate staff alerts. */
 export function alertDedupKey(event: string, details: Record<string, unknown>): string {
+  if (event === 'server_crash' || event === 'browser_crash') {
+    return [details.class, details.release, details.route].join(':').slice(0, 120);
+  }
   const reason = reasonKey(details);
   if (event !== 'search_unavailable' || typeof details.provider !== 'string') {
     return reason;
