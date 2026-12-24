@@ -62,6 +62,18 @@ type Relationship = {
  * handful of declarations it replaces.
  */
 const FUNCTIONS = `    {
+      autopilot_record_signal: {
+        Args: { p_session_id: string; p_user_id: string; p_signal: 'replied' | 'bounced'; p_kind?: 'first' | 'nudge'; p_version?: number };
+        Returns: boolean;
+      };
+      autopilot_correct_address: {
+        Args: { p_session_id: string; p_user_id: string; p_kind: string; p_version: number; p_old: string; p_new: string };
+        Returns: string;
+      };
+      autopilot_plan_facts: {
+        Args: { p_session_id: string; p_user_id: string; p_kind: string };
+        Returns: Json;
+      };
       autopilot_opt_out: {
         Args: { p_user_id: string; p_address_hash: string; p_address_only?: boolean };
         Returns: boolean;

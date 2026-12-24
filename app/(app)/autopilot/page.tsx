@@ -1,6 +1,7 @@
 import { loadBatchReview } from '@/lib/autopilot/batch-view';
 import { notFound } from 'next/navigation';
-import { loadAutopilot } from '@/lib/autopilot/view';
+import { BOUNCE_PAUSE_LINE } from '@/lib/autopilot/copy';
+import { listSent, loadAutopilot } from '@/lib/autopilot/view';
 import { getProfile } from '@/lib/db/rep';
 import { requireRep } from '@/lib/db/server';
 import { env } from '@/lib/env';
@@ -8,6 +9,7 @@ import { boardDateContext } from '@/lib/rep/board';
 import { PageSlide } from '../page-slide';
 import { ScreenHeader } from '../screen-header';
 import signal from '../signal.module.css';
+import { ResumeButton } from './send-actions';
 import { AutopilotLists, resultLine } from './lists';
 
 export const metadata = { title: 'Autopilot' };
@@ -17,9 +19,10 @@ export default async function AutopilotPage() {
   if (!env.AUTOPILOT_ENABLED) notFound();
   const { userId } = await requireRep();
   const now = new Date();
-  const [view, profile] = await Promise.all([
+  const [view, profile, sent] = await Promise.all([
     loadAutopilot(userId, now.getTime()),
     getProfile(userId),
+    listSent(userId),
   ]);
   if (!view) notFound();
   const batch = await loadBatchReview(userId, view);
@@ -32,14 +35,28 @@ export default async function AutopilotPage() {
           back={{ href: '/dashboard', label: 'Today' }}
           title="Autopilot"
           meta={
-            !view.settings.enabled || view.settings.paused
-              ? 'Off. Nothing goes out.'
-              : view.results
-                ? resultLine(view.results)
-                : undefined
+            view.settings.bouncePaused
+              ? undefined
+              : !view.settings.enabled || view.settings.paused
+                ? 'Off. Nothing goes out.'
+                : view.results
+                  ? resultLine(view.results)
+                  : undefined
           }
         />
-        <AutopilotLists batch={batch} view={view} now={now.getTime()} timeZone={timezone} />
+        {view.settings.bouncePaused && (
+          <div className={signal.workRow}>
+            <span>{BOUNCE_PAUSE_LINE}</span>
+            <ResumeButton />
+          </div>
+        )}
+        <AutopilotLists
+          sent={sent}
+          batch={batch}
+          view={view}
+          now={now.getTime()}
+          timeZone={timezone}
+        />
       </div>
     </PageSlide>
   );

@@ -67,6 +67,7 @@ const connection = (userId: string) =>
 
 const makeDeps = (patch: Partial<EngineDeps> = {}): EngineDeps => ({
   store,
+  checkDomain: async () => 'accepts',
   openMailbox: async (userId) => {
     const row = await connection(userId);
     return row && !signedOut
@@ -182,11 +183,16 @@ const plan = async (
   return rawPlan(sessionId, kind, userId, deps);
 };
 const mails = () => outbox.calls.length;
+const pastPacingWindow = () =>
+  db.query(
+    "update public.autopilot_dispatches set finished_at = clock_timestamp() - interval '46 seconds' where finished_at is not null",
+  );
 async function sentFirst(details: Record<string, unknown> = {}) {
   const id = await meet(rep, details);
   await plan(id);
   await dueNow(id);
   expect(await send(id)).toEqual({ kind: 'done', result: 'sent' });
+  await pastPacingWindow();
   return id;
 }
 /** The first message went three days ago. */
@@ -215,6 +221,13 @@ beforeEach(async () => {
   seesReplies = false;
   signedOut = false;
   await connect(rep.userId);
+  await db.query('delete from public.autopilot_dispatches');
+  await db.query(
+    "update public.autopilot_sends set due_at = now() + interval '1 day' where state = 'planned' and due_at <= now()",
+  );
+  await db.query(
+    'update public.autopilot_settings set bounce_epoch = bounce_epoch + 1, bounce_paused = false',
+  );
 });
 
 describe('planning', () => {
@@ -769,6 +782,8 @@ describe('sending', () => {
     outbox.next.push({ status: 'not_sent', retry: true }, { status: 'not_sent', retry: true });
     expect(await send(id)).toEqual({ kind: 'retry' });
     expect((await row(id)).state).toBe('planned');
+    expect(await send(id, 'first', makeDeps(), true)).toEqual({ kind: 'wait', seconds: 45 });
+    await pastPacingWindow();
     expect(await send(id, 'first', makeDeps(), true)).toEqual({ kind: 'done', result: 'refused' });
     const r = await row(id);
     expect(r).toMatchObject({ state: 'failed', reason: 'refused' });
@@ -798,6 +813,7 @@ describe('sending', () => {
     expect(await store.claim(first)).toBe('claimed');
     expect(await store.claim({ ...first, dispatch: true })).toBe('dispatched');
     expect(await store.finish(r.id, rep.userId, first.attemptId, 'not_sent')).toBe(true);
+    await pastPacingWindow();
     const second = { ...first, attemptId: crypto.randomUUID() };
     expect(await store.claim(second)).toBe('claimed');
     expect(await store.claim({ ...second, dispatch: true })).toBe('dispatched');
@@ -1616,6 +1632,7 @@ describe('one rep never sees or sends another’s', () => {
       'autopilot_events',
       'do_not_contact',
       'mailbox_connections',
+      'autopilot_dispatches',
     ];
     const id = await meet(other);
     await plan(id, 'first', other.userId);
@@ -2034,4 +2051,231 @@ it('uses an accepted finder work address as confirmed at plan and dispatch', asy
   expect(await row(id)).toMatchObject({ state: 'planned', to_email: 'tom.finder@buildrite.co.uk' });
   await dueNow(id);
   expect(await send(id)).toEqual({ kind: 'done', result: 'sent' });
+});
+
+describe('email protections', () => {
+  it('holds a mistyped submitted address and applies its correction through the lead edit', async () => {
+    const old = 'tom.smith@gmial.com';
+    const corrected = 'tom.smith@gmail.com';
+    const id = await meet(rep, { prospect_email: old, memorable_info: 'Met by the demo' });
+    await db.query(
+      'update public.sessions set prospect_submitted_email = $2, prospect_consent_at = now() where id = $1',
+      [id, old],
+    );
+    const checkDomain = vi.fn(async () => 'accepts' as const);
+    await rawPlan(id, 'first', rep.userId, makeDeps({ checkDomain }));
+    const held = await row(id);
+    expect(held).toMatchObject({ state: 'held', reason: 'check_email', to_email: old });
+    expect(checkDomain).not.toHaveBeenCalled();
+    const correction = {
+      p_session_id: id,
+      p_user_id: rep.userId,
+      p_kind: 'first',
+      p_version: held.version,
+      p_old: old,
+      p_new: corrected,
+    };
+    expect(await rpc('autopilot_correct_address', { ...correction, p_user_id: other.userId })).toBe(
+      'gone',
+    );
+    expect(await rpc('autopilot_correct_address', { ...correction, p_version: 5000 })).toBe(
+      'changed',
+    );
+    expect(await rpc('autopilot_correct_address', correction)).toBe('ok');
+    expect(
+      await one(
+        'select prospect_email, prospect_submitted_email, memorable_info, details_revision from public.sessions where id = $1',
+        [id],
+      ),
+    ).toEqual({
+      prospect_email: corrected,
+      prospect_submitted_email: old,
+      memorable_info: 'Met by the demo',
+      details_revision: 2,
+    });
+    expect((await store.facts(id, rep.userId, 'first'))?.session.prospect_consent_at).toBeNull();
+    await rawPlan(id, 'first', rep.userId, makeDeps({ checkDomain }));
+    expect(checkDomain).toHaveBeenCalledWith('gmail.com');
+    expect(await row(id)).toMatchObject({ reason: 'personal_address', to_email: corrected });
+  });
+
+  it('holds a domain without mail and waits before planning when DNS is temporarily unavailable', async () => {
+    const id = await meet();
+    await rawPlan(id, 'first', rep.userId, makeDeps({ checkDomain: async () => 'no_mail' }));
+    expect(await row(id)).toMatchObject({ state: 'held', reason: 'check_email' });
+
+    const next = await meet(rep, { prospect_email: 'tom.valid@buildrite.co.uk' });
+    await db.query(
+      'update public.sessions set prospect_submitted_email = prospect_email, prospect_consent_at = now() where id = $1',
+      [next],
+    );
+    expect(await rawPlan(next, 'first', rep.userId, makeDeps({ checkDomain: undefined }))).toEqual({
+      kind: 'wait',
+    });
+    const checkDomain = vi.fn(async () => 'unknown' as const);
+    const handler = createAutopilotPlanHandler(makeDeps({ checkDomain }));
+    const job = await one<Parameters<typeof handler>[0]['job']>(
+      "select * from public.jobs where type = 'autopilot_plan' and payload->>'session_id' = $1 order by run_after desc limit 1",
+      [next],
+    );
+    const defer = vi.fn((): never => {
+      throw new Error('deferred');
+    });
+    const context = {
+      job,
+      defer,
+      step: async (name, _estimate, run) => {
+        const result = await run();
+        job.steps = { [name]: result };
+        return result;
+      },
+    } satisfies Parameters<typeof handler>[0];
+    await expect(handler(context)).rejects.toThrow('deferred');
+    expect(defer).toHaveBeenCalledWith(120);
+    expect(await row(next)).toBeUndefined();
+    await handler(context);
+    expect(checkDomain.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(await row(next)).toMatchObject({ state: 'planned', reason: null });
+    await dueNow(next);
+    expect(await send(next)).toEqual({ kind: 'done', result: 'sent' });
+  });
+
+  it('enqueues sender DNS on a real mailbox connection, without making it a send gate', async () => {
+    const { connectionId } = await one<{ connectionId: string }>(
+      'update public.mailbox_connections set provider=\'google\', connection_id=gen_random_uuid(), sender_auth=\'{ "spf": false, "dmarc": false }\'::jsonb where user_id = $1 returning connection_id as "connectionId"',
+      [rep.userId],
+    );
+    try {
+      expect(
+        await one(
+          "select count(*)::int as jobs from public.jobs where user_id = $1 and type = 'autopilot_sender_check' and payload->>'connection_id' = $2",
+          [rep.userId, connectionId],
+        ),
+      ).toEqual({ jobs: 1 });
+      await db.query(
+        'update public.mailbox_connections set access_expires_at = now() where user_id = $1',
+        [rep.userId],
+      );
+      expect(
+        await one(
+          "select count(*)::int as jobs from public.jobs where user_id = $1 and type = 'autopilot_sender_check' and payload->>'connection_id' = $2",
+          [rep.userId, connectionId],
+        ),
+      ).toEqual({ jobs: 1 });
+      await sentFirst();
+    } finally {
+      await db.query(
+        "update public.mailbox_connections set provider = 'fake', sender_auth = null where user_id = $1",
+        [rep.userId],
+      );
+    }
+  });
+
+  it('allows only the oldest due meeting into the last slot and rolls overflow to the next allowed day', async () => {
+    const old = await meet();
+    const middle = await meet();
+    const newest = await meet();
+    for (const [index, id] of [old, middle, newest].entries()) {
+      await db.query(
+        'update public.sessions set registered_at = now() - make_interval(mins => $2) where id = $1',
+        [id, 3 - index],
+      );
+      await plan(id);
+      await dueNow(id);
+    }
+    const clockBefore = Date.now();
+    vi.setSystemTime(new Date('2026-12-24T10:00:00Z'));
+    try {
+      for (const id of [old, middle, newest]) await dueNow(id);
+      // The 40th is available, even though another attempt is one second outside the rolling window.
+      await db.query(
+        `insert into public.autopilot_dispatches(attempt_id, user_id, mailbox_key, dispatched_at, finished_at)
+         select gen_random_uuid(), $1, public.autopilot_address_hash($1, address),
+                clock_timestamp() - age, clock_timestamp() - age
+           from public.mailbox_connections,
+                unnest(array[interval '24 hours 1 second'] || array_fill(interval '2 hours', array[39])) age
+          where user_id = $1`,
+        [rep.userId],
+      );
+      await Promise.all([send(newest), send(middle), send(old)]);
+      expect(mails()).toBe(1);
+      expect((await row(old)).state).toBe('sent');
+      expect(await send(middle)).toEqual({ kind: 'wait', seconds: 45 });
+      await pastPacingWindow();
+      expect(await Promise.all([send(newest), send(middle)])).toEqual([
+        { kind: 'done', result: 'daily_limit' },
+        { kind: 'done', result: 'daily_limit' },
+      ]);
+      for (const id of [middle, newest]) {
+        const waiting = await row(id);
+        expect(waiting).toMatchObject({ state: 'planned', limit_deferred: true });
+        expect(new Date(waiting.due_at!).toISOString().slice(0, 10)).toBe('2026-12-28');
+        expect(
+          await one(
+            "select count(*)::int as jobs from public.jobs where payload->>'send_id' = $1 and (payload->>'version')::int = $2 and run_after = $3",
+            [waiting.id, waiting.version, waiting.due_at],
+          ),
+        ).toEqual({ jobs: 1 });
+      }
+      // Friday is Christmas. Once Monday's slot opens, the same order still applies.
+      vi.setSystemTime(new Date(new Date((await row(middle)).due_at!).getTime() + 1000));
+      expect(await send(newest)).toEqual({ kind: 'wait', seconds: 45 });
+      expect(await send(middle)).toEqual({ kind: 'done', result: 'sent' });
+      expect(await send(newest)).toEqual({ kind: 'wait', seconds: 45 });
+      await pastPacingWindow();
+      expect(await send(newest)).toEqual({ kind: 'done', result: 'sent' });
+    } finally {
+      vi.setSystemTime(clockBefore);
+    }
+  });
+
+  it('blocks a bounced address and pauses on three of the last twenty, with a fresh count on resume', async () => {
+    const tester = await seedFixture(db, { cards: 24 });
+    await connect(tester.userId);
+    const ids: string[] = [];
+    for (let index = 0; index < 22; index++) {
+      const email = `tom.smith${index}@bounce.example`;
+      const id = await meet(tester, { prospect_email: email });
+      ids.push(id);
+      await db.query(
+        `insert into public.autopilot_sends(session_id, user_id, kind, state, sent_at, to_email, to_hash)
+         values ($1, $2, 'first', 'sent', now() - make_interval(mins => $3), $4, public.autopilot_address_hash($2, $4))`,
+        [id, tester.userId, index, email],
+      );
+    }
+    const bounce = (index: number, userId = tester.userId) =>
+      rpc('autopilot_record_signal', {
+        p_session_id: ids[index],
+        p_user_id: userId,
+        p_signal: 'bounced',
+        p_kind: 'first',
+        p_version: 1,
+      });
+    const paused = () =>
+      one('select bounce_paused from public.autopilot_settings where user_id = $1', [
+        tester.userId,
+      ]);
+    expect(await bounce(0, other.userId)).toBe(false);
+    for (const index of [20, 21, 0, 1, 1]) expect(await bounce(index)).toBe(true);
+    expect(await paused()).toEqual({ bounce_paused: false });
+    expect(await bounce(2)).toBe(true);
+    expect(await paused()).toEqual({ bounce_paused: true });
+    expect(await row(ids[0]!)).toMatchObject({ state: 'sent', reason: 'bounced' });
+    const twin = await meet(tester, { prospect_email: 'TOM.SMITH0@bounce.example' });
+    const facts = await store.facts(twin, tester.userId, 'first');
+    expect(facts?.do_not_contact).toBe('bounced');
+    await rpc('autopilot_save_settings', {
+      p_user_id: tester.userId,
+      p_enabled: null,
+      p_send_minute: null,
+      p_paused: false,
+    });
+    expect(await bounce(2)).toBe(true);
+    expect(await bounce(3)).toBe(true);
+    expect(await bounce(4)).toBe(true);
+    expect(await paused()).toEqual({ bounce_paused: false });
+    expect(await plan(twin, 'first', tester.userId)).toEqual({ kind: 'none' });
+    expect(await bounce(5)).toBe(true);
+    expect(await paused()).toEqual({ bounce_paused: true });
+  });
 });

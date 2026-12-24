@@ -83,7 +83,7 @@ export function QuietAction({
   label,
 }: {
   target: Target;
-  action: 'stop' | 'hold';
+  action: 'stop' | 'hold' | 'bounced';
   label: string;
 }) {
   const { busy, error, run } = useAction(target);
@@ -96,6 +96,32 @@ export function QuietAction({
         onClick={() => run(action)}
       >
         {busy ? 'Saving…' : label}
+      </button>
+      <Problem text={error} />
+    </span>
+  );
+}
+
+export function ResumeButton() {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function resume() {
+    setBusy(true);
+    setError(null);
+    try {
+      await apiSend('/api/autopilot/settings', 'POST', { paused: false });
+      router.refresh();
+    } catch {
+      setError("Couldn't resume. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <span>
+      <button type="button" className={signal.roundPill} disabled={busy} onClick={resume}>
+        {busy ? 'Resuming…' : 'Resume'}
       </button>
       <Problem text={error} />
     </span>

@@ -603,6 +603,7 @@ describe('write guards', () => {
       'autopilot_on_booking',
       'autopilot_on_request',
       'autopilot_on_finder_change', // enqueues ID-only plans during finder changes
+      'autopilot_queue_sender_check', // enqueues a mailbox check using the rep and connection IDs
     ]);
     const { rows } = await db.query<{ proname: string; def: string }>(
       `select p.proname, pg_get_functiondef(p.oid) as def

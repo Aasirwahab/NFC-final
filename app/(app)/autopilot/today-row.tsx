@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
+import { BOUNCE_PAUSE_LINE, LIMIT_LINE } from '@/lib/autopilot/copy';
 import type { AutopilotView } from '@/lib/autopilot/view';
 import signal from '../signal.module.css';
 import { goingOut } from './lists';
@@ -32,7 +33,9 @@ export function AutopilotToday({
   const sent = view.results?.sent ? `Sent ${view.results.sent}` : null;
   // One problem, said once, however many people it holds up.
   const line = view.settings.paused
-    ? 'Autopilot is paused'
+    ? view.settings.bouncePaused
+      ? BOUNCE_PAUSE_LINE
+      : 'Autopilot is paused'
     : view.needs.some(({ reason }) => reason === 'mailbox')
       ? 'Reconnect your email'
       : outgoing
@@ -46,7 +49,11 @@ export function AutopilotToday({
     >
       <span>
         {line}
-        {outgoing && sent ? <small>{sent}</small> : null}
+        {view.upcoming.some(({ limitDeferred }) => limitDeferred) ? (
+          <small>{LIMIT_LINE}</small>
+        ) : outgoing && sent ? (
+          <small>{sent}</small>
+        ) : null}
       </span>
       <ChevronRight size={16} aria-hidden="true" />
     </Link>

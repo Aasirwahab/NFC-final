@@ -17,12 +17,14 @@ export type SendItem = {
   dueAt: number | null;
   subject: string;
   body: string;
+  limitDeferred?: boolean;
 };
 export type NeedItem = SendItem & { reason: string };
 
 export type AutopilotSettings = {
   enabled: boolean;
   paused: boolean;
+  bouncePaused?: boolean;
   sendMinute: number;
   approvedCount: number;
 };
@@ -33,6 +35,7 @@ type Row = {
   state: string;
   reason: string | null;
   due_at: string | null;
+  limit_deferred?: boolean;
   version: number;
   subject: string | null;
   body: string | null;
@@ -58,6 +61,7 @@ export function sortSends(rows: Row[], now: number): { upcoming: SendItem[]; nee
       dueAt,
       subject: row.subject ?? '',
       body: row.body ?? '',
+      ...(row.limit_deferred ? { limitDeferred: true } : {}),
     };
     if (row.state === 'planned' && dueAt !== null && now - dueAt <= LATE_MS) upcoming.push(item);
     else if (row.state === 'planned') needs.push({ ...item, reason: 'late' });
@@ -72,7 +76,7 @@ export async function getAutopilotSettings(userId: string): Promise<AutopilotSet
     'autopilot settings read',
     await serviceClient()
       .from('autopilot_settings')
-      .select('enabled, paused_at, send_minute, approved_count')
+      .select('enabled, paused_at, bounce_paused, send_minute, approved_count')
       .eq('user_id', userId)
       .maybeSingle(),
   );
@@ -80,22 +84,24 @@ export async function getAutopilotSettings(userId: string): Promise<AutopilotSet
     ? {
         enabled: row.enabled,
         paused: row.paused_at !== null,
+        bouncePaused: row.bounce_paused,
         sendMinute: row.send_minute,
         approvedCount: row.approved_count,
       }
     : null;
 }
 
+const SEND_FIELDS =
+  'session_id, kind, state, reason, due_at, limit_deferred, version, subject, body, to_email, sessions!inner(prospect_name, prospect_company)';
+
 export async function listSends(userId: string, now: number) {
   const rows = readMany(
     'autopilot sends read',
     await serviceClient()
       .from('autopilot_sends')
-      .select(
-        'session_id, kind, state, reason, due_at, version, subject, body, to_email, sessions!inner(prospect_name, prospect_company)',
-      )
+      .select(SEND_FIELDS)
       .eq('user_id', userId)
-      .in('state', ['planned', 'held', 'failed'])
+      .or('state.in.(planned,held,failed),and(state.eq.stopped,reason.eq.bounced)')
       .eq('sessions.user_id', userId)
       .eq('sessions.status', 'active')
       .is('sessions.erasure_requested_at', null)
@@ -169,6 +175,37 @@ export async function getResults(userId: string, now: number): Promise<Results |
   );
 }
 
+export type SentItem = Pick<SendItem, 'sessionId' | 'kind' | 'name' | 'version'> & {
+  sentAt: number;
+  bounced: boolean;
+};
+
+export async function listSent(userId: string): Promise<SentItem[]> {
+  const rows = readMany(
+    'autopilot sent read',
+    await serviceClient()
+      .from('autopilot_sends')
+      .select(
+        'session_id, kind, version, sent_at, reason, sessions!inner(prospect_name, prospect_company)',
+      )
+      .eq('user_id', userId)
+      .eq('state', 'sent')
+      .eq('sessions.user_id', userId)
+      .eq('sessions.status', 'active')
+      .is('sessions.erasure_requested_at', null)
+      .order('sent_at', { ascending: false })
+      .limit(50),
+  );
+  return rows.map((row) => ({
+    sessionId: row.session_id,
+    kind: row.kind as SendKind,
+    version: row.version,
+    name: leadLabel(row.sessions),
+    sentAt: Date.parse(row.sent_at!),
+    bounced: row.reason === 'bounced',
+  }));
+}
+
 export type AutopilotView = {
   settings: AutopilotSettings;
   connection: Connection | null;
@@ -213,6 +250,7 @@ export type LeadSend = {
   body: string;
   version: number;
   email: string | null;
+  bounceTarget?: Pick<SendItem, 'kind' | 'version'>;
 };
 
 /** The latest message of one lead. */
@@ -226,17 +264,24 @@ export async function leadSend(userId: string, sessionId: string): Promise<LeadS
       .eq('session_id', sessionId),
   );
   const row = rows.find((r) => r.kind === 'nudge') ?? rows[0];
+  const sent =
+    rows.find((r) => r.kind === 'nudge' && r.state === 'sent') ??
+    rows.find((r) => r.state === 'sent');
   return row
     ? {
         kind: row.kind as SendKind,
         state: row.state,
-        reason: row.reason,
+        reason: sent?.reason === 'bounced' ? 'bounced' : row.reason,
         dueAt: row.due_at ? Date.parse(row.due_at) : null,
         sentAt: row.sent_at ? Date.parse(row.sent_at) : null,
         version: row.version,
         email: row.to_email,
         subject: row.subject ?? '',
         body: row.body ?? '',
+        bounceTarget:
+          sent && sent.reason !== 'bounced'
+            ? { kind: sent.kind as SendKind, version: sent.version }
+            : undefined,
       }
     : null;
 }

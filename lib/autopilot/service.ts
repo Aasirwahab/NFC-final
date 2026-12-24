@@ -1,6 +1,7 @@
 import 'server-only';
 import { getProfile } from '@/lib/db/rep';
 import { getConnection } from '@/lib/mailbox';
+import { suggestedDomain } from './address';
 import { autopilotDeps, autopilotRpc } from './deps';
 import { planSend } from './engine';
 import type { RepAction } from './copy';
@@ -24,6 +25,31 @@ export async function repAction(
     body?: string;
   },
 ): Promise<ActionResult> {
+  if (input.action === 'bounced') {
+    return (await autopilotRpc('autopilot_record_signal', {
+      p_session_id: input.sessionId,
+      p_user_id: userId,
+      p_signal: 'bounced',
+      p_kind: input.kind,
+      p_version: input.version,
+    }))
+      ? 'ok'
+      : 'changed';
+  }
+  if (input.action === 'correct_email') {
+    const row = (await autopilotDeps().store.facts(input.sessionId, userId, input.kind))?.send;
+    const email = row?.to_email;
+    const domain = suggestedDomain(email ?? null);
+    if (!email || !domain) return 'changed';
+    return (await autopilotRpc('autopilot_correct_address', {
+      p_session_id: input.sessionId,
+      p_user_id: userId,
+      p_kind: input.kind,
+      p_version: input.version,
+      p_old: email,
+      p_new: email.slice(0, email.lastIndexOf('@') + 1) + domain,
+    })) as ActionResult;
+  }
   const result = (await autopilotRpc('autopilot_rep_action', {
     p_session_id: input.sessionId,
     p_user_id: userId,

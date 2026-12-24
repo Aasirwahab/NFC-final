@@ -1,6 +1,8 @@
 import { cardServesPage } from '@/lib/domain/render-state';
 import { randomUUID } from 'node:crypto';
 import { optOutToken } from '@/lib/mailbox/crypto';
+import type { MailRoute } from '@/lib/mailbox/dns-checks';
+import { emailDomain } from './address';
 import type { Mailbox } from '@/lib/mailbox/types';
 import { chooseAddress, decide } from './decide';
 import { composeDraft, recipientKey, renderMessage, sameRecipient, sourceKey } from './message';
@@ -76,6 +78,7 @@ export type EngineDeps = {
   store: AutopilotStore;
   /** The rep's mailbox ready to send. Null only when it is signed out for good; a passing fault throws. */
   openMailbox(userId: string): Promise<(Mailbox & { connectionId: string }) | null>;
+  checkDomain?(domain: string): Promise<MailRoute>;
   secret: string;
   appUrl: string;
   now(): number;
@@ -96,11 +99,18 @@ export type PlanResult =
   /** Nothing to do for this lead: not switched on, met earlier, already sent or stopped. */
   | { kind: 'none' }
   /** The page is still being written. */
-  | { kind: 'wait' };
+  | { kind: 'wait' }
+  | { kind: 'dns_retry' };
 
 export async function planSend(
   deps: EngineDeps,
-  input: { sessionId: string; userId: string; kind: SendKind; waitForPage?: boolean },
+  input: {
+    sessionId: string;
+    userId: string;
+    kind: SendKind;
+    waitForPage?: boolean;
+    allowUnknownDns?: boolean;
+  },
 ): Promise<PlanResult> {
   const { store } = deps;
   const { sessionId, userId, kind } = input;
@@ -173,12 +183,31 @@ export async function planSend(
       { now, approved, seesReplies },
     );
 
+    if (
+      address &&
+      (decision.action === 'send' ||
+        (decision.action === 'hold' &&
+          !['rep_hold', 'paused', 'no_topic', 'check_email'].includes(decision.reason)))
+    ) {
+      if (deps.checkDomain) {
+        const result = await deps.checkDomain(emailDomain(address.email)!);
+        if (result === 'no_mail') decision = { action: 'hold', reason: 'check_email' };
+        if (result === 'unknown' && !input.allowUnknownDns) return { kind: 'dns_retry' };
+      } else if (row?.reason === 'check_email' && row.to_email === address.email) {
+        return { kind: 'unchanged' };
+      } else if (decision.action === 'send') {
+        // The durable plan job makes the DNS check before setting a send time.
+        return { kind: 'wait' };
+      }
+    }
+
     // Creating the link changes the facts. Reload them before storing the subject,
     // text and source key, including drafts held for rep approval.
     if (
       !usablePage(facts.card) &&
       decision.action !== 'stop' &&
-      (decision.action === 'send' || !['no_topic', 'paused'].includes(decision.reason))
+      (decision.action === 'send' ||
+        !['no_topic', 'paused', 'check_email'].includes(decision.reason))
     ) {
       if (await store.ensurePage(sessionId, userId)) continue;
       if (decision.action === 'send' || row?.state === 'planned')
@@ -228,7 +257,7 @@ export async function planSend(
       reason,
       dueAt: state === 'planned' ? new Date(due).toISOString() : null,
       ...draft,
-      to: address?.email ?? null,
+      to: address && address.email.length <= 254 ? address.email : null,
       sourceKey: key,
       keepText,
       keepApproval: approved,
@@ -252,11 +281,18 @@ export type SendResult =
   /** Look again in this many seconds. */
   | { kind: 'wait'; seconds: number }
   /** Certainly not sent; the same job may try again. */
-  | { kind: 'retry' };
+  | { kind: 'retry' }
+  | { kind: 'dns_retry' };
 
 export async function sendOne(
   deps: EngineDeps,
-  input: { sendId: string; userId: string; version: number; lastTry: boolean },
+  input: {
+    sendId: string;
+    userId: string;
+    version: number;
+    lastTry: boolean;
+    allowUnknownDns?: boolean;
+  },
 ): Promise<SendResult> {
   const { store } = deps;
   const { sendId, userId } = input;
@@ -282,7 +318,8 @@ export async function sendOne(
 
   const target = { sessionId: row.session_id, userId, kind: row.kind };
   const replan = async (result: string): Promise<SendResult> => {
-    await planSend(deps, target);
+    const plan = await planSend(deps, { ...target, allowUnknownDns: input.allowUnknownDns });
+    if (plan.kind === 'dns_retry') return plan;
     deps.log('autopilot_send', { sendId, result });
     return { kind: 'done', result };
   };
@@ -358,7 +395,8 @@ export async function sendOne(
     snapshot: facts.send_snapshot,
   };
   const claimed = await store.claim(claim);
-  if (claimed === 'not_due') return { kind: 'wait', seconds: 30 };
+  if (claimed === 'not_due' || claimed === 'paced') return { kind: 'wait', seconds: 45 };
+  if (claimed === 'daily_limit') return { kind: 'done', result: claimed };
   if (claimed === 'gone' || claimed === 'not_planned') return { kind: 'done', result: claimed };
   if (claimed !== 'claimed') return replan(claimed);
 
@@ -369,6 +407,7 @@ export async function sendOne(
   const dispatch = await store.claim({ ...claim, dispatch: true });
   if (dispatch !== 'dispatched') {
     await store.finish(sendId, userId, attemptId, 'not_sent');
+    if (dispatch === 'paced') return { kind: 'wait', seconds: 45 };
     return replan(dispatch);
   }
 

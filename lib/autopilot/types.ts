@@ -11,6 +11,7 @@ export const HOLD_REASONS = [
   'paused',
   'no_topic',
   'no_email',
+  'check_email',
   'doubtful_name',
   'personal_address',
   'unknown_address',

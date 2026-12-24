@@ -16,7 +16,16 @@ const schema = z.discriminatedUnion('action', [
   z
     .object({
       ...base,
-      action: z.enum(['approve', 'clear', 'mark_sent', 'no_reply', 'release', 'retry']),
+      action: z.enum([
+        'approve',
+        'clear',
+        'mark_sent',
+        'no_reply',
+        'release',
+        'retry',
+        'bounced',
+        'correct_email',
+      ]),
       version,
     })
     .strict(),

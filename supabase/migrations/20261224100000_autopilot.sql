@@ -5,7 +5,8 @@
 -- drop function if exists public.autopilot_on_request(), public.autopilot_on_booking(),
 --   public.autopilot_on_session_change();
 -- drop function if exists public.autopilot_opt_out(uuid, text, boolean);
--- drop function if exists public.autopilot_record_signal(uuid, uuid, text);
+-- drop function if exists public.autopilot_record_signal(uuid, uuid, text, text, integer);
+-- drop function if exists public.autopilot_correct_address(uuid, uuid, text, integer, text, text);
 -- drop function if exists public.autopilot_set_due(uuid, timestamptz);
 -- drop function if exists public.autopilot_save_settings(uuid, boolean, integer, boolean);
 -- drop function if exists public.autopilot_replan(uuid, text[]);
@@ -14,15 +15,19 @@
 -- drop function if exists public.autopilot_claim_send(uuid, uuid, integer, integer, text, uuid, text, uuid, boolean, text);
 -- drop function if exists public.autopilot_save_plan(uuid, uuid, text, integer, integer, text, text,
 --   timestamptz, text, text, text, text, boolean, boolean);
+-- drop function if exists public.autopilot_plan_facts(uuid, uuid, text);
 -- drop function if exists public.autopilot_facts(uuid, uuid, text);
 -- drop function if exists public.autopilot_rep_email(public.sessions);
 -- drop function if exists public.autopilot_stop(uuid, text, uuid), public.autopilot_note(uuid, text);
 -- drop function if exists public.autopilot_queue_plan(uuid, uuid, text, timestamptz);
 -- drop function if exists public.autopilot_lock_address(text);
--- drop table if exists public.autopilot_events, public.autopilot_sends, public.do_not_contact,
+-- drop trigger if exists mailbox_sender_check on public.mailbox_connections;
+-- drop function if exists public.autopilot_queue_sender_check();
+-- drop table if exists public.autopilot_dispatches, public.autopilot_events, public.autopilot_sends, public.do_not_contact,
 --   public.mailbox_connections, public.autopilot_settings;
 -- drop function if exists public.autopilot_address_hash(uuid, text);
--- delete from public.jobs where type in ('autopilot_plan', 'autopilot_send');
+-- alter table public.sessions drop column if exists autopilot_ignored_submission_hash;
+-- delete from public.jobs where type in ('autopilot_plan', 'autopilot_send', 'autopilot_sender_check');
 -- END ROLLBACK
 
 -- Autopilot: the rep's own mailbox sends one personal follow-up and at most one nudge.
@@ -36,6 +41,7 @@
 --   do_not_contact       per rep, a hash of the address. Outlives the lead on purpose, so an
 --                        opt-out still holds if the person is added again after an erasure.
 --   autopilot_events     what happened after a send. Feeds "Sent 6 · 1 replied · 1 booked".
+--   autopilot_dispatches rolling dispatch history for spacing and the mailbox allowance.
 --
 -- ERASURE AND PURGE: sends and events cascade with the session, so delete_session and
 -- purge_expired_sessions already cover them; everything cascades with the account. do_not_contact
@@ -52,6 +58,8 @@ set local lock_timeout = '5s';
 
 -- ------------------------------------------------------------------ tables
 
+alter table public.sessions add column autopilot_ignored_submission_hash text;
+
 create table public.autopilot_settings (
   user_id        uuid primary key references auth.users(id) on delete cascade,
   enabled        boolean not null default false,
@@ -60,6 +68,8 @@ create table public.autopilot_settings (
   send_minute    integer not null default 540 check (send_minute between 0 and 1439),
   approved_count integer not null default 0 check (approved_count >= 0),
   paused_at      timestamptz,
+  bounce_paused  boolean not null default false,
+  bounce_epoch   integer not null default 0,
   created_at     timestamptz not null default now(),
   updated_at     timestamptz not null default now(),
   constraint autopilot_settings_enabled check (not enabled or enabled_at is not null)
@@ -76,6 +86,8 @@ create table public.mailbox_connections (
   refresh_token_cipher text check (refresh_token_cipher like 'v1.%'),
   access_token_cipher  text check (access_token_cipher like 'v1.%'),
   access_expires_at    timestamptz,
+  sender_checked_at    timestamptz,
+  sender_auth          jsonb,
   created_at           timestamptz not null default now(),
   updated_at           timestamptz not null default now()
 );
@@ -85,6 +97,7 @@ create table public.do_not_contact (
   address_hash text not null check (address_hash ~ '^[0-9a-f]{64}$'),
   reason       text not null check (reason in ('opted_out', 'bounced')),
   created_at   timestamptz not null default now(),
+  bounce_epoch integer,
   primary key (user_id, address_hash)
 );
 
@@ -98,6 +111,7 @@ create table public.autopilot_sends (
   -- Why it is held, stopped or failed.
   reason                text check (char_length(reason) between 1 and 40),
   due_at                timestamptz,
+  limit_deferred        boolean not null default false,
   subject               text check (char_length(subject) <= 200),
   body                  text check (char_length(body) <= 4000),
   to_email              text check (char_length(to_email) <= 254),
@@ -135,6 +149,20 @@ create table public.autopilot_sends (
 create index autopilot_sends_rep on public.autopilot_sends(user_id, state, due_at);
 create index autopilot_sends_address on public.autopilot_sends(user_id, to_hash);
 
+-- Dispatch history survives removal of a lead and reconnection of the same mailbox.
+-- It holds only the rep's salted mailbox key, with no recipient or message content.
+create table public.autopilot_dispatches (
+  attempt_id uuid primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  mailbox_key text not null,
+  dispatched_at timestamptz not null,
+  finished_at timestamptz,
+  counted boolean not null default true
+);
+create index autopilot_dispatches_rep on public.autopilot_dispatches(user_id, dispatched_at desc);
+create index autopilot_sends_recent on public.autopilot_sends(user_id, sent_at desc)
+  where state = 'sent';
+
 create table public.autopilot_events (
   id         uuid primary key default gen_random_uuid(),
   session_id uuid not null references public.sessions(id) on delete cascade,
@@ -166,6 +194,7 @@ alter table public.mailbox_connections enable row level security;
 alter table public.do_not_contact      enable row level security;
 alter table public.autopilot_sends     enable row level security;
 alter table public.autopilot_events    enable row level security;
+alter table public.autopilot_dispatches enable row level security;
 
 create policy autopilot_settings_owner on public.autopilot_settings
   for select to authenticated using (user_id = (select auth.uid()));
@@ -185,9 +214,9 @@ create policy autopilot_events_owner on public.autopilot_events
 
 -- Like every table since T-017 (20261204090000): the API roles get nothing.
 revoke all on public.autopilot_settings, public.mailbox_connections, public.do_not_contact,
-  public.autopilot_sends, public.autopilot_events from public, anon, authenticated;
+  public.autopilot_sends, public.autopilot_events, public.autopilot_dispatches from public, anon, authenticated;
 grant all on public.autopilot_settings, public.mailbox_connections, public.do_not_contact,
-  public.autopilot_sends, public.autopilot_events to service_role;
+  public.autopilot_sends, public.autopilot_events, public.autopilot_dispatches to service_role;
 
 -- ------------------------------------------------------------------ helpers
 
@@ -371,6 +400,20 @@ as $fn$
     from facts;
 $fn$;
 
+-- Keep the visitor's original submission and its consent on record. A rep's
+-- correction enters the usual saved-address checks without borrowing that consent.
+create function public.autopilot_plan_facts(p_session_id uuid, p_user_id uuid, p_kind text)
+returns jsonb language sql stable security definer set search_path = public, pg_temp as $fn$
+  select case when s.autopilot_ignored_submission_hash =
+    public.autopilot_address_hash(p_user_id, s.prospect_submitted_email)
+    then jsonb_set(f.data, '{session}', f.data->'session' ||
+      jsonb_build_object('prospect_submitted_email', null, 'prospect_consent_at', null, 'callback_requested', false))
+    else f.data end
+  from public.sessions s
+  cross join lateral (select public.autopilot_facts(p_session_id, p_user_id, p_kind) as data) f
+  where s.id = p_session_id and s.user_id = p_user_id;
+$fn$;
+
 -- ------------------------------------------------------------------ plan
 
 -- Writes the plan for one message and, when it is to go out, the job that sends THIS version.
@@ -413,7 +456,10 @@ begin
     if v_row.version is distinct from p_expected_version
        or v_row.state not in ('planned', 'held') then return null; end if;
     update public.autopilot_sends
-       set state = p_state, reason = p_reason, due_at = p_due_at,
+       set state = p_state, reason = p_reason,
+           due_at = case when p_state = 'planned' and limit_deferred
+                         then greatest(p_due_at, due_at) else p_due_at end,
+           limit_deferred = limit_deferred and p_state = 'planned',
            subject = case when p_keep_text then subject else p_subject end,
            body = case when p_keep_text then body else p_body end,
            edited_at = case when p_keep_text then edited_at end,
@@ -470,6 +516,13 @@ declare
   v_rep_email text;
   v_facts jsonb;
   v_callback boolean;
+  v_now timestamptz;
+  v_mailbox_key text;
+  v_next timestamptz;
+  v_zone text;
+  v_day date;
+  v_pace constant interval := interval '45 seconds';
+  v_daily_limit constant int := 40;
 begin
   select session_id into v_sid from public.autopilot_sends where id = p_send_id and user_id = p_user_id;
   if v_sid is null or p_attempt_id is null then return 'gone'; end if;
@@ -497,7 +550,7 @@ begin
      and (v_session.prospect_consent_at is null
           or lower(btrim(p_to_email)) is distinct from lower(btrim(v_session.prospect_submitted_email)))
   then return 'changed'; end if;
-  v_facts := public.autopilot_facts(v_sid, p_user_id, v_send.kind);
+  v_facts := public.autopilot_plan_facts(v_sid, p_user_id, v_send.kind);
   v_callback := coalesce(v_facts->'session'->>'callback_requested' = 'true', false);
   if v_callback then
     if lower(btrim(p_to_email)) is distinct from lower(btrim(v_session.prospect_submitted_email))
@@ -517,7 +570,7 @@ begin
           and state = 'sent' and to_hash = v_hash and 'unconfirmed_address' = any(cleared)))
   then return 'changed'; end if;
 
-  select * into v_settings from public.autopilot_settings where user_id = p_user_id for share;
+  select * into v_settings from public.autopilot_settings where user_id = p_user_id for update;
   if not found or not v_settings.enabled or v_settings.paused_at is not null then return 'off'; end if;
   if v_send.approved_at is null and (v_settings.approved_count < 3 or v_send.counted_approval or v_send.batch_review_required)
   then return 'needs_approval'; end if;
@@ -551,10 +604,65 @@ begin
   if (v_facts->>'send_snapshot')
        is distinct from p_send_snapshot then return 'changed'; end if;
 
+  -- The settings lock serializes reservations and dispatch across this rep's workers.
+  -- Take the clock after any lock wait. Key the rolling limit to the mailbox address,
+  -- so refreshing a connection cannot reset the allowance.
+  v_now := clock_timestamp();
+  v_mailbox_key := public.autopilot_address_hash(p_user_id, p_from_email);
+  select coalesce(max(finished_at), '-infinity'::timestamptz) into v_next
+    from public.autopilot_dispatches
+    where user_id = p_user_id and dispatched_at > v_now - interval '10 minutes'
+      and finished_at is not null;
+  if v_next + v_pace > v_now or exists (
+    select 1 from public.autopilot_dispatches
+    where user_id = p_user_id and finished_at is null
+      and dispatched_at > v_now - interval '10 minutes'
+  ) then return 'paced'; end if;
+
+  select coalesce(finished_at, dispatched_at) + interval '24 hours' into v_next
+    from public.autopilot_dispatches
+   where user_id = p_user_id and mailbox_key = v_mailbox_key and counted
+     and coalesce(finished_at, dispatched_at) > v_now - interval '24 hours'
+   order by coalesce(finished_at, dispatched_at) desc
+   offset (v_daily_limit - 1) limit 1;
+  if v_next is not null and not p_dispatch then
+    v_zone := v_facts->'rep'->>'timezone';
+    if not exists (select 1 from pg_timezone_names where name = v_zone) then v_zone := 'UTC'; end if;
+    v_day := greatest((v_now at time zone v_zone)::date + 1, (v_next at time zone v_zone)::date);
+    -- Same allowed calendar days as schedule.ts.
+    while extract(isodow from v_day) > 5 or to_char(v_day, 'MM-DD') in ('12-25', '12-26', '01-01')
+    loop
+      v_day := v_day + 1;
+    end loop;
+    v_next := greatest(v_next, (v_day + make_interval(mins => v_settings.send_minute)) at time zone v_zone);
+    update public.autopilot_sends
+       set due_at = v_next, limit_deferred = true, version = version + 1
+     where id = p_send_id returning * into v_send;
+    insert into public.jobs(type, user_id, payload, run_after)
+    values ('autopilot_send', p_user_id,
+            jsonb_build_object('send_id', v_send.id, 'version', v_send.version), v_next);
+    return 'daily_limit';
+  elsif v_next is not null then
+    -- Another attempt used the last slot between this reservation and dispatch.
+    return 'paced';
+  end if;
+
   if p_dispatch then
-    update public.autopilot_sends set dispatched_at = now() where id = p_send_id;
+    insert into public.autopilot_dispatches(attempt_id, user_id, mailbox_key, dispatched_at)
+    values (p_attempt_id, p_user_id, v_mailbox_key, v_now);
+    delete from public.autopilot_dispatches
+     where user_id = p_user_id and dispatched_at < v_now - interval '25 hours';
+    update public.autopilot_sends set dispatched_at = v_now where id = p_send_id;
     return 'dispatched';
   end if;
+  -- Jobs due together can be picked up by any worker. Only the oldest meeting goes first.
+  if exists (
+    select 1 from public.autopilot_sends q
+    join public.sessions s on s.id = q.session_id and s.user_id = p_user_id
+    where q.user_id = p_user_id and q.state = 'planned' and q.due_at <= v_now
+      and q.due_at >= v_now - interval '3 hours'
+      and (s.registered_at, q.id) < (v_session.registered_at, v_send.id)
+  ) then return 'paced'; end if;
   update public.autopilot_sends
      set state = 'sending', sending_at = now(), attempt_id = p_attempt_id,
          dispatched_at = null, sending_connection_id = p_connection_id
@@ -600,6 +708,11 @@ begin
    where id = p_send_id and state = 'sending' and attempt_id is not distinct from p_attempt_id
   returning * into v_send;
   if not found then return false; end if;
+
+  update public.autopilot_dispatches
+     set finished_at = coalesce(finished_at, clock_timestamp()),
+         counted = p_outcome in ('sent', 'unsure')
+   where attempt_id = p_attempt_id and user_id = p_user_id;
 
   if p_outcome = 'mailbox' then
     update public.mailbox_connections set status = 'disconnected'
@@ -832,6 +945,9 @@ begin
      set enabled = coalesce(p_enabled, enabled),
          enabled_at = case when p_enabled and not enabled then now() else enabled_at end,
          send_minute = coalesce(p_send_minute, send_minute),
+         bounce_epoch = case when p_paused = false and bounce_paused then bounce_epoch + 1
+                             else bounce_epoch end,
+         bounce_paused = bounce_paused and p_paused is distinct from false,
          paused_at = case when p_paused is null then paused_at
                           when p_paused then coalesce(paused_at, now()) end
    where user_id = p_user_id
@@ -854,7 +970,7 @@ declare
 begin
   with moved as (
     update public.autopilot_sends set due_at = p_due_at, version = version + 1
-     where user_id = p_user_id and kind = 'first' and state = 'planned' and due_at > now()
+     where user_id = p_user_id and kind = 'first' and state = 'planned' and due_at > now() and not limit_deferred
     returning id, version
   )
   insert into public.jobs(type, user_id, payload, run_after)
@@ -866,8 +982,11 @@ end $fn$;
 
 -- ------------------------------------------------------------------ outcomes
 
--- What a mailbox that can see replies found. False when the lead is not the rep's live one.
-create function public.autopilot_record_signal(p_session_id uuid, p_user_id uuid, p_signal text)
+-- Both the rep and a mailbox that reads replies use the same outcome path.
+create function public.autopilot_record_signal(
+  p_session_id uuid, p_user_id uuid, p_signal text,
+  p_kind text default 'first', p_version integer default null
+)
 returns boolean
 language plpgsql
 security definer
@@ -875,27 +994,106 @@ set search_path = public, pg_temp
 as $fn$
 declare
   v_session public.sessions;
+  v_send public.autopilot_sends;
+  v_epoch integer;
+  v_new_bounce boolean;
 begin
   if p_signal not in ('replied', 'bounced') then
     raise exception 'invalid_signal' using errcode = '22023';
   end if;
-  perform public.lock_session_tree(p_session_id); -- advisory locks before any row lock
+  perform public.lock_session_tree(p_session_id);
   v_session := public.followup_own_session(p_session_id, p_user_id);
   if v_session.id is null then return false; end if;
   if p_signal = 'replied' then
-    -- The trigger below stops what is waiting and counts the reply.
     update public.sessions set followup_outcome = 'replied'
      where id = p_session_id and followup_outcome is null;
-  else
-    insert into public.do_not_contact(user_id, address_hash, reason)
-    select distinct user_id, to_hash, 'bounced' from public.autopilot_sends
-     where session_id = p_session_id and state = 'sent' and to_hash is not null
-    on conflict do nothing;
-    perform public.autopilot_note(p_session_id, 'bounced');
-    perform public.autopilot_stop(p_session_id, 'bounced');
+    return true;
+  end if;
+
+  select * into v_send from public.autopilot_sends
+   where session_id = p_session_id and user_id = p_user_id and kind = p_kind and state = 'sent'
+     and to_hash is not null and (p_version is null or version = p_version);
+  if not found then return false; end if;
+  perform public.autopilot_lock_address(v_send.to_hash);
+  select bounce_epoch into v_epoch from public.autopilot_settings
+   where user_id = p_user_id for update;
+
+  insert into public.do_not_contact(user_id, address_hash, reason, bounce_epoch)
+  values (p_user_id, v_send.to_hash, 'bounced', coalesce(v_epoch, 0))
+  on conflict (user_id, address_hash) do update set bounce_epoch = excluded.bounce_epoch
+    where do_not_contact.bounce_epoch is null;
+  v_new_bounce := found;
+  update public.autopilot_sends set reason = 'bounced'
+   where id = v_send.id and reason is distinct from 'bounced';
+  insert into public.autopilot_events(session_id, user_id, send_id, kind)
+  values (p_session_id, p_user_id, v_send.id, 'bounced') on conflict do nothing;
+  perform public.autopilot_stop(p_session_id, 'bounced');
+
+  -- Resume advances the count without removing any address from do_not_contact.
+  if v_new_bounce and 3 <= (
+    select count(*) from (
+      select to_hash, max(sent_at) as latest
+        from public.autopilot_sends
+       where user_id = p_user_id and state = 'sent' and to_hash is not null
+       group by to_hash order by latest desc, to_hash limit 20
+    ) recent
+    join public.do_not_contact d on d.user_id = p_user_id and d.address_hash = recent.to_hash
+    where d.bounce_epoch = v_epoch
+  ) then
+    update public.autopilot_settings
+       set paused_at = coalesce(paused_at, clock_timestamp()), bounce_paused = true
+     where user_id = p_user_id and enabled;
   end if;
   return true;
 end $fn$;
+
+-- Save a one-tap correction through the same revisioned details writer as a lead edit.
+create function public.autopilot_correct_address(
+  p_session_id uuid, p_user_id uuid, p_kind text, p_version integer, p_old text, p_new text
+) returns text language plpgsql security definer set search_path = public, pg_temp as $fn$
+declare
+  v_session public.sessions;
+  v_facts jsonb;
+begin
+  perform public.lock_session_tree(p_session_id);
+  v_session := public.followup_own_session(p_session_id, p_user_id);
+  if v_session.id is null then return 'gone'; end if;
+  if not exists (select 1 from public.autopilot_sends
+    where session_id = p_session_id and user_id = p_user_id and kind = p_kind
+      and version = p_version and state = 'held' and reason = 'check_email' and to_email = p_old)
+  then return 'changed'; end if;
+
+  v_facts := public.autopilot_plan_facts(p_session_id, p_user_id, p_kind)->'session';
+  if lower(p_old) is distinct from lower(btrim(coalesce(
+    case when v_facts->>'prospect_consent_at' is not null
+         then nullif(btrim(v_facts->>'prospect_submitted_email'), '') end,
+    v_facts->>'prospect_email')))
+  then return 'changed'; end if;
+
+  if lower(p_old) = lower(btrim(v_session.prospect_submitted_email)) then
+    update public.sessions set autopilot_ignored_submission_hash =
+      public.autopilot_address_hash(p_user_id, p_old)
+      where id = p_session_id and user_id = p_user_id;
+  end if;
+  perform public.save_session_details(p_session_id, p_user_id,
+    to_jsonb(v_session) || jsonb_build_object('prospect_email', p_new), false);
+  perform public.autopilot_queue_plan(p_session_id, p_user_id, p_kind, now());
+  return 'ok';
+end $fn$;
+
+-- Connection writes enqueue the check atomically. Token refreshes leave it alone.
+create function public.autopilot_queue_sender_check()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $fn$
+begin
+  if new.provider <> 'fake' and new.status = 'connected'
+     and (tg_op = 'INSERT' or old.connection_id is distinct from new.connection_id) then
+    insert into public.jobs(type, user_id, payload)
+    values ('autopilot_sender_check', new.user_id, jsonb_build_object('connection_id', new.connection_id));
+  end if;
+  return null;
+end $fn$;
+create trigger mailbox_sender_check after insert or update of connection_id on public.mailbox_connections
+  for each row execute function public.autopilot_queue_sender_check();
 
 -- The person asked not to be written to. Works from the address hash in their link, so it holds
 -- even when the lead has since been erased. Safe to repeat.
@@ -1053,10 +1251,13 @@ revoke execute on function
   public.autopilot_note(uuid, text),
   public.autopilot_on_session_change(),
   public.autopilot_on_booking(),
-  public.autopilot_on_request()
+  public.autopilot_on_request(),
+  public.autopilot_queue_sender_check()
   from public, anon, authenticated;
 revoke execute on function
   public.autopilot_facts(uuid, uuid, text),
+  public.autopilot_plan_facts(uuid, uuid, text),
+  public.autopilot_correct_address(uuid, uuid, text, integer, text, text),
   public.autopilot_save_plan(uuid, uuid, text, integer, integer, text, text, timestamptz, text, text,
     text, text, boolean, boolean),
   public.autopilot_claim_send(uuid, uuid, integer, integer, text, uuid, text, uuid, boolean, text),
@@ -1065,12 +1266,14 @@ revoke execute on function
   public.autopilot_replan(uuid, text[]),
   public.autopilot_save_settings(uuid, boolean, integer, boolean),
   public.autopilot_set_due(uuid, timestamptz),
-  public.autopilot_record_signal(uuid, uuid, text),
+  public.autopilot_record_signal(uuid, uuid, text, text, integer),
   public.autopilot_opt_out(uuid, text, boolean)
   from public, anon, authenticated;
 grant execute on function
   public.autopilot_address_hash(uuid, text),
   public.autopilot_facts(uuid, uuid, text),
+  public.autopilot_plan_facts(uuid, uuid, text),
+  public.autopilot_correct_address(uuid, uuid, text, integer, text, text),
   public.autopilot_save_plan(uuid, uuid, text, integer, integer, text, text, timestamptz, text, text,
     text, text, boolean, boolean),
   public.autopilot_claim_send(uuid, uuid, integer, integer, text, uuid, text, uuid, boolean, text),
@@ -1079,6 +1282,6 @@ grant execute on function
   public.autopilot_replan(uuid, text[]),
   public.autopilot_save_settings(uuid, boolean, integer, boolean),
   public.autopilot_set_due(uuid, timestamptz),
-  public.autopilot_record_signal(uuid, uuid, text),
+  public.autopilot_record_signal(uuid, uuid, text, text, integer),
   public.autopilot_opt_out(uuid, text, boolean)
   to service_role;

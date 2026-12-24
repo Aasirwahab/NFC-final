@@ -1,11 +1,11 @@
 import Link from 'next/link';
 import type { BatchItem } from '@/lib/autopilot/batch';
 import { BatchReview } from './batch-review';
-import { needCopy, whenLabel } from '@/lib/autopilot/copy';
+import { LIMIT_LINE, needCopy, whenLabel } from '@/lib/autopilot/copy';
 import { tabHref } from '@/lib/domain/lead-tabs';
-import type { AutopilotView, NeedItem, Results, SendItem } from '@/lib/autopilot/view';
+import type { AutopilotView, NeedItem, Results, SendItem, SentItem } from '@/lib/autopilot/view';
 import signal from '../signal.module.css';
-import { MessageActions, NeedButton } from './send-actions';
+import { MessageActions, NeedButton, QuietAction } from './send-actions';
 
 export const resultLine = ({ sent, replied, booked }: Results) =>
   [`Sent ${sent}`, `${replied} replied`, `${booked} booked`].join(' · ');
@@ -26,15 +26,21 @@ export function foldMailbox(needs: NeedItem[]): { items: NeedItem[]; mailbox: nu
   };
 }
 
-const target = ({ sessionId, kind, version }: SendItem) => ({ sessionId, kind, version });
+const target = ({
+  sessionId,
+  kind,
+  version,
+}: Pick<SendItem, 'sessionId' | 'kind' | 'version'>) => ({ sessionId, kind, version });
 
 export function AutopilotLists({
   view,
+  sent = [],
   now,
   timeZone,
   batch = [],
 }: {
   view: AutopilotView;
+  sent?: SentItem[];
   batch?: BatchItem[];
   now: number;
   timeZone: string;
@@ -45,6 +51,7 @@ export function AutopilotLists({
   );
   return (
     <>
+      {view.upcoming.some(({ limitDeferred }) => limitDeferred) && <p>{LIMIT_LINE}</p>}
       <BatchReview items={batch} />
       {items.length || mailbox ? (
         <section className={signal.workList} aria-labelledby="needs-you">
@@ -64,7 +71,7 @@ export function AutopilotLists({
               </li>
             ) : null}
             {items.map((need) => {
-              const copy = needCopy(need.reason, need.sessionId);
+              const copy = needCopy(need.reason, need.sessionId, need.email);
               const readable = ['needs_approval', 'reply_unknown'].includes(need.reason);
               return (
                 <li key={`${need.sessionId}-${need.kind}`} className="px-3.5 py-1">
@@ -80,6 +87,7 @@ export function AutopilotLists({
                         'needs_approval',
                         'unknown_address',
                         'doubtful_name',
+                        'check_email',
                       ].includes(need.reason) ? (
                         <small className="break-all">
                           <bdi>{need.email}</bdi>
@@ -140,6 +148,28 @@ export function AutopilotLists({
           <p className={signal.emptyWork}>Nothing waiting to go.</p>
         )}
       </section>
+      {sent.length ? (
+        <section className={signal.workList} aria-labelledby="autopilot-sent">
+          <h2 id="autopilot-sent" className={signal.label}>
+            Sent
+          </h2>
+          <ul>
+            {sent.map((item) => (
+              <li key={`${item.sessionId}-${item.kind}`} className={`${signal.workRow} px-3.5`}>
+                <span>
+                  <Link href={tabHref(item.sessionId, 'follow')}>
+                    <bdi>{item.name}</bdi>
+                  </Link>
+                  <small>{item.bounced ? 'Bounced' : whenLabel(item.sentAt, now, timeZone)}</small>
+                </span>
+                {!item.bounced && (
+                  <QuietAction target={target(item)} action="bounced" label="It bounced" />
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </>
   );
 }
