@@ -18,6 +18,8 @@ export type SendItem = {
   subject: string;
   body: string;
   limitDeferred?: boolean;
+  sendNow?: boolean;
+  sending?: boolean;
 };
 export type NeedItem = SendItem & { reason: string };
 
@@ -36,6 +38,7 @@ type Row = {
   reason: string | null;
   due_at: string | null;
   limit_deferred?: boolean;
+  send_now_version?: number | null;
   version: number;
   subject: string | null;
   body: string | null;
@@ -62,8 +65,12 @@ export function sortSends(rows: Row[], now: number): { upcoming: SendItem[]; nee
       subject: row.subject ?? '',
       body: row.body ?? '',
       ...(row.limit_deferred ? { limitDeferred: true } : {}),
+      ...(row.send_now_version === row.version ? { sendNow: true } : {}),
+      ...(row.state === 'sending' ? { sending: true } : {}),
     };
-    if (row.state === 'planned' && dueAt !== null && now - dueAt <= LATE_MS) upcoming.push(item);
+    if (row.state === 'sending' && item.sendNow) upcoming.push(item);
+    else if (row.state === 'planned' && dueAt !== null && now - dueAt <= LATE_MS)
+      upcoming.push(item);
     else if (row.state === 'planned') needs.push({ ...item, reason: 'late' });
     else if (row.reason && !QUIET.has(row.reason)) needs.push({ ...item, reason: row.reason });
   }
@@ -92,7 +99,7 @@ export async function getAutopilotSettings(userId: string): Promise<AutopilotSet
 }
 
 const SEND_FIELDS =
-  'session_id, kind, state, reason, due_at, limit_deferred, version, subject, body, to_email, sessions!inner(prospect_name, prospect_company)';
+  'session_id, kind, state, reason, due_at, limit_deferred, send_now_version, version, subject, body, to_email, sessions!inner(prospect_name, prospect_company)';
 
 export async function listSends(userId: string, now: number) {
   const rows = readMany(
@@ -101,7 +108,9 @@ export async function listSends(userId: string, now: number) {
       .from('autopilot_sends')
       .select(SEND_FIELDS)
       .eq('user_id', userId)
-      .or('state.in.(planned,held,failed),and(state.eq.stopped,reason.eq.bounced)')
+      .or(
+        'state.in.(planned,held,failed),and(state.eq.sending,send_now_version.not.is.null),and(state.eq.stopped,reason.eq.bounced)',
+      )
       .eq('sessions.user_id', userId)
       .eq('sessions.status', 'active')
       .is('sessions.erasure_requested_at', null)
@@ -250,6 +259,7 @@ export type LeadSend = {
   body: string;
   version: number;
   email: string | null;
+  sendNow?: boolean;
   bounceTarget?: Pick<SendItem, 'kind' | 'version'>;
 };
 
@@ -259,7 +269,9 @@ export async function leadSend(userId: string, sessionId: string): Promise<LeadS
     'autopilot lead read',
     await serviceClient()
       .from('autopilot_sends')
-      .select('kind, state, reason, due_at, sent_at, version, to_email, subject, body')
+      .select(
+        'kind, state, reason, due_at, sent_at, send_now_version, version, to_email, subject, body',
+      )
       .eq('user_id', userId)
       .eq('session_id', sessionId),
   );
@@ -275,6 +287,7 @@ export async function leadSend(userId: string, sessionId: string): Promise<LeadS
         dueAt: row.due_at ? Date.parse(row.due_at) : null,
         sentAt: row.sent_at ? Date.parse(row.sent_at) : null,
         version: row.version,
+        sendNow: row.send_now_version === row.version,
         email: row.to_email,
         subject: row.subject ?? '',
         body: row.body ?? '',

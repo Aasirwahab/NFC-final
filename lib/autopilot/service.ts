@@ -3,16 +3,33 @@ import { getProfile } from '@/lib/db/rep';
 import { getConnection } from '@/lib/mailbox';
 import { suggestedDomain } from './address';
 import { autopilotDeps, autopilotRpc } from './deps';
-import { planSend } from './engine';
+import { planSend, usablePage } from './engine';
+import { chooseAddress } from './decide';
+import { composeDraft, sourceKey } from './message';
 import type { RepAction } from './copy';
 import { nextSlot } from './schedule';
 import { APPROVALS_NEEDED, type SendKind } from './types';
 import { getAutopilotSettings } from './view';
 import { reviewBatch, type BatchTarget } from './batch';
+import type { Database } from '@/lib/db/types';
 
 /** What the routes do. The database functions decide; this only calls them for the signed-in rep. */
 
-export type ActionResult = 'ok' | 'gone' | 'changed' | 'sending' | 'sent' | 'stopped' | 'invalid';
+export type ActionResult =
+  'ok' | 'gone' | 'changed' | 'sending' | 'sent' | 'stopped' | 'invalid' | 'paused' | 'mailbox';
+
+async function sendNowSnapshot(userId: string, sessionId: string, version?: number) {
+  // A lead edit may have queued a new plan without replacing the row yet.
+  const facts = await autopilotDeps().store.facts(sessionId, userId, 'first');
+  if (!facts?.send || facts.send.version !== version || !usablePage(facts.card)) return null;
+  const address = chooseAddress(facts.session);
+  if (
+    !address ||
+    facts.send.source_key !== sourceKey(facts, address.email, composeDraft('first', facts))
+  )
+    return null;
+  return facts.send_snapshot;
+}
 
 export async function repAction(
   userId: string,
@@ -58,7 +75,11 @@ export async function repAction(
     p_version: input.version ?? null,
     p_subject: input.subject ?? null,
     p_body: input.body ?? null,
-  })) as ActionResult;
+    p_snapshot:
+      input.action === 'send_now' && input.kind === 'first'
+        ? await sendNowSnapshot(userId, input.sessionId, input.version)
+        : null,
+  } satisfies Database['public']['Functions']['autopilot_rep_action']['Args'])) as ActionResult;
   if (result !== 'ok') return result;
 
   if (['approve', 'clear', 'no_reply', 'release', 'retry'].includes(input.action)) {

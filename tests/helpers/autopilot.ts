@@ -15,6 +15,7 @@ export const sendRow = (patch: Partial<SendRow> = {}): SendRow => ({
   state: 'planned',
   reason: null,
   due_at: '2027-01-12T09:00:00Z',
+  send_now_version: null,
   subject: 'Good to meet you',
   body: 'Hi Tom',
   to_email: null,

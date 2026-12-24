@@ -105,6 +105,7 @@ export type Database = {
           state: string;
           reason: string | null;
           due_at: string | null;
+          send_now_version: number | null;
           limit_deferred: boolean;
           subject: string | null;
           body: string | null;
@@ -137,6 +138,7 @@ export type Database = {
           state: string;
           reason?: string | null;
           due_at?: string | null;
+          send_now_version?: number | null;
           limit_deferred?: boolean;
           subject?: string | null;
           body?: string | null;
@@ -169,6 +171,7 @@ export type Database = {
           state?: string;
           reason?: string | null;
           due_at?: string | null;
+          send_now_version?: number | null;
           limit_deferred?: boolean;
           subject?: string | null;
           body?: string | null;
@@ -2262,6 +2265,19 @@ export type Database = {
       autopilot_plan_facts: {
         Args: { p_session_id: string; p_user_id: string; p_kind: string };
         Returns: Json;
+      };
+      autopilot_rep_action: {
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_kind: string;
+          p_action: string;
+          p_version?: number | null;
+          p_subject?: string | null;
+          p_body?: string | null;
+          p_snapshot?: string | null;
+        };
+        Returns: string;
       };
       autopilot_opt_out: {
         Args: { p_user_id: string; p_address_hash: string; p_address_only?: boolean };

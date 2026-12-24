@@ -63,6 +63,7 @@ export type SendRow = {
   state: SendState;
   reason: string | null;
   due_at: string | null;
+  send_now_version: number | null;
   subject: string | null;
   body: string | null;
   to_email: string | null;

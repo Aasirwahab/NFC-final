@@ -14,6 +14,7 @@ export type RepAction =
   | 'no_reply'
   | 'release'
   | 'retry'
+  | 'send_now'
   | 'stop';
 
 export type NeedCopy = { text: string } & (

@@ -5,7 +5,7 @@ import { LIMIT_LINE, needCopy, whenLabel } from '@/lib/autopilot/copy';
 import { tabHref } from '@/lib/domain/lead-tabs';
 import type { AutopilotView, NeedItem, Results, SendItem, SentItem } from '@/lib/autopilot/view';
 import signal from '../signal.module.css';
-import { MessageActions, NeedButton, QuietAction } from './send-actions';
+import { MessageActions, NeedButton, QuietAction, SendAllNow } from './send-actions';
 
 export const resultLine = ({ sent, replied, booked }: Results) =>
   [`Sent ${sent}`, `${replied} replied`, `${booked} booked`].join(' · ');
@@ -14,6 +14,7 @@ export const resultLine = ({ sent, replied, booked }: Results) =>
 export function goingOut(upcoming: SendItem[], now: number, timeZone: string): string {
   const next = upcoming[0];
   if (!next) return 'Nothing waiting to go';
+  if (next.sendNow) return 'Going out now';
   const together = upcoming.filter((item) => item.dueAt === next.dueAt).length;
   return `${together} ${together === 1 ? 'goes' : 'go'} out ${whenLabel(Math.max(next.dueAt!, now), now, timeZone)}`;
 }
@@ -49,6 +50,9 @@ export function AutopilotLists({
   const { items, mailbox } = foldMailbox(
     view.needs.filter(({ sessionId, kind }) => kind !== 'first' || !included.has(sessionId)),
   );
+  const sendNowTargets = view.upcoming
+    .filter((item) => item.kind === 'first' && !item.sendNow && !item.sending)
+    .map(({ sessionId, version }) => ({ sessionId, version }));
   return (
     <>
       {view.upcoming.some(({ limitDeferred }) => limitDeferred) && <p>{LIMIT_LINE}</p>}
@@ -117,9 +121,12 @@ export function AutopilotLists({
         </section>
       ) : null}
       <section className={signal.workList} aria-labelledby="going-out">
-        <h2 id="going-out" className={signal.label}>
-          Going out
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="going-out" className={signal.label}>
+            Going out
+          </h2>
+          <SendAllNow rows={sendNowTargets} />
+        </div>
         {view.upcoming.length ? (
           <ul>
             {view.upcoming.map((item) => (
@@ -130,16 +137,27 @@ export function AutopilotLists({
                       <bdi>{item.name}</bdi>
                       <small>
                         {item.kind === 'nudge' ? 'Reminder ' : ''}
-                        {whenLabel(Math.max(item.dueAt!, now), now, timeZone)}
+                        {item.sending
+                          ? 'Sending'
+                          : item.sendNow
+                            ? 'Going out now'
+                            : whenLabel(Math.max(item.dueAt!, now), now, timeZone)}
                       </small>
                     </span>
                     <span className={signal.workEnd} style={{ flex: 'none' }}>
                       Open
                     </span>
                   </summary>
-                  <div className="grid gap-2 pb-3 text-[14px]">
-                    <MessageActions target={target(item)} subject={item.subject} body={item.body} />
-                  </div>
+                  {!item.sending && (
+                    <div className="grid gap-2 pb-3 text-[14px]">
+                      <MessageActions
+                        target={target(item)}
+                        subject={item.subject}
+                        body={item.body}
+                        sendNow={!item.sendNow}
+                      />
+                    </div>
+                  )}
                 </details>
               </li>
             ))}

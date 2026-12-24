@@ -10,7 +10,8 @@
 -- drop function if exists public.autopilot_set_due(uuid, timestamptz);
 -- drop function if exists public.autopilot_save_settings(uuid, boolean, integer, boolean);
 -- drop function if exists public.autopilot_replan(uuid, text[]);
--- drop function if exists public.autopilot_rep_action(uuid, uuid, text, text, integer, text, text);
+-- drop function if exists public.autopilot_batch_review(uuid, uuid, integer, text, boolean);
+-- drop function if exists public.autopilot_rep_action(uuid, uuid, text, text, integer, text, text, text);
 -- drop function if exists public.autopilot_finish(uuid, uuid, uuid, text, text);
 -- drop function if exists public.autopilot_claim_send(uuid, uuid, integer, integer, text, uuid, text, uuid, boolean, text);
 -- drop function if exists public.autopilot_save_plan(uuid, uuid, text, integer, integer, text, text,
@@ -111,6 +112,8 @@ create table public.autopilot_sends (
   -- Why it is held, stopped or failed.
   reason                text check (char_length(reason) between 1 and 40),
   due_at                timestamptz,
+  -- Only this version may go out on a day Autopilot normally skips.
+  send_now_version      integer,
   limit_deferred        boolean not null default false,
   subject               text check (char_length(subject) <= 200),
   body                  text check (char_length(body) <= 4000),
@@ -261,7 +264,7 @@ language sql
 set search_path = public, pg_temp
 as $fn$
   update public.autopilot_sends
-     set state = 'stopped', reason = p_reason, version = version + 1
+     set state = 'stopped', reason = p_reason, send_now_version = null, version = version + 1
    where session_id = p_session_id and
          id is distinct from p_keep_send_id and
          (state in ('planned', 'held', 'failed') or (state = 'sending' and dispatched_at is null));
@@ -460,6 +463,7 @@ begin
            due_at = case when p_state = 'planned' and limit_deferred
                          then greatest(p_due_at, due_at) else p_due_at end,
            limit_deferred = limit_deferred and p_state = 'planned',
+           send_now_version = null,
            subject = case when p_keep_text then subject else p_subject end,
            body = case when p_keep_text then body else p_body end,
            edited_at = case when p_keep_text then edited_at end,
@@ -636,7 +640,7 @@ begin
     end loop;
     v_next := greatest(v_next, (v_day + make_interval(mins => v_settings.send_minute)) at time zone v_zone);
     update public.autopilot_sends
-       set due_at = v_next, limit_deferred = true, version = version + 1
+       set due_at = v_next, limit_deferred = true, send_now_version = null, version = version + 1
      where id = p_send_id returning * into v_send;
     insert into public.jobs(type, user_id, payload, run_after)
     values ('autopilot_send', p_user_id,
@@ -756,11 +760,12 @@ end $fn$;
 -- ------------------------------------------------------------------ what the rep does
 
 -- One tap from the rep. 'ok', or why nothing changed: 'gone', 'changed' (what they saw is out of
--- date), 'sending' or 'sent' (too late), 'invalid'. A release only marks the row; the plan job it
--- queues (and the route, straight away) decides everything again.
+-- date), 'sending' or 'sent' (too late), 'paused', 'mailbox', 'invalid'. A release only marks the
+-- row; the plan job it queues (and the route, straight away) decides everything again.
 create function public.autopilot_rep_action(
   p_session_id uuid, p_user_id uuid, p_kind text, p_action text,
-  p_version integer default null, p_subject text default null, p_body text default null
+  p_version integer default null, p_subject text default null, p_body text default null,
+  p_snapshot text default null
 ) returns text
 language plpgsql
 security definer
@@ -769,6 +774,8 @@ as $fn$
 declare
   v_session public.sessions;
   v_row public.autopilot_sends;
+  v_facts jsonb;
+  v_approved_count integer;
   v_plan boolean := true;
 begin
   perform public.lock_session_tree(p_session_id); -- advisory locks before any row lock
@@ -794,24 +801,54 @@ begin
   end if;
 
   if p_action = 'stop' then
-    update public.autopilot_sends set state = 'stopped', reason = 'rep', version = version + 1
+    update public.autopilot_sends
+       set state = 'stopped', reason = 'rep', send_now_version = null, version = version + 1
      where id = v_row.id;
     v_plan := false;
   elsif p_action = 'hold' and v_row.state in ('planned', 'held', 'sending') then
     update public.autopilot_sends
-       set state = 'held', reason = 'rep_hold', rep_hold = true, version = version + 1
+       set state = 'held', reason = 'rep_hold', rep_hold = true, send_now_version = null, version = version + 1
      where id = v_row.id;
     v_plan := false;
   elsif p_action = 'release' and v_row.rep_hold then
     update public.autopilot_sends set rep_hold = false, reason = 'checking', version = version + 1
      where id = v_row.id;
-  elsif p_action = 'approve' and v_row.state = 'held' and v_row.reason = 'needs_approval' then
-    update public.autopilot_sends
-       set approved_at = now(), counted_approval = true, reason = 'checking', version = version + 1
-     where id = v_row.id;
+  elsif (p_action = 'approve' and v_row.state = 'held' and v_row.reason = 'needs_approval')
+     or (p_action = 'send_now' and v_row.kind = 'first' and v_row.state = 'planned') then
+    if p_action = 'send_now' then
+      if v_row.send_now_version = v_row.version then return 'changed'; end if;
+      perform 1 from public.autopilot_settings
+       where user_id = p_user_id and enabled and paused_at is null for update;
+      if not found then return 'paused'; end if;
+      perform 1 from public.mailbox_connections
+       where user_id = p_user_id and status = 'connected' for share;
+      if not found then return 'mailbox'; end if;
+      v_facts := public.autopilot_plan_facts(p_session_id, p_user_id, p_kind);
+      if v_facts->>'do_not_contact' is not null then return 'gone'; end if;
+      if p_snapshot is null or p_snapshot is distinct from (v_facts->>'send_snapshot')
+      then return 'changed'; end if;
+    end if;
     if not v_row.counted_approval then
       update public.autopilot_settings set approved_count = approved_count + 1
-       where user_id = p_user_id and approved_count < 3;
+       where user_id = p_user_id and approved_count < 3
+      returning approved_count into v_approved_count;
+    end if;
+    update public.autopilot_sends
+       set approved_at = now(), counted_approval = true, version = version + 1,
+           reason = case when p_action = 'approve' then 'checking' end,
+           due_at = case when p_action = 'send_now' then clock_timestamp() else due_at end,
+           send_now_version = case when p_action = 'send_now' then version + 1 end,
+           limit_deferred = limit_deferred and p_action <> 'send_now'
+     where id = v_row.id
+    returning * into v_row;
+    if p_action = 'send_now' then
+      insert into public.jobs(type, user_id, payload, run_after)
+      values ('autopilot_send', p_user_id,
+              jsonb_build_object('send_id', v_row.id, 'version', v_row.version), v_row.due_at);
+      if v_approved_count = 3 then
+        perform public.autopilot_replan(p_user_id, array['needs_approval']);
+      end if;
+      v_plan := false;
     end if;
   elsif p_action = 'clear' and v_row.state = 'held'
         and v_row.reason in ('doubtful_name', 'unknown_address', 'unconfirmed_address', 'earlier_contact') then
@@ -825,11 +862,15 @@ begin
      where id = v_row.id;
   elsif p_action = 'edit' and v_row.state in ('planned', 'held') and v_row.body is not null
         and nullif(btrim(p_body), '') is not null and nullif(btrim(p_subject), '') is not null then
+    v_plan := coalesce(v_row.send_now_version = v_row.version, false);
     update public.autopilot_sends
-       set subject = btrim(p_subject), body = btrim(p_body), edited_at = now(), version = version + 1
+       set subject = btrim(p_subject), body = btrim(p_body), edited_at = now(), version = version + 1,
+           state = case when send_now_version = version then 'held' else state end,
+           reason = case when send_now_version = version then 'checking' else reason end,
+           due_at = case when send_now_version = version then null else due_at end,
+           send_now_version = null
      where id = v_row.id
     returning * into v_row;
-    v_plan := false;
     if v_row.state = 'planned' then
       insert into public.jobs(type, user_id, payload, run_after)
       values ('autopilot_send', p_user_id,
@@ -838,7 +879,8 @@ begin
   elsif p_action = 'retry' and ((v_row.state = 'held' and v_row.reason = 'page_unavailable')
         or (v_row.state = 'failed' and v_row.reason = 'refused')
         or (v_row.state = 'planned' and v_row.due_at < now() - interval '3 hours')) then
-    update public.autopilot_sends set state = 'held', reason = 'checking', version = version + 1
+    update public.autopilot_sends
+       set state = 'held', reason = 'checking', send_now_version = null, version = version + 1
      where id = v_row.id;
   elsif p_action = 'mark_sent' and v_row.state = 'failed' and v_row.reason = 'unsure' then
     -- Back through the same door a normal send uses.
@@ -969,7 +1011,7 @@ declare
   v_count integer;
 begin
   with moved as (
-    update public.autopilot_sends set due_at = p_due_at, version = version + 1
+    update public.autopilot_sends set due_at = p_due_at, send_now_version = null, version = version + 1
      where user_id = p_user_id and kind = 'first' and state = 'planned' and due_at > now() and not limit_deferred
     returning id, version
   )
@@ -1155,7 +1197,8 @@ begin
   update public.sessions set followup_outcome = 'dropped'
    where id = any(v_ids) and followup_outcome is distinct from 'dropped';
   -- Sends the trigger cannot reach, for example on a voided lead.
-  update public.autopilot_sends set state = 'stopped', reason = 'opted_out', version = version + 1
+  update public.autopilot_sends
+     set state = 'stopped', reason = 'opted_out', send_now_version = null, version = version + 1
    where user_id = p_user_id and to_hash = p_address_hash and
          (state in ('planned', 'held', 'failed') or (state = 'sending' and dispatched_at is null));
   return true;
@@ -1183,7 +1226,8 @@ begin
     perform public.autopilot_stop(new.id, 'met_in_person');
   else
     if new.followup_sent_at is not null and old.followup_sent_at is null then
-      update public.autopilot_sends set state = 'stopped', reason = 'sent_by_hand', version = version + 1
+      update public.autopilot_sends
+         set state = 'stopped', reason = 'sent_by_hand', send_now_version = null, version = version + 1
        where session_id = new.id and kind = 'first' and
              (state in ('planned', 'held', 'failed') or (state = 'sending' and dispatched_at is null));
     end if;
@@ -1262,7 +1306,7 @@ revoke execute on function
     text, text, boolean, boolean),
   public.autopilot_claim_send(uuid, uuid, integer, integer, text, uuid, text, uuid, boolean, text),
   public.autopilot_finish(uuid, uuid, uuid, text, text),
-  public.autopilot_rep_action(uuid, uuid, text, text, integer, text, text),
+  public.autopilot_rep_action(uuid, uuid, text, text, integer, text, text, text),
   public.autopilot_replan(uuid, text[]),
   public.autopilot_save_settings(uuid, boolean, integer, boolean),
   public.autopilot_set_due(uuid, timestamptz),
@@ -1278,7 +1322,7 @@ grant execute on function
     text, text, boolean, boolean),
   public.autopilot_claim_send(uuid, uuid, integer, integer, text, uuid, text, uuid, boolean, text),
   public.autopilot_finish(uuid, uuid, uuid, text, text),
-  public.autopilot_rep_action(uuid, uuid, text, text, integer, text, text),
+  public.autopilot_rep_action(uuid, uuid, text, text, integer, text, text, text),
   public.autopilot_replan(uuid, text[]),
   public.autopilot_save_settings(uuid, boolean, integer, boolean),
   public.autopilot_set_due(uuid, timestamptz),

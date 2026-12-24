@@ -90,7 +90,7 @@ export const SENDING_STALE_MS = 10 * 60_000;
 /** Someone met longer ago than this is not greeted with "good to meet you". */
 const FRESH_MS = 14 * 86_400_000;
 
-const usablePage = (card: Facts['card']) =>
+export const usablePage = (card: Facts['card']) =>
   Boolean(card?.lead_page && card.status !== 'voided' && cardServesPage(card));
 
 export type PlanResult =
@@ -110,6 +110,7 @@ export async function planSend(
     kind: SendKind;
     waitForPage?: boolean;
     allowUnknownDns?: boolean;
+    replanVersion?: number;
   },
 ): Promise<PlanResult> {
   const { store } = deps;
@@ -220,11 +221,15 @@ export async function planSend(
       decision.action === 'send' ? 'planned' : decision.action === 'hold' ? 'held' : 'stopped';
     const reason = decision.action === 'send' ? null : decision.reason;
     const currentDue = Date.parse(row?.due_at ?? '');
+    const sendNow = row?.kind === 'first' && row.send_now_version === row.version;
     const keepDue =
       row?.state === 'planned' &&
       sameText &&
-      currentDue > now &&
-      allowedSendDay(currentDue, facts.rep?.timezone);
+      (sendNow
+        ? row.version !== input.replanVersion &&
+          row.source_key === key &&
+          now - currentDue <= LATE_MS
+        : currentDue > now && allowedSendDay(currentDue, facts.rep?.timezone));
     if (
       row &&
       row.state === state &&
@@ -236,17 +241,18 @@ export async function planSend(
 
     // The rep has just read it: it goes at the next send time. Otherwise they get two hours to look.
     const lead = approved || row?.no_reply_confirmed_at ? 0 : PREVIEW_MS;
-    const due = keepDue
-      ? currentDue
-      : nextSlot(
-          now,
-          settings.send_minute,
-          facts.rep?.timezone,
-          lead,
-          kind === 'nudge' && facts.first?.sent_at
-            ? { at: Date.parse(facts.first.sent_at), days: NUDGE_AFTER_DAYS }
-            : undefined,
-        );
+    const due =
+      keepDue && !sendNow
+        ? currentDue
+        : nextSlot(
+            now,
+            settings.send_minute,
+            facts.rep?.timezone,
+            lead,
+            kind === 'nudge' && facts.first?.sent_at
+              ? { at: Date.parse(facts.first.sent_at), days: NUDGE_AFTER_DAYS }
+              : undefined,
+          );
     const saved = await store.savePlan({
       sessionId,
       userId,
@@ -316,9 +322,14 @@ export async function sendOne(
   const due = Date.parse(row.due_at!);
   if (due > now) return { kind: 'wait', seconds: Math.ceil((due - now) / 1000) };
 
+  const sendNow = row.kind === 'first' && row.send_now_version === row.version;
   const target = { sessionId: row.session_id, userId, kind: row.kind };
   const replan = async (result: string): Promise<SendResult> => {
-    const plan = await planSend(deps, { ...target, allowUnknownDns: input.allowUnknownDns });
+    const plan = await planSend(deps, {
+      ...target,
+      allowUnknownDns: input.allowUnknownDns,
+      replanVersion: sendNow ? row.version : undefined,
+    });
     if (plan.kind === 'dns_retry') return plan;
     deps.log('autopilot_send', { sendId, result });
     return { kind: 'done', result };
@@ -328,7 +339,8 @@ export async function sendOne(
   const facts = await store.facts(row.session_id, userId, row.kind);
   if (!facts?.mailbox) return replan('no_mailbox');
   const zone = facts.rep?.timezone;
-  if (!allowedSendDay(now, zone) || !allowedSendDay(due, zone)) return replan('send_day');
+  if (!sendNow && (!allowedSendDay(now, zone) || !allowedSendDay(due, zone)))
+    return replan('send_day');
   if (!usablePage(facts.card)) return replan('page_changed');
   const current = facts.send;
   if (!current || current.version !== row.version) return { kind: 'done', result: 'superseded' };
@@ -337,7 +349,7 @@ export async function sendOne(
   const draft = composeDraft(row.kind, facts);
   const key = sourceKey(facts, address.email, draft);
   const fresh =
-    current.edited_at && !current.batch_review_required
+    !sendNow && current.edited_at && !current.batch_review_required
       ? sameRecipient(current.source_key, key)
       : current.source_key === key;
   if (!fresh) return replan('changed');
@@ -400,7 +412,7 @@ export async function sendOne(
   if (claimed === 'gone' || claimed === 'not_planned') return { kind: 'done', result: claimed };
   if (claimed !== 'claimed') return replan(claimed);
 
-  if (!allowedSendDay(deps.now(), zone)) {
+  if (!sendNow && !allowedSendDay(deps.now(), zone)) {
     await store.finish(sendId, userId, attemptId, 'not_sent');
     return replan('send_day');
   }

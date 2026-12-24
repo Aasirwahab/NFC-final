@@ -40,7 +40,9 @@ export function AutopilotStatus({
     text = copy.text;
     action = <NeedButton target={target} copy={copy} />;
   } else if (send.state === 'planned') {
-    text = `${what} goes out ${when(Math.max(send.dueAt!, now.getTime()))}`;
+    text = send.sendNow
+      ? 'Going out now'
+      : `${what} goes out ${when(Math.max(send.dueAt!, now.getTime()))}`;
   } else if (send.state === 'sending') text = `${what} is going out now`;
   else if (send.state === 'sent') text = `${what} sent ${when(send.sentAt!)}`;
   else if (send.state === 'stopped')
@@ -79,7 +81,12 @@ export function AutopilotStatus({
         </details>
       )}
       {send.state === 'planned' && send.body && (
-        <MessageActions target={target} subject={send.subject} body={send.body} />
+        <MessageActions
+          target={target}
+          subject={send.subject}
+          body={send.body}
+          sendNow={settings.enabled && !settings.paused && connected && !send.sendNow}
+        />
       )}
     </div>
   );

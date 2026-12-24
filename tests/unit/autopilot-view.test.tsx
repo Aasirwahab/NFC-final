@@ -158,8 +158,54 @@ it('shows the message, Stop and Edit, and one Reconnect for a signed-out mailbox
   expect(html).toContain('2 waiting');
   expect(html).toContain('>Stop</button>');
   expect(html).toContain('>Edit</button>');
+  expect(html.match(/>Send now<\/button>/g)).toHaveLength(1);
+  expect(html).not.toContain('>Send all now</button>');
   expect(html).toContain('>Approve</button>');
   expect(html).not.toContain('<b>Hi</b>');
+});
+
+it('offers Send now only for planned first messages, with one bulk control and immediate status', () => {
+  const view: AutopilotView = {
+    settings: { ...on, sendMinute: 540, approvedCount: 3 },
+    connection: { provider: 'fake', address: 'rep@example.test', status: 'connected' },
+    results: null,
+    ...sortSends(
+      [
+        row(),
+        row(),
+        row({ kind: 'nudge' }),
+        row({ send_now_version: 1, due_at: new Date(NOW).toISOString() }),
+        row({ send_now_version: 1, state: 'sending', due_at: new Date(NOW).toISOString() }),
+      ],
+      NOW,
+    ),
+  };
+  const html = renderToStaticMarkup(<AutopilotLists view={view} now={NOW} timeZone="UTC" />);
+  expect(html.match(/>Send now<\/button>/g)).toHaveLength(2);
+  expect(html.match(/>Send all now<\/button>/g)).toHaveLength(1);
+  expect(html).toContain('Going out now');
+  expect(html).toContain('Sending');
+
+  const props = {
+    sessionId: 'lead',
+    settings: view.settings,
+    connected: true,
+    now: new Date(NOW),
+    timezone: 'UTC',
+    send: { ...view.upcoming.at(-1)!, state: 'planned', reason: null, sentAt: null },
+  };
+  const first = { ...props.send, kind: 'first' as const };
+  expect(renderToStaticMarkup(<AutopilotStatus {...props} send={first} />)).toContain(
+    '>Send now</button>',
+  );
+  expect(
+    renderToStaticMarkup(<AutopilotStatus {...props} send={{ ...first, kind: 'nudge' }} />),
+  ).not.toContain('>Send now</button>');
+  const sending = renderToStaticMarkup(
+    <AutopilotStatus {...props} send={{ ...first, sendNow: true }} />,
+  );
+  expect(sending).toContain('Going out now');
+  expect(sending).not.toContain('>Send now</button>');
 });
 
 it('shows one pretend connect button and lets the rep switch off while reconnect is needed', () => {

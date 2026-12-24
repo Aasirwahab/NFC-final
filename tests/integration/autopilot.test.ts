@@ -1,5 +1,5 @@
 import { CALLBACK_CONSENT_VERSION } from '@/lib/landing/capture-view';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAutopilotPlanHandler, createAutopilotSendHandler } from '@/lib/autopilot/handlers';
 import { planSend, sendOne, SENDING_STALE_MS, type EngineDeps } from '@/lib/autopilot/engine';
 import { batchPreview, reviewBatch } from '@/lib/autopilot/batch';
@@ -1051,6 +1051,266 @@ describe('what lands between the plan and the send stops it', () => {
     claimArgs.snapshot = (await store.facts(id, rep.userId, 'first'))!.send_snapshot;
     expect(await claim()).toBe('claimed');
     expect(await claim()).toBe('not_planned');
+  });
+});
+
+describe('Send now', () => {
+  const SATURDAY = '2027-01-09T10:00:00Z';
+  let tester: Fixture;
+  let before: number;
+
+  beforeAll(async () => {
+    tester = await seedFixture(db, { cards: 20 });
+  });
+  beforeEach(async () => {
+    before = Date.now();
+    vi.setSystemTime(new Date(SATURDAY));
+    await connect(tester.userId);
+    await db.query(
+      "update public.autopilot_sends set due_at = now() + interval '3 days' where user_id = $1 and state = 'planned'",
+      [tester.userId],
+    );
+  });
+  afterEach(() => vi.setSystemTime(before));
+
+  const planned = async () => {
+    const id = await meet(tester);
+    expect(await plan(id, 'first', tester.userId)).toEqual({ kind: 'saved', state: 'planned' });
+    return id;
+  };
+  const sendNow = async (id: string, version: number, kind: SendKind = 'first') =>
+    act(
+      id,
+      'send_now',
+      {
+        p_kind: kind,
+        p_version: version,
+        p_snapshot: (await store.facts(id, tester.userId, kind))?.send_snapshot ?? null,
+      },
+      tester.userId,
+    );
+
+  it('queues and sends exactly one Saturday version on double tap and counts one approval', async () => {
+    const id = await planned();
+    await db.query('update public.autopilot_settings set approved_count = 2 where user_id = $1', [
+      tester.userId,
+    ]);
+    const waiting = await meet(tester);
+    await plan(waiting, 'first', tester.userId);
+    expect((await row(waiting)).reason).toBe('needs_approval');
+    const { version } = await row(id);
+    expect((await Promise.all([sendNow(id, version), sendNow(id, version)])).sort()).toEqual([
+      'changed',
+      'ok',
+    ]);
+    const approved = await row(id);
+    expect(approved).toMatchObject({
+      state: 'planned',
+      counted_approval: true,
+      version: version + 1,
+      send_now_version: version + 1,
+    });
+    expect(approved.approved_at).toBeTruthy();
+    expect(Date.parse(approved.due_at!)).toBe(Date.parse(SATURDAY));
+    expect(
+      await one(
+        "select count(*)::int as count from public.jobs where type = 'autopilot_send' and payload = jsonb_build_object('send_id', $1::uuid, 'version', $2::int) and run_after = $3",
+        [approved.id, approved.version, approved.due_at],
+      ),
+    ).toEqual({ count: 1 });
+    expect(await rawPlan(id, 'first', tester.userId)).toEqual({ kind: 'unchanged' });
+    expect(await rawPlan(waiting, 'first', tester.userId)).toEqual({
+      kind: 'saved',
+      state: 'planned',
+    });
+    await Promise.all([send(id), send(id)]);
+    expect((await row(id)).state).toBe('sent');
+    expect(mails()).toBe(1);
+  });
+
+  it('replans an ordinary Saturday message and refuses a nudge or stale version', async () => {
+    const id = await planned();
+    const original = await row(id);
+    await dueNow(id);
+    expect(await send(id)).toEqual({ kind: 'done', result: 'send_day' });
+    expect(await sendNow(id, original.version)).toBe('changed');
+    expect(new Date((await row(id)).due_at!).toISOString()).toBe('2027-01-11T09:00:00.000Z');
+    await db.query(
+      `insert into public.autopilot_sends(session_id, user_id, kind, state, due_at, subject, body, to_hash)
+       values ($1, $2, 'nudge', 'planned', now(), 'Reminder', 'Checking in', $3)`,
+      [id, tester.userId, original.to_hash],
+    );
+    expect(await sendNow(id, (await row(id, 'nudge')).version, 'nudge')).toBe('invalid');
+    expect((await row(id, 'nudge')).send_now_version).toBeNull();
+    expect(mails()).toBe(0);
+  });
+
+  it('Send all now reports changed rows and never queues either version twice', async () => {
+    const unchanged = await planned();
+    const changed = await planned();
+    const rows = await Promise.all(
+      [unchanged, changed].map(async (sessionId) => ({
+        sessionId,
+        version: (await row(sessionId)).version,
+      })),
+    );
+    // The edit invalidates the draft before the queued planner has incremented its version.
+    await db.query("update public.sessions set prospect_name = 'Tim Example' where id = $1", [
+      changed,
+    ]);
+    vi.doMock('@/lib/env', () => ({ env: { AUTOPILOT_ENABLED: true } }));
+    vi.doMock('@/lib/api', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('@/lib/api')>()),
+      withRep:
+        (handler: (rep: { userId: string }, request: Request) => Promise<Response>) =>
+        (request: Request) =>
+          handler({ userId: tester.userId }, request),
+    }));
+    vi.doMock('@/lib/autopilot/deps', () => ({ autopilotDeps: makeDeps, autopilotRpc: rpc }));
+    try {
+      const { POST } = await import('@/app/api/autopilot/sends/route');
+      const tap = async () =>
+        (
+          await POST(
+            new Request('https://app.example/api/autopilot/sends', {
+              method: 'POST',
+              headers: { 'sec-fetch-site': 'same-origin' },
+              body: JSON.stringify({ action: 'send_all_now', rows }),
+            }),
+          )
+        ).json();
+      expect(await tap()).toEqual({ skipped: 1, blocked: 0 });
+      expect(await tap()).toEqual({ skipped: 2, blocked: 0 });
+      expect((await row(changed)).version).toBe(rows[1]!.version);
+      expect(await send(unchanged)).toEqual({ kind: 'done', result: 'sent' });
+      expect(mails()).toBe(1);
+    } finally {
+      vi.doUnmock('@/lib/env');
+      vi.doUnmock('@/lib/api');
+      vi.doUnmock('@/lib/autopilot/deps');
+    }
+  });
+
+  it('puts rep edits back on the normal schedule and supersedes the immediate job', async () => {
+    const id = await planned();
+    expect(await sendNow(id, (await row(id)).version)).toBe('ok');
+    const { id: sendId, version } = await row(id);
+    expect(
+      await act(
+        id,
+        'edit',
+        { p_version: version, p_subject: 'Hello', p_body: 'Edited words.' },
+        tester.userId,
+      ),
+    ).toBe('ok');
+    expect(await row(id)).toMatchObject({
+      send_now_version: null,
+      state: 'held',
+      reason: 'checking',
+    });
+    expect(
+      await sendOne(makeDeps(), { sendId, userId: tester.userId, version, lastTry: false }),
+    ).toEqual({ kind: 'done', result: 'superseded' });
+    await rawPlan(id, 'first', tester.userId);
+    expect(await row(id)).toMatchObject({
+      state: 'planned',
+      body: 'Edited words.',
+      send_now_version: null,
+    });
+    expect(new Date((await row(id)).due_at!).toISOString()).toBe('2027-01-11T09:00:00.000Z');
+    expect(mails()).toBe(0);
+  });
+
+  it.each(['name', 'page link', 'late'] as const)(
+    'clears the bypass when %s forces a replan',
+    async (change) => {
+      const id = await planned();
+      expect(await sendNow(id, (await row(id)).version)).toBe('ok');
+      if (change === 'name') {
+        await db.query("update public.sessions set prospect_name = 'Tim Example' where id = $1", [
+          id,
+        ]);
+      } else if (change === 'page link') {
+        await db.query(
+          "update public.profiles set booking_url = 'https://cal.com/example/intro' where id = $1",
+          [tester.userId],
+        );
+      } else {
+        vi.setSystemTime(new Date('2027-01-09T14:00:00Z'));
+      }
+      await send(id);
+      expect((await row(id)).send_now_version).toBeNull();
+      expect(mails()).toBe(0);
+    },
+  );
+
+  it.each(['paused', 'mailbox', 'opted_out'] as const)('still refuses when %s', async (reason) => {
+    const id = await planned();
+    const another = await planned();
+    expect(await sendNow(id, (await row(id)).version)).toBe('ok');
+    if (reason === 'paused') {
+      await db.query('update public.autopilot_settings set paused_at = now() where user_id = $1', [
+        tester.userId,
+      ]);
+    } else if (reason === 'mailbox') {
+      await db.query(
+        "update public.mailbox_connections set status = 'disconnected' where user_id = $1",
+        [tester.userId],
+      );
+    } else {
+      for (const sid of [id, another]) {
+        await rpc('autopilot_opt_out', {
+          p_user_id: tester.userId,
+          p_address_hash: (await row(sid)).to_hash,
+          p_address_only: true,
+        });
+      }
+    }
+    expect(await sendNow(another, (await row(another)).version)).toBe(
+      reason === 'opted_out' ? 'gone' : reason,
+    );
+    await send(id);
+    expect((await row(id)).send_now_version).toBeNull();
+    expect(mails()).toBe(0);
+  });
+
+  it('clears the bypass and uses the next allowed day at the daily limit', async () => {
+    const id = await planned();
+    expect(await sendNow(id, (await row(id)).version)).toBe('ok');
+    await db.query(
+      `insert into public.autopilot_dispatches(attempt_id, user_id, mailbox_key, dispatched_at, finished_at)
+       select gen_random_uuid(), $1, public.autopilot_address_hash($1, address),
+              now() - interval '2 hours', now() - interval '2 hours'
+         from public.mailbox_connections, generate_series(1, 40) where user_id = $1`,
+      [tester.userId],
+    );
+    expect(await send(id)).toEqual({ kind: 'done', result: 'daily_limit' });
+    const deferred = await one<{ limit_deferred: boolean }>(
+      'select limit_deferred from public.autopilot_sends where session_id = $1',
+      [id],
+    );
+    expect(deferred.limit_deferred).toBe(true);
+    expect((await row(id)).send_now_version).toBeNull();
+    expect(new Date((await row(id)).due_at!).toISOString()).toBe('2027-01-11T09:00:00.000Z');
+    expect(mails()).toBe(0);
+  });
+
+  it('does not dispatch an ordinary Friday reservation after midnight', async () => {
+    vi.setSystemTime(new Date('2027-01-08T23:59:59Z'));
+    await connect(tester.userId);
+    const id = await planned();
+    await dueNow(id);
+    const claim = vi.fn(async (args: Parameters<typeof store.claim>[0]) => {
+      const result = await store.claim(args);
+      if (result === 'claimed') vi.setSystemTime(new Date('2027-01-09T00:00:00Z'));
+      return result;
+    });
+    expect(await send(id, 'first', makeDeps({ store: { ...store, claim } }))).toEqual({
+      kind: 'done',
+      result: 'send_day',
+    });
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(mails()).toBe(0);
   });
 });
 
