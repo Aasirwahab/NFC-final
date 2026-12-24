@@ -47,6 +47,15 @@ const nextConfig: NextConfig = {
   // Do not advertise the framework in an X-Powered-By header.
   poweredByHeader: false,
 
+  logging: {
+    incomingRequests: {
+      ignore: [
+        /^\/api\/autopilot\/mailbox\/(?:google|microsoft)\/callback(?=[/?]|$)/,
+        /^\/(?:u|api\/autopilot\/unsubscribe)\//,
+      ],
+    },
+  },
+
   outputFileTracingIncludes: {
     '/ops': ['./app/[(]ops[)]/ops/event-check-card.jpg'],
   },

@@ -4,7 +4,7 @@
  * Run `npm run db:types` after changing anything in supabase/migrations/.
  * CI fails if this file is out of date with the migrations.
  *
- * Generated from 33 tables by scripts/gen-types.ts.
+ * Generated from 38 tables by scripts/gen-types.ts.
  */
 
 export type Json = string | number | boolean | null | { [key: string]: Json } | Json[];
@@ -12,6 +12,204 @@ export type Json = string | number | boolean | null | { [key: string]: Json } | 
 export type Database = {
   public: {
     Tables: {
+      autopilot_events: {
+        Row: {
+          id: string;
+          session_id: string;
+          user_id: string;
+          send_id: string | null;
+          kind: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          session_id: string;
+          user_id: string;
+          send_id?: string | null;
+          kind: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          session_id?: string;
+          user_id?: string;
+          send_id?: string | null;
+          kind?: string;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'autopilot_events_send_id_fkey';
+            columns: ['send_id'];
+            isOneToOne: false;
+            referencedRelation: 'autopilot_sends';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'autopilot_events_session_id_fkey';
+            columns: ['session_id'];
+            isOneToOne: false;
+            referencedRelation: 'sessions';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'autopilot_events_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      autopilot_sends: {
+        Row: {
+          id: string;
+          session_id: string;
+          user_id: string;
+          kind: string;
+          state: string;
+          reason: string | null;
+          due_at: string | null;
+          subject: string | null;
+          body: string | null;
+          to_email: string | null;
+          to_hash: string | null;
+          source_key: string | null;
+          edited_at: string | null;
+          counted_approval: boolean;
+          approved_at: string | null;
+          rep_hold: boolean;
+          cleared: string[];
+          no_reply_confirmed_at: string | null;
+          version: number;
+          idempotency_key: string;
+          provider_message_id: string | null;
+          attempt_id: string | null;
+          dispatched_at: string | null;
+          sending_connection_id: string | null;
+          sending_at: string | null;
+          sent_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          session_id: string;
+          user_id: string;
+          kind: string;
+          state: string;
+          reason?: string | null;
+          due_at?: string | null;
+          subject?: string | null;
+          body?: string | null;
+          to_email?: string | null;
+          to_hash?: string | null;
+          source_key?: string | null;
+          edited_at?: string | null;
+          counted_approval?: boolean;
+          approved_at?: string | null;
+          rep_hold?: boolean;
+          cleared?: string[];
+          no_reply_confirmed_at?: string | null;
+          version?: number;
+          idempotency_key?: string;
+          provider_message_id?: string | null;
+          attempt_id?: string | null;
+          dispatched_at?: string | null;
+          sending_connection_id?: string | null;
+          sending_at?: string | null;
+          sent_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          session_id?: string;
+          user_id?: string;
+          kind?: string;
+          state?: string;
+          reason?: string | null;
+          due_at?: string | null;
+          subject?: string | null;
+          body?: string | null;
+          to_email?: string | null;
+          to_hash?: string | null;
+          source_key?: string | null;
+          edited_at?: string | null;
+          counted_approval?: boolean;
+          approved_at?: string | null;
+          rep_hold?: boolean;
+          cleared?: string[];
+          no_reply_confirmed_at?: string | null;
+          version?: number;
+          idempotency_key?: string;
+          provider_message_id?: string | null;
+          attempt_id?: string | null;
+          dispatched_at?: string | null;
+          sending_connection_id?: string | null;
+          sending_at?: string | null;
+          sent_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'autopilot_sends_session_id_fkey';
+            columns: ['session_id'];
+            isOneToOne: false;
+            referencedRelation: 'sessions';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'autopilot_sends_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      autopilot_settings: {
+        Row: {
+          user_id: string;
+          enabled: boolean;
+          enabled_at: string | null;
+          send_minute: number;
+          approved_count: number;
+          paused_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          enabled?: boolean;
+          enabled_at?: string | null;
+          send_minute?: number;
+          approved_count?: number;
+          paused_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          enabled?: boolean;
+          enabled_at?: string | null;
+          send_minute?: number;
+          approved_count?: number;
+          paused_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'autopilot_settings_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: true;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       bookings: {
         Row: {
           id: string;
@@ -424,6 +622,35 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: 'deleted_session_markers_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      do_not_contact: {
+        Row: {
+          user_id: string;
+          address_hash: string;
+          reason: string;
+          created_at: string;
+        };
+        Insert: {
+          user_id: string;
+          address_hash: string;
+          reason: string;
+          created_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          address_hash?: string;
+          reason?: string;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'do_not_contact_user_id_fkey';
             columns: ['user_id'];
             isOneToOne: false;
             referencedRelation: 'users';
@@ -932,6 +1159,53 @@ export type Database = {
             foreignKeyName: 'lead_profile_user_id_fkey';
             columns: ['user_id'];
             isOneToOne: false;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      mailbox_connections: {
+        Row: {
+          connection_id: string;
+          user_id: string;
+          provider: string;
+          address: string;
+          status: string;
+          refresh_token_cipher: string | null;
+          access_token_cipher: string | null;
+          access_expires_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          connection_id?: string;
+          user_id: string;
+          provider: string;
+          address: string;
+          status?: string;
+          refresh_token_cipher?: string | null;
+          access_token_cipher?: string | null;
+          access_expires_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          connection_id?: string;
+          user_id?: string;
+          provider?: string;
+          address?: string;
+          status?: string;
+          refresh_token_cipher?: string | null;
+          access_token_cipher?: string | null;
+          access_expires_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'mailbox_connections_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: true;
             referencedRelation: 'users';
             referencedColumns: ['id'];
           },

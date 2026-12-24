@@ -170,6 +170,33 @@ const SEEDS: Seed[] = [
        values (${q(x.s)}, 'details', 'email', 'p${x.n}@example.com', 'v1', md5('h${x.n}') || md5('i${x.n}'))`,
     childOfSession: true,
   },
+  {
+    table: 'autopilot_settings',
+    sql: (x) => `insert into public.autopilot_settings (user_id) values (${q(x.u)})`,
+  },
+  {
+    // No policy on purpose: a rep never reads mailbox tokens, not even their own.
+    table: 'mailbox_connections',
+    sql: (x) =>
+      `insert into public.mailbox_connections (user_id, provider, address) values (${q(x.u)}, 'fake', 'm${x.n}@example.com')`,
+  },
+  {
+    table: 'do_not_contact',
+    sql: (x) =>
+      `insert into public.do_not_contact (user_id, address_hash, reason) values (${q(x.u)}, md5('a${x.n}') || md5('b${x.n}'), 'opted_out')`,
+  },
+  {
+    table: 'autopilot_sends',
+    sql: (x) =>
+      `insert into public.autopilot_sends (session_id, user_id, kind, state, reason) values (${q(x.s)}, ${q(x.u)}, 'first', 'held', 'no_topic')`,
+    childOfSession: true,
+  },
+  {
+    table: 'autopilot_events',
+    sql: (x) =>
+      `insert into public.autopilot_events (session_id, user_id, kind) values (${q(x.s)}, ${q(x.u)}, 'replied')`,
+    childOfSession: true,
+  },
   // Global, staff-only tables: no owner column, no policy; the API roles must see nothing.
   {
     table: 'early_access_requests',

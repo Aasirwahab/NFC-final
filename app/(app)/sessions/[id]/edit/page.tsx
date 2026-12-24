@@ -52,6 +52,7 @@ import { cardServesPage, pageAvailability } from '@/lib/domain/render-state';
 import { leadProgress } from '@/lib/rep/lead-progress';
 import { resolveTab } from '@/lib/domain/lead-tabs';
 import { LeadSummary } from './lead-summary';
+import { AutopilotStatus } from '../../../autopilot/status';
 import { PlanSection } from './plan-section';
 import { readPlan } from '@/lib/enrich/plan';
 import { AboutThem } from './about-them';
@@ -383,25 +384,28 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
     ? await Promise.all([previewForRep(rep.userId, id), loadLeadFacts(id)])
     : [null, null];
   const lead = (
-    <LeadSummary
-      company={null}
-      eventName={null}
-      bestTime={ask?.bestTime}
-      ask={
-        ask
-          ? {
-              channel: ask.channel as RequestChannel,
-              at: ask.createdAt,
-              when: Number.isFinite(askAt)
-                ? formatTimestamp(askAt).replace(/^Today /, '')
-                : 'Unknown time',
-            }
-          : null
-      }
-      steps={steps}
-      now={now}
-      timeZone={timezone}
-    />
+    <>
+      <LeadSummary
+        company={null}
+        eventName={null}
+        bestTime={ask?.bestTime}
+        ask={
+          ask
+            ? {
+                channel: ask.channel as RequestChannel,
+                at: ask.createdAt,
+                when: Number.isFinite(askAt)
+                  ? formatTimestamp(askAt).replace(/^Today /, '')
+                  : 'Unknown time',
+              }
+            : null
+        }
+        steps={steps}
+        now={now}
+        timeZone={timezone}
+      />
+      <AutopilotStatus sessionId={id} />
+    </>
   );
   return (
     <DetailsForm

@@ -178,6 +178,30 @@ export const serverEnvSchema = z
     FOLLOWUP_REFINE_DAILY_ACCOUNT: blankAsUnset(
       z.coerce.number().int().min(0).max(100000).default(300),
     ),
+    /** Autopilot: follow-ups that go by themselves from the rep's own mailbox. Off = nothing changes. */
+    AUTOPILOT_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+    /**
+     * Used for nothing else: encrypts mailbox tokens and signs opt-out links. Changing it signs
+     * every mailbox out and ends the opt-out links in emails already sent.
+     */
+    AUTOPILOT_SECRET_KEY: blankAsUnset(z.string().min(32, 'use at least 32 characters').optional()),
+    /** A mailbox that sends nothing, for local work and tests. Refused in production. */
+    AUTOPILOT_FAKE_MAILBOX: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+    // Send-only mailbox sign-in. A provider with either value missing is not offered.
+    GOOGLE_MAIL_CLIENT_ID: blankAsUnset(z.string().optional()),
+    GOOGLE_MAIL_CLIENT_SECRET: blankAsUnset(z.string().optional()),
+    MICROSOFT_MAIL_CLIENT_ID: blankAsUnset(z.string().optional()),
+    MICROSOFT_MAIL_CLIENT_SECRET: blankAsUnset(z.string().optional()),
     /** Pinned, because an alias like ~typesafe/jev-latest can change behaviour under us. */
     JEV_MODEL: blankAsUnset(z.string().default(DEFAULT_DECISION_MODEL)),
     DECISION_MODEL: blankAsUnset(z.string().optional()),
@@ -404,6 +428,21 @@ export const serverEnvSchema = z
         code: 'custom',
         path: ['SEARCH_FALLBACK2_API_KEY'],
         message: 'required when SEARCH_FALLBACK2_PROVIDER is set',
+      });
+    }
+
+    if (vars.AUTOPILOT_ENABLED && !vars.AUTOPILOT_SECRET_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['AUTOPILOT_SECRET_KEY'],
+        message: 'required when AUTOPILOT_ENABLED is true: mailbox tokens are stored encrypted',
+      });
+    }
+    if (vars.AUTOPILOT_FAKE_MAILBOX && vars.VERCEL_ENV !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['AUTOPILOT_FAKE_MAILBOX'],
+        message: 'local and test only: it says "sent" without sending anything',
       });
     }
 

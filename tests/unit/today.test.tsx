@@ -370,6 +370,26 @@ describe('todaySections', () => {
   });
 });
 
+it('does not ask the rep to write to someone Autopilot has planned', () => {
+  const sessions = [
+    session('planned', { prospect_name: 'Tom Example', prospect_email: 'tom@example.com' }),
+    session('manual', { prospect_name: 'June Example', prospect_email: 'june@example.com' }),
+  ];
+  sessions[0]!.bookingOpenedAt = new Date(now.getTime() - 3_600_000).toISOString();
+  const html = renderToStaticMarkup(
+    <Today
+      sessions={sessions}
+      events={[]}
+      timezone="UTC"
+      reviewBeforeLive={false}
+      now={now}
+      autopilotPlanned={['planned']}
+    />,
+  );
+  expect(html).toContain('Write to June');
+  expect(html).not.toContain('Write to Tom');
+});
+
 describe('Today queue', () => {
   it('counts distinct people and takes the first person from the most urgent group', () => {
     const ids = (...values: string[]) => values.map((id) => ({ id }));

@@ -1,0 +1,91 @@
+import 'server-only';
+import { getProfile } from '@/lib/db/rep';
+import { getConnection } from '@/lib/mailbox';
+import { autopilotDeps, autopilotRpc } from './deps';
+import { planSend } from './engine';
+import type { RepAction } from './copy';
+import { nextSlot } from './schedule';
+import { APPROVALS_NEEDED, type SendKind } from './types';
+import { getAutopilotSettings } from './view';
+
+/** What the routes do. The database functions decide; this only calls them for the signed-in rep. */
+
+export type ActionResult = 'ok' | 'gone' | 'changed' | 'sending' | 'sent' | 'stopped' | 'invalid';
+
+export async function repAction(
+  userId: string,
+  input: {
+    sessionId: string;
+    kind: SendKind;
+    action: RepAction;
+    version?: number;
+    subject?: string;
+    body?: string;
+  },
+): Promise<ActionResult> {
+  const result = (await autopilotRpc('autopilot_rep_action', {
+    p_session_id: input.sessionId,
+    p_user_id: userId,
+    p_kind: input.kind,
+    p_action: input.action,
+    p_version: input.version ?? null,
+    p_subject: input.subject ?? null,
+    p_body: input.body ?? null,
+  })) as ActionResult;
+  if (result !== 'ok') return result;
+
+  if (['approve', 'clear', 'no_reply', 'release', 'retry'].includes(input.action)) {
+    // Decide now, so the rep sees the answer. The same plan is also queued, so a fault here costs
+    // a minute and nothing else.
+    try {
+      await planSend(autopilotDeps(), { sessionId: input.sessionId, userId, kind: input.kind });
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          event: 'autopilot_plan_failed',
+          sessionId: input.sessionId,
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    }
+  }
+  if (input.action === 'approve') {
+    // The third OK lets the rest go by themselves.
+    if (((await getAutopilotSettings(userId))?.approvedCount ?? 0) >= APPROVALS_NEEDED)
+      await autopilotRpc('autopilot_replan', { p_user_id: userId, p_reasons: ['needs_approval'] });
+  }
+  return 'ok';
+}
+
+export async function saveSettings(
+  userId: string,
+  input: { enabled?: boolean; sendMinute?: number; paused?: boolean },
+): Promise<'ok' | 'mailbox_needed'> {
+  if (input.enabled && (await getConnection(userId))?.status !== 'connected')
+    return 'mailbox_needed';
+  const before = await getAutopilotSettings(userId);
+  await autopilotRpc('autopilot_save_settings', {
+    p_user_id: userId,
+    p_enabled: input.enabled ?? null,
+    p_send_minute: input.sendMinute ?? null,
+    p_paused: input.paused ?? null,
+  });
+  if (input.sendMinute !== undefined && before && before.sendMinute !== input.sendMinute) {
+    const profile = await getProfile(userId);
+    await autopilotRpc('autopilot_set_due', {
+      p_user_id: userId,
+      p_due_at: new Date(nextSlot(Date.now(), input.sendMinute, profile?.timezone)).toISOString(),
+    });
+  }
+  return 'ok';
+}
+
+/** A mailbox is back: whatever waited for it is decided again. */
+export const mailboxConnected = (userId: string) =>
+  autopilotRpc('autopilot_replan', { p_user_id: userId, p_reasons: ['mailbox'] });
+
+export const optOut = async (userId: string, addressHash: string): Promise<boolean> =>
+  (await autopilotRpc('autopilot_opt_out', {
+    p_user_id: userId,
+    p_address_hash: addressHash,
+  })) === true;

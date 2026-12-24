@@ -24,6 +24,8 @@ import { activeBoardEvent, boardDateContext, peopleHref } from '@/lib/rep/board'
 import { dueFollowups } from '@/lib/rep/today';
 import { dueReminders } from '@/lib/followup/store';
 import { env } from '@/lib/env';
+import { AutopilotToday } from '../autopilot/today-row';
+import { loadAutopilot, plannedAutopilotSessions } from '@/lib/autopilot/view';
 import { Today } from './today';
 import { parseFollowupPrefs } from '@/lib/domain/followup-prefs';
 import signal from '../signal.module.css';
@@ -46,15 +48,29 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
 
   // Core reads throw (the error boundary handles them). The four optional panels
   // degrade on their own: a failure shows a notice in that panel, not a 500.
-  const [sessions, allFollowups, requestsRead, sharedRead, bookingsRead, removalsRead] =
-    await Promise.all([
-      listSessions(rep.userId, { board: true }),
-      listFollowups(rep.userId, panelEventId, env.FOLLOWUP_COMPOSER_ENABLED),
-      panel('requests', () => listProspectRequests(rep.userId, undefined, panelEventId)),
-      panel('card_leads', () => listCardLeads(rep.userId)),
-      panel('bookings', async () => listUpcomingBookings(rep.userId, Boolean(await getStaff()))),
-      panel('removals', () => listProspectRemovals(rep.userId)),
-    ]);
+  const [
+    sessions,
+    allFollowups,
+    requestsRead,
+    sharedRead,
+    bookingsRead,
+    removalsRead,
+    autopilotRead,
+    autopilotPlans,
+  ] = await Promise.all([
+    listSessions(rep.userId, { board: true }),
+    listFollowups(rep.userId, panelEventId, env.FOLLOWUP_COMPOSER_ENABLED),
+    panel('requests', () => listProspectRequests(rep.userId, undefined, panelEventId)),
+    panel('card_leads', () => listCardLeads(rep.userId)),
+    panel('bookings', async () => listUpcomingBookings(rep.userId, Boolean(await getStaff()))),
+    panel('removals', () => listProspectRemovals(rep.userId)),
+    panel('autopilot', () =>
+      env.AUTOPILOT_ENABLED ? loadAutopilot(rep.userId, now.getTime()) : Promise.resolve(null),
+    ),
+    panel('autopilot_plans', () =>
+      env.AUTOPILOT_ENABLED ? plannedAutopilotSessions(rep.userId) : Promise.resolve([]),
+    ),
+  ]);
   // v0.4 Remind me: in-app only, behind the composer's kill switch. A failed read shows nothing.
   const due = env.FOLLOWUP_COMPOSER_ENABLED
     ? dueFollowups(await dueReminders(rep.userId, now).catch(() => []), sessions, now.getTime())
@@ -99,7 +115,11 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
           rep={{ name: profile?.full_name, photoUrl: profile?.photo_url }}
           due={due}
           followups={followups}
+          autopilotPlanned={autopilotPlans.ok ? autopilotPlans.value : sessions.map(({ id }) => id)}
         />
+        {env.AUTOPILOT_ENABLED ? (
+          <AutopilotToday read={autopilotRead} timeZone={timezone} now={now} />
+        ) : null}
         {bookings.length ? (
           <details className={signal.folded}>
             <summary>Meetings · {bookings.length}</summary>
