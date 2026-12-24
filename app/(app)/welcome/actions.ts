@@ -100,33 +100,56 @@ async function saveReach(userId: string, form: FormData): Promise<StepResult> {
   if ('error' in booking) errors.booking = booking.error;
   if (Object.keys(errors).length || 'error' in booking) return { ok: false, errors };
 
-  // The box shows the email, or the phone when there is none: only that one is replaced.
+  // Only the value that was displayed can be removed, even if the profile has changed since.
   const { data: before, error: readError } = await db
     .from('profiles')
     .select('contact_email, phone')
     .eq('id', userId)
     .maybeSingle();
   if (readError) return NOT_SAVED;
-  const shown = before?.contact_email ? 'contact_email' : 'phone';
-  const contactPatch =
-    contactText === (before?.[shown] ?? '')
-      ? {}
-      : {
-          [shown]: null,
-          ...(contact?.contact_email ? { contact_email: contact.contact_email } : {}),
-          ...(contact?.phone ? { phone: contact.phone } : {}),
-        };
+  const displayed = text(form, 'contact_before');
+  const channels = ['contact_email', 'phone'] as const;
+  const contactPatch: { contact_email?: string | null; phone?: string | null } = {};
+  if (contactText !== displayed) {
+    const shown = channels.find((channel) => before?.[channel]?.trim() === displayed);
+    for (const channel of channels) {
+      const existing = before?.[channel]?.trim() ?? '';
+      const submitted = contact?.[channel] ?? '';
+      if (existing === submitted) continue;
+      if (existing && channel !== shown) {
+        if (submitted)
+          return {
+            ok: false,
+            errors: {
+              contact: `Edit your saved ${channel === 'phone' ? 'phone' : 'email'} in Settings.`,
+            },
+          };
+        continue;
+      }
+      contactPatch[channel] = submitted || null;
+    }
+  }
 
-  const { data, error } = await db
+  let update = db
     .from('profiles')
     .update({
       linkedin_url: linkedin,
       ...(booking.bookingUrl !== undefined ? { booking_url: booking.bookingUrl } : {}),
       ...contactPatch,
     })
-    .eq('id', userId)
-    .select('id');
+    .eq('id', userId);
+  const changingContact = Object.keys(contactPatch).length > 0;
+  if (changingContact) {
+    // A concurrent edit must not turn a visible value into a hidden one during this save.
+    for (const channel of channels) {
+      const existing = before?.[channel] ?? null;
+      update = existing === null ? update.is(channel, null) : update.eq(channel, existing);
+    }
+  }
+  const { data, error } = await update.select('id');
   if (error) return NOT_SAVED;
+  if (!data?.length && changingContact && before)
+    return { ok: false, errors: { contact: 'Your contact changed. Reload and try again.' } };
   if (!data?.length && (linkedin || booking.bookingUrl || contact))
     return { ok: false, errors: { form: 'Go back and add your name first.' } };
 

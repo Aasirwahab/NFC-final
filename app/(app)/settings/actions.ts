@@ -231,7 +231,7 @@ export async function savePortfolioAction(
     tagline,
     services,
     // Given in setup before there was a company to hang it on.
-    ...(setup?.site && !business?.website ? { website: setup.site.url } : {}),
+    ...(company_name && setup?.site && !business?.website ? { website: setup.site.url } : {}),
   });
   if (result === 'company_needed') return { error: COMPANY_NEEDED };
   if (result === 'failed') return { error: 'Could not save your portfolio.' };
@@ -256,7 +256,7 @@ export async function savePortfolioAction(
         status: 'kept',
         drafts: null,
       },
-    );
+    ).catch(() => console.error(JSON.stringify({ event: 'portfolio_drafts_mark_kept_failed' })));
   }
 
   revalidatePath('/settings');

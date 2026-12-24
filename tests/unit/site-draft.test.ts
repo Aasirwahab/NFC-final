@@ -104,6 +104,18 @@ describe('a draft says only what the website says', () => {
       ]),
     ).toEqual({});
   });
+
+  it.each(['elsewhere', 'earlier'])('drops an FAQ quote found %s', (location) => {
+    const question = 'How long does setup take?';
+    const quote = 'Most vans are fitted within a week of ordering.';
+    const draft = raw({ questions: [{ question, answer: quote, quote }] });
+    const faq = { ...pages[0]!, text: question };
+    const sources =
+      location === 'elsewhere'
+        ? [faq, { url: faq.url + 'pricing', text: quote }]
+        : [{ ...faq, text: `${quote} ${question}` }];
+    expect(checkSiteDraft(draft, sources)).toEqual({});
+  });
 });
 
 describe('without a model', () => {
@@ -174,6 +186,82 @@ describe('reading a website', () => {
       },
     );
     expect(fetchPage.mock.calls.flat()).not.toContain(url + 'fleet-demo');
+  });
+
+  it.each([
+    ['Save $5000', '$50'],
+    ['Save $5000', 'Save $5000'],
+    ['$499/mo billed annually', '$499'],
+    ['$499/mo billed annually', '$499/mo'],
+    ['$49.99', '$49'],
+    ['$1,500', '$1'],
+    ['Free consultation', 'Free'],
+    ['$499/mo</p><p>Billed annually', '$499/mo'],
+    ['$499/mo</p><div>Billed annually</div><p>', '$499/mo'],
+    ['$499</p><p>off your first year', '$499'],
+    ['Customers saved $499.', 'Customers saved $499.'],
+  ])('drops %s when drafted as %s', async (stated, price) => {
+    const url = pages[0]!.url;
+    const { language } = model(
+      raw({ offers: [{ topic: 'Starter', price, headline: null, example: null, page: url }] }),
+    );
+    await expect(
+      readCompanySite({
+        url,
+        fetchPage: site(`<main><h1>Starter</h1><p>${stated}</p></main>`),
+        model: async () => language,
+      }),
+    ).resolves.toEqual({ status: 'empty', drafts: null });
+  });
+
+  it('keeps a complete price with a separately stated billing condition', async () => {
+    const url = pages[0]!.url;
+    const price = '$499/mo Billed annually for the first year.';
+    const { language } = model(
+      raw({ offers: [{ topic: 'Starter', price, headline: null, example: null, page: url }] }),
+    );
+    await expect(
+      readCompanySite({
+        url,
+        fetchPage:
+          site(`<div><h2>Starter</h2><p>$499/mo</p><p>Billed annually for the first year.</p></div>
+          <div><h2>Pro</h2><p>$999/mo</p></div>`),
+        model: async () => language,
+      }),
+    ).resolves.toEqual({
+      status: 'ready',
+      drafts: { offers: [{ topic: 'Starter', price, headline: '', example: '' }] },
+    });
+  });
+
+  it.each([
+    '<h2>Pro</h2><p>Everything in Starter, plus these features.</p>',
+    '</div><div><strong>Pro</strong>',
+    '<table><tr><th>Starter</th><th>Pro</th></tr><tr><td>Basic</td><td>',
+  ])('keeps Pro evidence out of Starter across %s', async (boundary) => {
+    const url = pages[0]!.url;
+    const { language } = model(
+      raw({
+        offers: [
+          {
+            topic: 'Starter',
+            headline: 'Track every van in seconds.',
+            price: '$499/mo billed annually',
+            example: url + 'pro-demo',
+            page: url,
+          },
+        ],
+      }),
+    );
+    await expect(
+      readCompanySite({
+        url,
+        fetchPage: site(`<main><div><h2>Starter</h2><p>Track one van.</p>${boundary}
+          <p>Track every van in seconds.</p><p>$499/mo billed annually</p>
+          <a href="/pro-demo">Pro demo</a></main>`),
+        model: async () => language,
+      }),
+    ).resolves.toEqual({ status: 'empty', drafts: null });
   });
 
   it('leaves an invented result, altered price and unlabelled URL blank', async () => {

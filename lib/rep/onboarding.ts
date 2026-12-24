@@ -75,7 +75,10 @@ export function needsWelcome(input: {
   setup: { finished: boolean } | null;
   sessions: number;
   events: number;
-  profile: Pick<Row<'profiles'>, 'title' | 'photo_url' | 'booking_url'> | null;
+  profile: Pick<
+    Row<'profiles'>,
+    'title' | 'photo_url' | 'booking_url' | 'bio' | 'linkedin_url' | 'phone' | 'contact_email'
+  > | null;
   progress: SetupProgress;
 }): boolean {
   if (input.sessions > 0) return false;
@@ -86,6 +89,10 @@ export function needsWelcome(input: {
     profile?.title?.trim() ||
     profile?.photo_url?.trim() ||
     profile?.booking_url?.trim() ||
+    profile?.bio?.trim() ||
+    profile?.linkedin_url?.trim() ||
+    profile?.phone?.trim() ||
+    profile?.contact_email?.trim() ||
     progress.business ||
     progress.playbook ||
     progress.tapTested

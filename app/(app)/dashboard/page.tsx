@@ -12,6 +12,7 @@ import Link from 'next/link';
 import {
   getProfile,
   getSetupProgress,
+  hasPortfolioActivity,
   listEvents,
   listFollowups,
   listSessions,
@@ -85,7 +86,14 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
     if (
       env.ONBOARDING_ENABLED &&
       setup !== 'unreadable' &&
-      needsWelcome({ setup, sessions: sessions.length, events: events.length, profile, progress })
+      needsWelcome({
+        setup,
+        sessions: sessions.length,
+        events: events.length,
+        profile,
+        progress,
+      }) &&
+      (setup || !(await hasPortfolioActivity(rep.userId).catch(() => true)))
     )
       redirect('/welcome');
     firstRun = (

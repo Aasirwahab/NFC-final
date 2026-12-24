@@ -77,6 +77,7 @@ export function SetupFlow({
   const [usedDraft, setUsedDraft] = useState(false);
   const topics = offers.cards.map(({ topic }) => topic);
   const [values, setValues] = useState(saved);
+  const shownContact = useRef(saved.contact);
   const [picked, setPicked] = useState(topics);
   const [own, setOwn] = useState(topics.filter((t) => !TOPICS.some((x) => sameTopic(x, t))));
   const [typed, setTyped] = useState('');
@@ -110,6 +111,7 @@ export function SetupFlow({
   const formData = () => {
     const form = new FormData();
     for (const { name } of SCREENS[step]?.boxes ?? []) form.set(name, values[name]);
+    if (step === 1) form.set('contact_before', shownContact.current);
     if (step === 2) {
       for (const topic of withTyped()) form.append('topic', topic);
       const input = formElement.current?.elements.namedItem('offers');
@@ -162,6 +164,7 @@ export function SetupFlow({
         return;
       }
       if (skip) setValues(saved);
+      if (!skip && step === 1) shownContact.current = values.contact;
       if (!skip && step === 0 && waitingPhoto.current && values.name.trim())
         send(waitingPhoto.current);
       if (!skip && step === 2) addTyped();

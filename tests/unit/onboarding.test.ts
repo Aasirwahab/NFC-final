@@ -62,7 +62,15 @@ describe('the one setup checklist', () => {
 });
 
 describe('who is sent to first-time setup', () => {
-  const bare = { title: null, photo_url: null, booking_url: null };
+  const bare = {
+    title: null,
+    photo_url: null,
+    booking_url: null,
+    bio: null,
+    linkedin_url: null,
+    phone: null,
+    contact_email: null,
+  };
   const input = { setup: null, sessions: 0, events: 0, profile: bare, progress };
 
   it('sends an account nobody has used, with or without the name from sign-up', () => {

@@ -477,3 +477,15 @@ export async function getSetupProgress(
     tapTested: readMany('rep setup tap read', tapped).length > 0,
   };
 }
+
+/** A rep may have edited their portfolio while first-time setup was switched off. */
+export async function hasPortfolioActivity(userId: string): Promise<boolean> {
+  const db = serviceClient();
+  const tables = ['business_profiles', 'knowledge_base', 'showcase_items'] as const;
+  const results = await Promise.all(
+    tables.map((table) =>
+      db.from(table).select('user_id').eq('user_id', userId).limit(1).maybeSingle(),
+    ),
+  );
+  return results.some((result) => readOne('rep portfolio activity read', result) !== null);
+}
