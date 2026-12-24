@@ -8,18 +8,26 @@ import { isOAuthProvider, oauthCookie } from '@/lib/mailbox/cookie';
 
 type Context = { params: Promise<{ provider: string }> };
 
-const back = (result: ConnectResult | 'cancelled' | 'failed') =>
-  NextResponse.redirect(new URL(`/settings/follow-up?mailbox=${result}`, env.NEXT_PUBLIC_APP_URL), {
-    status: 303,
-    headers: { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' },
-  });
-
 const callback = withRep(async (rep, request, context: Context) => {
   const { provider } = await context.params;
   if (!isOAuthProvider(provider) || !availableProviders().includes(provider))
     return fail('not_found', 404);
   const jar = await cookies();
   const { name, path } = oauthCookie(provider);
+  const welcome = env.ONBOARDING_ENABLED && jar.get(name + '_welcome')?.value === '1';
+  jar.delete({ name: name + '_welcome', path });
+  const back = (result: ConnectResult | 'cancelled' | 'failed') =>
+    NextResponse.redirect(
+      new URL(
+        `${welcome ? '/welcome' : '/settings/follow-up'}?mailbox=${result}`,
+        env.NEXT_PUBLIC_APP_URL,
+      ),
+      {
+        status: 303,
+        headers: { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' },
+      },
+    );
+
   const cookie = jar.get(name)?.value;
   jar.delete({ name, path }); // one try per sign-in
   const query = new URL(request.url).searchParams;

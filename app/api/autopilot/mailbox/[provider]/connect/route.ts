@@ -24,6 +24,17 @@ const connect = withRep(async (rep, request, context: Context) => {
     sameSite: 'lax', // it must come back with the redirect from Google or Microsoft
     maxAge: start.maxAgeSeconds,
   });
+  const where = oauthCookie(provider);
+  const jar = await cookies();
+  jar.set({
+    ...where,
+    name: where.name + '_welcome',
+    value: new URL(request.url).searchParams.get('from') === 'welcome' ? '1' : '0',
+    httpOnly: true,
+    secure: env.NEXT_PUBLIC_APP_URL.startsWith('https:'),
+    sameSite: 'lax',
+    maxAge: start.maxAgeSeconds,
+  });
   return NextResponse.redirect(start.url, {
     status: 303,
     headers: { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' },

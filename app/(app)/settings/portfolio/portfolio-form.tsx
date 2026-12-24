@@ -6,7 +6,7 @@ import { siteHost, type SiteStatus } from '@/lib/rep/onboarding';
 import type { OfferCard } from '@/lib/rep/offer-fields';
 import type { Site } from '@/lib/rep/onboarding-store';
 import type { DraftField, SiteDrafts } from '@/lib/rep/site-draft';
-import { useSiteWatch } from '../../welcome/setup-flow';
+import { useSiteWatch } from './watch';
 import signal from '../../signal.module.css';
 import { readWebsiteAction, savePortfolioAction } from '../actions';
 import { SaveButton, Status, useSettingsAction } from '../settings-forms';

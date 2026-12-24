@@ -2,464 +2,590 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { startTransition, useEffect, useRef, useState, type InputHTMLAttributes } from 'react';
-import { apiUpload } from '@/lib/http/client';
-import { type OfferCard, type OfferDraft } from '@/lib/rep/offer-fields';
-import { LAST_STEP, siteHost, TOPICS, type SiteStatus } from '@/lib/rep/onboarding';
+import { useState, useEffect, useRef } from 'react';
+import {
+  resume,
+  checkFacts,
+  pasteAnswer,
+  reviewFacts,
+  workDomain,
+  promptText,
+  type Facts,
+  type Progress,
+} from '@/lib/rep/setup-ai';
 import { toSquareJpeg } from '../settings/photo-upload';
-import { OfferEditor } from '../settings/portfolio/offer-editor';
-import { saveStepAction, skipSetupAction, type StepResult } from './actions';
-import styles from './welcome.module.css';
+import { beginReading, changeLink, readDraft } from './drafts';
+import { approveSetup } from './approve';
+import { siteHost } from '@/lib/rep/onboarding';
+import { ProgressBar, Sheet } from './elements';
+import { Card, offerKeys } from './card';
+import { Review } from './review';
+import { practiceStep } from './actions';
+import s from './welcome.module.css';
 
-/**
- * First-time setup: About you, How they reach you, What do you usually talk about, You are ready.
- * One main button on each, every box optional, and each screen is saved before the next opens.
- */
+type Draft = Awaited<ReturnType<typeof readDraft>>;
+function snapshot(draft: Draft, site?: string) {
+  return { ai: draft.ai, website: site && draft.url === site ? draft.website : {} };
+}
 
-type Field = 'name' | 'role' | 'company' | 'booking' | 'linkedin' | 'website' | 'work' | 'contact';
-type Box = { name: Field; label: string } & InputHTMLAttributes<HTMLInputElement>;
-type Site = { url: string; status: SiteStatus; count: number; offers?: OfferDraft[] };
+// A poll can update the pending draft, never the facts being reviewed.
+function freezeReview(state: Progress, draft: Draft): Progress {
+  if (state.screen !== 'review' || state.shown) return state;
+  return { ...state, shown: snapshot(draft, state.site) };
+}
 
-const link = {
-  inputMode: 'url',
-  autoCapitalize: 'none',
-  autoCorrect: 'off',
-  spellCheck: false,
-} as const;
+type Props = {
+  owner: string;
+  fill: boolean;
+  agent: boolean;
+  initial: Draft;
+  suggestion: string;
+  photoUrl?: string | null;
+  saved: Facts;
+};
 
-const SCREENS: { title: string; hint: string; boxes: Box[] }[] = [
-  {
-    title: 'About you',
-    hint: 'This goes on your card. Skip anything.',
-    boxes: [
-      { name: 'name', label: 'Your name', autoComplete: 'name', maxLength: 120 },
-      { name: 'role', label: 'Your role', autoComplete: 'organization-title', maxLength: 120 },
-      { name: 'company', label: 'Company', autoComplete: 'organization', maxLength: 160 },
-    ],
-  },
-  {
-    title: 'How they reach you',
-    hint: 'Add what you have.',
-    boxes: [
-      { name: 'booking', label: 'Booking link', ...link },
-      { name: 'linkedin', label: 'LinkedIn link', ...link },
-      { name: 'website', label: 'Website', ...link },
-      { name: 'work', label: 'Portfolio or work link', ...link },
-      { name: 'contact', label: 'Phone or email', autoCapitalize: 'none', autoCorrect: 'off' },
-    ],
-  },
-  {
-    title: 'What do you usually talk about?',
-    hint: 'These show up first when you save someone.',
-    boxes: [],
-  },
-];
-
-const sameTopic = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-
-export function SetupFlow({
-  start,
-  hasProfile,
-  photoUrl,
-  saved,
-  offers,
-  site,
-}: {
-  start: number;
-  /** A photo needs a saved name to hang on; sign-up normally saved one already. */
-  hasProfile: boolean;
-  photoUrl: string | null;
-  saved: Record<Field, string>;
-  offers: { available: boolean; cards: OfferCard[] };
-  site: Site | null;
-}) {
-  const [step, setStep] = useState(start);
-  const [usedDraft, setUsedDraft] = useState(false);
-  const topics = offers.cards.map(({ topic }) => topic);
-  const [values, setValues] = useState(saved);
-  const shownContact = useRef(saved.contact);
-  const [picked, setPicked] = useState(topics);
-  const [own, setOwn] = useState(topics.filter((t) => !TOPICS.some((x) => sameTopic(x, t))));
-  const [typed, setTyped] = useState('');
-  const [errors, setErrors] = useState<NonNullable<StepResult['errors']>>({});
+export function SetupFlow({ owner, fill, agent, initial, suggestion, photoUrl, saved }: Props) {
+  const router = useRouter();
+  const key = 'insignar:draft:setup:' + owner + (fill ? ':fill' : '');
+  const [draft, setDraft] = useState(initial);
+  const [state, setState] = useState<Progress>(() =>
+    freezeReview(
+      {
+        screen: initial.active ? 'building' : fill ? 'ai' : initial.step ? 'review' : 'start',
+        typed: {},
+        input: saved.website || suggestion,
+        pasted: {},
+        answer: '',
+        site: fill ? undefined : initial.url,
+      },
+      initial,
+    ),
+  );
   const [busy, setBusy] = useState(false);
-  const [photo, setPhoto] = useState(photoUrl);
-  const [photoError, setPhotoError] = useState<string | null>(null);
-  const waitingPhoto = useRef<Blob | null>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const formElement = useRef<HTMLFormElement>(null);
-  const moved = useRef(false);
-  useSiteWatch(step >= 2 ? site?.status : undefined);
-  const chips = [...TOPICS, ...own];
-  for (const { topic } of site?.offers ?? []) {
-    if (!chips.some((current) => sameTopic(current, topic))) chips.push(topic);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState('');
+  const [hint, setHint] = useState('');
+  const [link, setLink] = useState('');
+  const [showLink, setShowLink] = useState(initial.active);
+  const container = useRef<HTMLDivElement>(null);
+  const { screen, typed, input, answer, site } = state;
+  const latest = snapshot(draft, site);
+  const website = state.shown?.website ?? latest.website;
+  const reading = !!site && (draft.url !== site || draft.status === 'reading');
+  const { values, source, changed } = reviewFacts(saved, latest, state);
+  const photo = state.photo || photoUrl;
+  function patch(update: Partial<Progress>) {
+    setState((prev) => freezeReview({ ...prev, ...update }, draft));
+    setError('');
   }
+  function go(screen: Progress['screen']) {
+    patch({ screen });
+    setHint('');
+  }
+  useEffect(() => {
+    // Restore this rep's phone draft only after hydration.
+    const timer = setTimeout(() => {
+      try {
+        const old = resume(localStorage.getItem(key));
+        if (old) setState(freezeReview(old, initial));
+      } catch {}
+      setReady(true);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [key, initial]);
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(state));
+    } catch {
+      /* private browsing may disable storage */
+    }
+  }, [state, key, ready]);
+  useEffect(() => {
+    const view = window.visualViewport;
+    const resize = () => {
+      if (view) {
+        container.current?.style.setProperty(
+          '--keyboard',
+          Math.max(0, window.innerHeight - view.height - view.offsetTop) + 'px',
+        );
+        if (document.activeElement?.matches('#build input'))
+          document.activeElement.scrollIntoView({ block: 'nearest' });
+      }
+    };
+    resize();
+    view?.addEventListener('resize', resize);
+    view?.addEventListener('scroll', resize);
+    return () => {
+      view?.removeEventListener('resize', resize);
+      view?.removeEventListener('scroll', resize);
+    };
+  }, []);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    const heading = container.current?.querySelector('h1');
+    if (heading?.parentElement) heading.parentElement.scrollTop = 0;
+    if (screen !== 'ai') heading?.focus({ preventScroll: true });
+  }, [screen]);
+  useEffect(() => {
+    if (!ready || busy || (!reading && !draft.active)) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function tick() {
+      try {
+        const latest = await readDraft(owner);
+        if (stopped) return;
+        setDraft(latest);
+        setError((old) => (old === 'Couldn’t refresh. Trying again.' ? '' : old));
+      } catch {
+        if (!stopped) setError('Couldn’t refresh. Trying again.');
+      }
+      if (!stopped) timer = setTimeout(tick, 1800);
+    }
+    timer = setTimeout(tick, 1000);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [ready, busy, site, reading, draft.active, owner]);
 
   useEffect(() => {
-    // A new screen starts at its top, and a screen reader hears its name.
-    if (!moved.current) return;
-    window.scrollTo(0, 0);
-    heading.current?.focus({ preventScroll: true });
-  }, [step]);
-
-  const go = (next: number) => {
-    moved.current = true;
-    setErrors({});
-    setStep(next);
-  };
-
-  const formData = () => {
-    const form = new FormData();
-    for (const { name } of SCREENS[step]?.boxes ?? []) form.set(name, values[name]);
-    if (step === 1) form.set('contact_before', shownContact.current);
-    if (step === 2) {
-      for (const topic of withTyped()) form.append('topic', topic);
-      const input = formElement.current?.elements.namedItem('offers');
-      if (input instanceof HTMLInputElement) form.set('offers', input.value);
-    }
-    return form;
-  };
-
-  /** What is picked, counting a topic typed but not yet added: Finish must not drop it. */
-  const withTyped = () => {
-    const extra = typed.trim();
-    return extra.length > 1 && !picked.some((t) => sameTopic(t, extra))
-      ? [...picked, extra]
-      : picked;
-  };
-
-  function send(blob: Blob) {
-    waitingPhoto.current = null;
-    // Not waited for: a slow upload never holds up the next screen.
-    void apiUpload('/api/profile/photo', blob).catch(() =>
-      setPhotoError('Your photo did not upload. Add it again in Settings.'),
+    if (!ready || busy || screen !== 'building' || reading || draft.active) return;
+    // Only leave time for the real results to animate in. Carry on is always available.
+    const animate =
+      Object.keys(draft.website).length > 0 &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const timer = setTimeout(
+      () =>
+        setState((old) =>
+          old.screen === 'building' ? freezeReview({ ...old, screen: 'review' }, draft) : old,
+        ),
+      animate ? 850 : 0,
     );
-  }
+    return () => clearTimeout(timer);
+  }, [ready, busy, screen, reading, draft]);
 
-  async function choosePhoto(file: File | undefined) {
-    if (!file) return;
-    setPhotoError(null);
+  async function run(work: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
     try {
-      const blob = await toSquareJpeg(file);
-      setPhoto(URL.createObjectURL(blob));
-      if (hasProfile) send(blob);
-      else waitingPhoto.current = blob;
+      await work();
     } catch {
-      setPhotoError('Could not read that photo. Try another.');
+      setError('Couldn’t finish. Try again.');
+    } finally {
+      setBusy(false);
     }
   }
+  function build() {
+    const text = input.trim();
+    const email = text.includes('@');
+    const domain = email ? workDomain(text) : text;
+    const url = domain && checkFacts({ website: domain }).accepted.website;
+    if (!url) {
+      container.current?.querySelector<HTMLInputElement>('#build input')?.focus();
+      setError('Enter a company website or work email.');
+      return;
+    }
 
-  function run(next: number, skip = false) {
-    setBusy(true);
-    startTransition(async () => {
-      let result: StepResult;
-      try {
-        result = skip ? await skipSetupAction() : await saveStepAction(step, formData());
-      } catch {
-        result = { ok: false, errors: { form: 'You seem to be offline. Try again.' } };
+    patch({
+      screen: 'building',
+      site: url,
+
+      boxUrl: url,
+      boxContact: email && !saved.contact ? text : undefined,
+    });
+    void run(async () => {
+      const result = await beginReading(url, owner).catch(() => ({
+        error: 'Couldn’t read the website. Try again.',
+      }));
+      if (result !== 'reading') {
+        patch({ screen: 'start', site: undefined, boxUrl: undefined, boxContact: undefined });
+        setError(result.error);
       }
-      setBusy(false);
-      if (!result.ok) {
-        setErrors(result.errors ?? {});
-        return;
-      }
-      if (skip) setValues(saved);
-      if (!skip && step === 1) shownContact.current = values.contact;
-      if (!skip && step === 0 && waitingPhoto.current && values.name.trim())
-        send(waitingPhoto.current);
-      if (!skip && step === 2) addTyped();
-      go(next);
     });
   }
-
-  function addTyped() {
-    const topic = typed.trim();
-    if (topic.length < 2) return;
-    const known = chips.find((t) => sameTopic(t, topic));
-    if (!known) setOwn((list) => [...list, topic]);
-    if (!picked.some((t) => sameTopic(t, topic))) setPicked((list) => [...list, known ?? topic]);
-    setTyped('');
+  function finish(skip = false) {
+    void run(async () => {
+      const selected = { ...values };
+      for (const i of state.off ?? [])
+        for (const k of ['topic' + i, ...offerKeys(i)]) delete selected[k];
+      const changes = Object.fromEntries(
+        Object.entries(selected).filter(
+          ([k, v]) =>
+            v !== (saved[k] ?? '') || (k === 'website' && !!site && Object.hasOwn(typed, k)),
+        ),
+      );
+      const problem = await approveSetup(
+        owner,
+        skip ? null : changes,
+        saved.contact ?? '',
+        state.photo,
+        !skip && site && site === draft.url && (draft.status === 'ready' || values.website !== site)
+          ? (draft.startedAt ?? undefined)
+          : undefined,
+      );
+      if (problem) {
+        setError(problem);
+        return;
+      }
+      try {
+        localStorage.removeItem(key);
+      } catch {}
+      if (skip && !fill) {
+        await practiceStep('practice');
+        return;
+      }
+      window.location.replace(fill ? '/settings/portfolio' : '/welcome');
+    });
   }
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setHint('Copied.');
+      return true;
+    } catch {
+      setHint('Select and copy below.');
+      return false;
+    }
+  }
+  function connect(cancel = false) {
+    void run(async () => {
+      const seed = Object.fromEntries(Object.entries(saved).filter(([, value]) => value));
+      const url = await changeLink(
+        owner,
+        cancel
+          ? null
+          : {
+              ...seed,
+              ...state.pasted,
+              ...(state.boxUrl ? { website: state.boxUrl } : {}),
+              ...typed,
+            },
+      );
+      if (url === null) {
+        setError('Couldn’t change the link. Try again.');
+        return;
+      }
+      setHint('');
+      setLink(url);
+      setDraft((old) => ({ ...old, active: !!url, until: null, ai: url ? {} : old.ai }));
+      if (!url) {
+        setShowLink(false);
+        go('review');
+        return;
+      }
 
-  const toggle = (topic: string) =>
-    setPicked((list) =>
-      list.some((t) => sameTopic(t, topic))
-        ? list.filter((t) => !sameTopic(t, topic))
-        : [...list, topic],
-    );
-
-  if (step >= LAST_STEP)
-    return (
-      <Ready
-        values={values}
-        photo={photo}
-        photoError={photoError}
-        site={site}
-        heading={heading}
-        onBack={() => go(LAST_STEP - 1)}
-      />
-    );
-
-  const screen = SCREENS[step]!;
+      patch({ screen: 'building', site: undefined, shown: undefined });
+      setShowLink(true);
+      setDraft(await readDraft(owner));
+    });
+  }
+  function photoChange(file: File) {
+    void run(async () => {
+      const blob = await toSquareJpeg(file);
+      const reader = new FileReader();
+      const data = await new Promise<string>((resolve, reject) => {
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+      patch({ photo: data });
+    });
+  }
+  const review = screen === 'review',
+    building = screen === 'building',
+    ai = screen === 'ai';
+  const host = siteHost(site);
+  const hasAI = Object.values(source).includes('Your AI');
+  const origin = [Object.values(source).includes('Website') && host, hasAI && 'your AI']
+    .filter(Boolean)
+    .join(' and ');
+  const linkOpen = showLink && draft.active;
+  const problem = error && (
+    <p className={s.problem} role="alert">
+      {error}
+    </p>
+  );
+  function paste() {
+    patch({ paste: true });
+    void copy(promptText);
+  }
+  function closeAI() {
+    if (fill) router.replace('/settings/portfolio');
+    else go('start');
+  }
   return (
-    <form
-      ref={formElement}
-      className={styles.screen}
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!busy) run(step + 1);
-      }}
-    >
-      <div className={styles.top}>
-        <div
-          className={styles.bars}
-          role="img"
-          aria-label={`Step ${step + 1} of ${SCREENS.length}`}
-        >
-          {SCREENS.map((_, i) => (
-            <i key={i} data-on={i <= step || undefined} />
-          ))}
-        </div>
-        <button
-          type="button"
-          className={styles.skip}
-          disabled={busy}
-          onClick={() => run(LAST_STEP, true)}
-        >
-          Skip setup
-        </button>
-      </div>
-
-      <div className={styles.body}>
-        <h1 ref={heading} tabIndex={-1}>
-          {screen.title}
+    <div ref={container} className={s.screen}>
+      <ProgressBar step={review ? 2 : 1}>
+        {fill ? (
+          <Link className={s.link} href="/settings/portfolio">
+            Close
+          </Link>
+        ) : (
+          <button className={s.link} disabled={busy || !ready} onClick={() => finish(true)}>
+            Skip
+          </button>
+        )}
+      </ProgressBar>
+      <div className={s.body} key={review ? 'review' : 'intro'}>
+        <h1 tabIndex={-1}>
+          {review ? 'Is this right?' : building ? 'Building your page' : 'Let’s set you up'}
         </h1>
-        <p>{screen.hint}</p>
-        {step === 0 ? (
+        {review ? (
           <>
-            <label
-              className={styles.photo}
-              style={photo ? { backgroundImage: `url("${photo}")` } : undefined}
-              data-filled={photo ? true : undefined}
-            >
-              {photo ? null : 'Your photo'}
-              <input
-                type="file"
-                accept="image/*"
-                aria-label={photo ? 'Change your photo' : 'Your photo'}
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = '';
-                  void choosePhoto(file);
-                }}
-              />
-            </label>
-            {photoError ? <Problem id="photo-error">{photoError}</Problem> : null}
-          </>
-        ) : null}
-
-        {screen.boxes.map(({ name, label, ...input }) => (
-          <div key={name} className={styles.box}>
-            <input
-              {...input}
-              name={name}
-              value={values[name]}
-              placeholder={label}
-              aria-label={label}
-              aria-invalid={errors[name] ? true : undefined}
-              aria-describedby={errors[name] ? `${name}-error` : undefined}
-              onChange={(event) => {
-                const { value } = event.target;
-                setValues((current) => ({ ...current, [name]: value }));
-                if (errors[name]) setErrors((current) => ({ ...current, [name]: undefined }));
-              }}
+            <p className={origin ? s.src : undefined}>
+              {origin ? (
+                <>
+                  <i />
+                  From {origin}. Tap to change.
+                </>
+              ) : reading ? (
+                'Reading your website…'
+              ) : site && !Object.keys(website).length ? (
+                'Nothing useful found. Add what you like.'
+              ) : (
+                'Add what you have.'
+              )}
+            </p>
+            {changed && (
+              <button className={s.link} disabled={busy} onClick={() => patch({ shown: latest })}>
+                New details. Refresh
+              </button>
+            )}
+            <Review
+              values={values}
+              source={source}
+              state={state}
+              patch={patch}
+              photo={photo}
+              onPhoto={photoChange}
             />
-            {errors[name] ? <Problem id={`${name}-error`}>{errors[name]}</Problem> : null}
-          </div>
-        ))}
-
-        {step === 2 ? (
+          </>
+        ) : (
           <>
-            <div className={styles.chips} role="group" aria-label="Topics">
-              {chips.map((topic) => (
-                <button
-                  key={topic}
-                  type="button"
-                  aria-pressed={picked.some((t) => sameTopic(t, topic))}
-                  onClick={() => toggle(topic)}
-                >
-                  <bdi>{topic}</bdi>
-                </button>
-              ))}
-            </div>
-            <div className={styles.add}>
-              <input
-                value={typed}
-                maxLength={80}
-                placeholder="Add your own"
-                aria-label="Add your own"
-                enterKeyHint="done"
-                onChange={(event) => setTyped(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
-                  event.preventDefault();
-                  addTyped();
+            {!building && <p>One link. We do the rest.</p>}
+            <Card building={building} host={host} source={source} values={values} photo={photo} />
+            {!building && (
+              <form
+                id="build"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  build();
                 }}
-              />
-              <button type="button" className={styles.quiet} onClick={addTyped}>
-                Add
+              >
+                <input
+                  className={s.box}
+                  aria-label="Website or work email"
+                  placeholder="Website or work email"
+                  inputMode="url"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  enterKeyHint="go"
+                  maxLength={300}
+                  value={input}
+                  onChange={(e) => patch({ input: e.target.value })}
+                />
+              </form>
+            )}
+          </>
+        )}
+      </div>
+      <footer className={s.foot}>
+        {!ai && !linkOpen && problem}
+        {draft.active && !linkOpen && (
+          <button className={s.link} onClick={() => setShowLink(true)}>
+            Your AI link
+          </button>
+        )}
+        {review ? (
+          <button className={s.main} disabled={busy || !ready} onClick={() => finish()}>
+            {busy ? 'Saving…' : 'Looks right'}
+          </button>
+        ) : building ? (
+          <button className={s.quiet} disabled={busy} onClick={() => go('review')}>
+            Carry on
+          </button>
+        ) : (
+          <>
+            <button form="build" disabled={busy || !ready} className={s.main}>
+              Build it for me
+            </button>
+            <div className={s.pair}>
+              <button className={s.quiet} onClick={() => go('ai')}>
+                Use my AI
+              </button>
+              <button
+                className={s.quiet}
+                onClick={() => patch({ screen: 'review', site: undefined })}
+              >
+                Type it myself
               </button>
             </div>
           </>
-        ) : null}
-        {offers.available ? (
-          <details className={styles.topicOffers} hidden={step !== 2 || picked.length === 0}>
-            <summary>Offers for their page</summary>
-            <OfferEditor
-              cards={offers.cards}
-              drafts={site?.offers}
-              topics={picked}
-              onUseDraft={() => setUsedDraft(true)}
-            />
-          </details>
-        ) : null}
-        {errors.form ? <Problem id="form-error">{errors.form}</Problem> : null}
-      </div>
-
-      <div className={styles.foot}>
-        {step > 0 ? (
-          <button
-            type="button"
-            className={styles.quiet}
-            disabled={busy}
-            onClick={() => go(step - 1)}
-          >
-            Back
+        )}
+      </footer>
+      {ai && !linkOpen && (
+        <Sheet
+          key={String(state.paste)}
+          title={state.paste ? 'Paste the answer' : 'Use my AI'}
+          close={closeAI}
+        >
+          {state.paste ? (
+            <>
+              <p className={s.role}>Copy what your AI wrote, then come back here.</p>
+              {hint && <p role="status">{hint}</p>}
+              {hint.startsWith('Select') && (
+                <textarea
+                  readOnly
+                  aria-label="Prompt"
+                  value={promptText}
+                  onFocus={(e) => e.target.select()}
+                />
+              )}
+              <textarea
+                rows={3}
+                aria-label="Your AI’s answer"
+                placeholder="INSIGNAR_SETUP…"
+                maxLength={24000}
+                value={answer}
+                onChange={(e) => patch({ answer: e.target.value })}
+              />
+              <button
+                className={s.main}
+                onClick={async () => {
+                  let text = answer;
+                  if (!text.trim())
+                    try {
+                      text = (await navigator.clipboard.readText()).slice(0, 24000);
+                    } catch {
+                      setHint('Press and hold in the box to paste.');
+                      return;
+                    }
+                  const result = pasteAnswer(text, state.pasted);
+                  if (result.error) {
+                    setError(result.error);
+                    return;
+                  }
+                  patch({ pasted: result.pasted, screen: 'review', site: undefined, paste: false });
+                }}
+              >
+                Paste and fill
+              </button>
+              <button
+                className={s.link}
+                onClick={() => {
+                  patch({ paste: false });
+                  setHint('');
+                }}
+              >
+                Back
+              </button>
+            </>
+          ) : (
+            <>
+              <section className={s.card + ' ' + s.list}>
+                {['ChatGPT', 'Claude'].map((name, i) => (
+                  <a
+                    key={name}
+                    className={s.row}
+                    href={
+                      (i ? 'https://claude.ai/new?q=' : 'https://chatgpt.com/?q=') +
+                      encodeURIComponent(promptText)
+                    }
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={paste}
+                  >
+                    <span>
+                      <b>{name}</b>
+                      <small>Opens with the question ready</small>
+                    </span>
+                  </a>
+                ))}
+                {agent && (
+                  <button
+                    className={s.row}
+                    disabled={busy}
+                    onClick={() => (draft.active ? setShowLink(true) : connect())}
+                  >
+                    <span>
+                      <b>Let my AI fill it in</b>
+                      <small>Private link for AI agents</small>
+                    </span>
+                  </button>
+                )}
+              </section>
+              <button className={s.link} onClick={paste}>
+                Copy the question for another AI
+              </button>
+            </>
+          )}
+          {problem}
+        </Sheet>
+      )}
+      {linkOpen && (
+        <Sheet title="Give this to your AI" close={() => setShowLink(false)}>
+          {link && (
+            <div className={s.card}>
+              <div className={s.url}>
+                {hint.startsWith('Select')
+                  ? link
+                  : link.replace(/^https?:\/\//, '').slice(0, -60) + '…' + link.slice(-2)}
+              </div>
+              <button className={s.quiet} onClick={() => void copy(link)}>
+                {hint === 'Copied.' ? 'Copied' : 'Copy link'}
+              </button>
+            </div>
+          )}
+          <p className={s.role}>
+            Add the private link as an MCP connector. Say “set me up”. It fills in drafts and can’t
+            see your people.
+          </p>
+          {hint.startsWith('Select') && <p role="status">Select and copy the link above.</p>}
+          <Waiting until={draft.until} />
+          {hasAI && (
+            <button
+              className={s.main}
+              onClick={() => {
+                setShowLink(false);
+                go('review');
+              }}
+            >
+              Check draft
+            </button>
+          )}
+          {!link && (
+            <button className={s.quiet} disabled={busy} onClick={() => connect()}>
+              Replace link
+            </button>
+          )}
+          <button className={s.link} disabled={busy} onClick={() => connect(true)}>
+            Cancel link
           </button>
-        ) : null}
-        <button type="submit" className={styles.main} disabled={busy}>
-          {busy ? 'Saving…' : step === 2 ? (usedDraft ? 'Keep & finish' : 'Finish') : 'Next'}
-        </button>
-      </div>
-    </form>
-  );
-}
-
-function Problem({ id, children }: { id: string; children: React.ReactNode }) {
-  return (
-    <p id={id} className={styles.problem} role="alert">
-      {children}
-    </p>
-  );
-}
-
-function Ready({
-  values,
-  photo,
-  photoError,
-  site,
-  heading,
-  onBack,
-}: {
-  values: Record<Field, string>;
-  photo: string | null;
-  photoError: string | null;
-  site: Site | null;
-  heading: React.RefObject<HTMLHeadingElement | null>;
-  onBack: () => void;
-}) {
-  const links = (
-    [
-      ['booking', 'Booking'],
-      ['linkedin', 'LinkedIn'],
-      ['website', 'Website'],
-      ['work', 'Portfolio'],
-      ['contact', 'Contact'],
-    ] as const
-  )
-    .filter(([name]) => values[name].trim())
-    .map(([, label]) => label)
-    .join(' · ');
-
-  return (
-    <div className={styles.screen}>
-      <div className={styles.body}>
-        <h1 ref={heading} tabIndex={-1}>
-          You are ready
-        </h1>
-        <div className={styles.card}>
-          <span
-            className={styles.photo}
-            data-filled
-            style={photo ? { backgroundImage: `url("${photo}")` } : undefined}
-          >
-            {photo ? null : 'Photo'}
-          </span>
-          <strong>
-            <bdi>{values.name.trim() || 'Name not added'}</bdi>
-          </strong>
-          <span>
-            <bdi>
-              {[values.role.trim(), values.company.trim()].filter(Boolean).join(' · ') ||
-                'Role and company not added'}
-            </bdi>
-          </span>
-          <span>{links || 'No links yet'}</span>
-        </div>
-        {photoError ? <Problem id="photo-error">{photoError}</Problem> : null}
-        <WebsiteLine site={site} />
-        <p>You can add the rest later.</p>
-        <Link href="/welcome/practice" className={styles.main}>
-          Open your app
-        </Link>
-      </div>
-      <div className={styles.foot}>
-        <button type="button" className={styles.quiet} onClick={onBack}>
-          Back
-        </button>
-      </div>
+          {problem}
+        </Sheet>
+      )}
     </div>
   );
 }
 
-/** What came of reading their website. Never in the way: the main button works whatever it says. */
-function WebsiteLine({ site }: { site: Site | null }) {
-  if (!site || site.status === 'kept') return null;
-  const host = siteHost(site.url);
-  if (site.status === 'ready')
-    return (
-      <Link href="/settings/portfolio" className={styles.site}>
-        <bdi>
-          {site.count} {site.count === 1 ? 'draft' : 'drafts'} from {host}
-        </bdi>
-        <b>Check</b>
-      </Link>
-    );
+function Waiting({ until }: { until?: string | null }) {
+  const [remaining, setRemaining] = useState('');
+  useEffect(() => {
+    if (!until) return;
+    function tick() {
+      const seconds = Math.max(0, Math.ceil((Date.parse(until!) - Date.now()) / 1000));
+      setRemaining(Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'));
+    }
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [until]);
   return (
-    <p className={styles.site} role="status">
-      <bdi>
-        {site.status === 'reading'
-          ? `Reading ${host}. You can go on.`
-          : `${site.status === 'failed' ? 'Could not read' : 'Nothing found on'} ${host}. Add it later in Portfolio.`}
-      </bdi>
+    <p className={s.src}>
+      <i />
+      Waiting{remaining && ' · ' + remaining}
     </p>
   );
-}
-
-const LOOK_EVERY_MS = 3_000;
-const LOOKS = 25;
-
-/** While a website is being read, asks the server again every few seconds, then gives up. */
-export function useSiteWatch(status: SiteStatus | undefined) {
-  const router = useRouter();
-  useEffect(() => {
-    if (status !== 'reading') return;
-    let looks = 0;
-    const timer = setInterval(() => {
-      if (++looks > LOOKS) clearInterval(timer);
-      else if (!document.hidden) router.refresh();
-    }, LOOK_EVERY_MS);
-    return () => clearInterval(timer);
-  }, [status, router]);
 }

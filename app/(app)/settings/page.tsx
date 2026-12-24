@@ -48,6 +48,13 @@ export default async function SettingsPage() {
             title="Portfolio"
             subtitle="What you do, proof, common questions"
           />
+          {env.ONBOARDING_ENABLED && (
+            <SettingsRow
+              href="/welcome?fill=ai"
+              title="Fill with my AI"
+              subtitle="Review a private draft"
+            />
+          )}
           <SettingsRow
             href="/settings/topics"
             title="My topics"

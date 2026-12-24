@@ -106,3 +106,7 @@ the permitted use of found addresses.
 Apply `20261224160000_lead_page.sql` after capture join and before enabling the build.
 Smoke-test a saved lead's page, consent and removal, and verify that issuing a link
 leaves stock unchanged. Follow the migration's rollback notes to preserve mailed links.
+
+### Private setup drafts
+
+After the offer migration, apply `20261224170000_setup_ai.sql` once before deploying the new welcome screen. Regenerate with `npm run db:types`. Test approval, failure rollback and account deletion in staging. Leave `SETUP_AGENT_ENABLED=false` until cross-family review and verification that every proxy, hosting log and analytics collector excludes `/api/setup-agent/*` including the path. Disable the switch first for rollback, revoke outstanding hashes, restore the previous app, then use the migration rollback notes if necessary. Dropping the columns loses pending agent drafts.

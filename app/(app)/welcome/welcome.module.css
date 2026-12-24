@@ -1,286 +1,614 @@
-/* First-time setup and the practice person. Colours come from the .shell tokens in signal.module.css. */
 .screen {
+  position: relative;
   display: flex;
-  min-height: calc(100dvh - 22px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   flex-direction: column;
-  gap: 8px;
-  max-width: 430px;
-  margin-inline: auto;
+  gap: 10px;
+  height: calc(
+    100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 22px - var(--keyboard, 0px)
+  );
+  max-width: 402px;
+  margin: 0 auto;
+  padding-top: 2px;
+  font-size: 15px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
-
+.screen button {
+  cursor: pointer;
+  transition:
+    transform 0.16s var(--signal-ease),
+    background 0.2s;
+}
+.screen button:active {
+  transform: scale(0.97);
+}
+.screen button:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
 .top {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
+  min-height: 44px;
 }
-
 .bars {
-  display: flex;
   flex: 1;
+  display: flex;
   gap: 4px;
 }
-
 .bars i {
   flex: 1;
-  border-top: 5px dotted var(--signal-field);
-}
-
-/* Progress is orange; red is only for "do this now". */
-.bars i[data-on] {
-  border-top: 5px solid var(--signal-warm);
-}
-
-.screen .skip {
-  min-height: 44px;
-  padding-inline: 14px;
-  color: var(--signal-muted);
-  font-weight: 500;
-  text-decoration: underline;
-}
-
-.body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.body h1 {
-  margin-top: 4px;
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.3;
-  outline: none;
-}
-
-.body > p {
-  color: var(--signal-muted);
-  font-size: 15px;
-}
-
-.photo {
+  height: 5px;
+  border-radius: 3px;
+  background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--signal-field) 75%, var(--signal-tile)) 1.6px,
+      transparent 2px
+    )
+    0 50%/8px 5px;
   position: relative;
-  display: grid;
-  width: 88px;
-  height: 88px;
-  flex: none;
-  align-self: center;
-  place-items: center;
   overflow: hidden;
-  border: 2px dashed var(--signal-field);
-  border-radius: 50%;
-  background: var(--signal-tile) center / cover;
-  font-size: 13px;
-  font-weight: 700;
-  text-align: center;
 }
-
-.photo[data-filled] {
-  border-style: solid;
-}
-
-.photo input {
+.bars i:after {
+  content: '';
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  cursor: pointer;
-  opacity: 0;
+  background: var(--signal-warm);
+  border-radius: 3px;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.45s var(--signal-ease);
 }
-
-.photo:has(input:focus-visible) {
-  outline: 2px solid var(--signal-ink);
-  outline-offset: 2px;
+.bars i[data-on]:after {
+  transform: none;
 }
-
-.box,
-.add input {
+.screen .link {
+  min-height: 44px;
+  padding: 0 6px;
+  color: var(--signal-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  scrollbar-width: none;
+  padding-bottom: 8px;
+}
+.body::-webkit-scrollbar {
+  display: none;
+}
+.body > * {
+  flex: none;
+}
+.screen .body h1 {
+  outline: none;
+  font-size: 28px;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  font-weight: 700;
+}
+.body h1 + p {
+  color: var(--signal-muted);
+  margin-top: -4px;
+}
+.card {
+  background: var(--signal-tile);
+  border: 1px solid var(--signal-hair);
+  border-radius: 22px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.who {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+.who > div {
+  flex: 1;
   min-width: 0;
 }
-
-.box input,
-.add input {
+.face {
+  position: relative;
+  flex: none;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--signal-warm-soft) center/cover;
+  color: var(--signal-warm-ink);
+  font-weight: 700;
+  font-size: 20px;
+  transition: background-color 0.3s;
+}
+.face input {
   width: 100%;
-  min-height: 46px;
-  padding: 9px 12px;
-  font-size: 16px;
+  height: 100%;
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
 }
-
-.body .problem {
-  margin: 4px 4px 0;
-  color: var(--signal-danger);
-  font-size: 14px;
+.face em {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--signal-ink);
+  color: var(--signal-tile);
+  display: grid;
+  place-items: center;
+  font: 700 16px/1 system-ui;
+  border: 2px solid var(--signal-tile);
 }
-
+.name {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.role {
+  color: var(--signal-muted);
+}
+/* what is not known yet is a row of dots */
+.dots {
+  display: inline-block;
+  max-width: 100%;
+  height: 10px;
+  background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--signal-field) 50%, var(--signal-tile)) 2px,
+      transparent 2.5px
+    )
+    0 50%/8px 8px;
+  vertical-align: middle;
+}
+.build .dots {
+  animation: run 1.1s steps(3) infinite;
+}
+@keyframes run {
+  to {
+    background-position: 8px 50%;
+  }
+}
+.in {
+  animation: in 0.24s var(--signal-ease) backwards;
+}
+@keyframes in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
 .chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  min-height: 36px;
+  align-items: center;
 }
-
-.chips button,
-.quiet {
+.chip {
+  display: inline-flex;
+  align-items: center;
   min-height: 44px;
-  max-width: 100%;
   padding: 0 14px;
+  border-radius: 24px;
   border: 1px solid var(--signal-hair);
-  border-radius: 28px;
   background: var(--signal-tile);
-  font-size: 15px;
   font-weight: 700;
+}
+.chip[aria-pressed='true'] {
+  background: var(--signal-ink);
+  color: var(--signal-tile);
+  border-color: var(--signal-ink);
+}
+.build .chip,
+.mini .chip {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 14px;
+  pointer-events: none;
+}
+.screen .row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  text-align: left;
+  border-top: 1px solid var(--signal-hair);
+  padding: 8px 2px;
+}
+.screen .row:first-child {
+  border-top: 0;
+}
+.row span {
+  flex: 1;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
-
-.chips button[aria-pressed='true'] {
-  border-color: var(--signal-ink);
-  background: var(--signal-ink);
-  color: var(--signal-ground);
+.row small {
+  display: block;
+  color: var(--signal-muted);
+  font-size: 13px;
 }
-
-.add {
-  display: flex;
-  gap: 6px;
+.row b {
+  display: block;
 }
-
-.add input {
-  flex: 1;
+.row:after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border: solid var(--signal-field);
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+  flex: none;
+  margin-right: 4px;
 }
-
-.add .quiet {
+.row[data-need] b {
+  color: var(--signal-warm-ink);
+}
+.row[data-need]:before {
+  content: '';
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 2.5px solid var(--signal-warm);
   flex: none;
 }
-
-.foot {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  gap: 6px;
-  padding-block: 8px;
-  background: linear-gradient(transparent, var(--signal-ground) 8px);
+.list {
+  padding: 4px 14px;
+  gap: 0;
 }
-
-.foot :is(button, a) {
-  min-height: 54px;
-}
-
-.main {
+.count {
   display: flex;
-  min-height: 54px;
-  flex: 1;
   align-items: center;
-  justify-content: center;
-  padding-inline: 14px;
-  border-radius: 28px;
-  background: var(--signal-ink);
-  color: var(--signal-ground);
-  font-size: 18px;
-  font-weight: 700;
-  text-align: center;
+  gap: 12px;
 }
-
-.body > .main {
+.count svg {
+  height: 42px;
   flex: none;
+  fill: var(--signal-warm);
+  margin-right: 7px;
 }
-
-.main:disabled {
-  opacity: 0.65;
+.count span {
+  color: var(--signal-muted);
 }
-
-.card {
+.src {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--signal-muted);
+  font-size: 14px;
+}
+.src i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--signal-warm);
+}
+.screen .body form input.box {
+  width: 100%;
+  min-height: 58px;
+  padding: 0 18px;
+  font-size: 18px;
+  font-weight: 500;
+  border: 1.5px solid var(--signal-ink);
+  border-radius: 18px;
+  background: var(--signal-tile);
+}
+.foot {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 14px;
-  border: 1px solid var(--signal-hair);
-  border-radius: 22px;
-  background: var(--signal-tile);
-  font-size: 15px;
-  overflow-wrap: anywhere;
-}
-
-.card .photo {
-  align-self: flex-start;
-}
-
-.card strong {
-  font-size: 20px;
-}
-
-.site {
-  display: flex;
-  min-height: 48px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 14px;
-  border: 1px solid var(--signal-hair);
-  border-radius: 20px;
-  background: var(--signal-tile);
-  font-size: 15px;
-  overflow-wrap: anywhere;
-}
-
-.site b {
-  flex: none;
-  text-decoration: underline;
-}
-
-/* Practice */
-.practiceTop {
-  position: sticky;
-  z-index: 5;
-  top: env(safe-area-inset-top);
-  display: flex;
-  min-height: 48px;
-  align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  padding-inline-start: 14px;
-  border: 1px solid var(--signal-hair);
-  border-radius: 28px;
-  background: var(--signal-warm-soft);
-  color: var(--signal-warm-ink);
-  font-size: 15px;
 }
-
-.practiceTop b {
-  margin-inline-end: 6px;
-}
-
-.screen .practiceTop .skip {
-  color: inherit;
-}
-
-.sampleButton {
-  align-self: flex-start;
-  padding: 6px 12px;
-  border: 1px solid var(--signal-hair);
-  border-radius: 20px;
-  font-weight: 700;
-}
-
-.sampleSteps {
-  padding-inline-start: 20px;
-  list-style: decimal;
-}
-
-.topicOffers > summary {
-  min-height: 44px;
-  padding-block: 10px;
-  cursor: pointer;
-  font-weight: 700;
-}
-
-.letter {
-  white-space: pre-wrap;
-}
-
-.grow {
+.pair {
   display: flex;
+  gap: 8px;
+}
+.pair > * {
   flex: 1;
 }
-
-.foot a.quiet {
+.screen .main,
+.screen .grow > button {
+  min-height: 58px;
+  border-radius: 30px;
+  background: var(--signal-ink);
+  color: var(--signal-tile);
+  font-size: 18px;
+  font-weight: 700;
+  width: 100%;
+  padding: 0 16px;
+}
+.screen .quiet {
+  min-height: 50px;
+  border-radius: 30px;
+  background: var(--signal-tile);
+  border: 1px solid var(--signal-hair);
+  font-weight: 700;
+  padding: 0 14px;
+  width: 100%;
+}
+.mail p + p {
+  margin-top: 8px;
+}
+.mail .when {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--signal-hair);
+  padding-top: 12px;
+  font-weight: 700;
+}
+.mail .when span {
+  font-weight: 500;
+  color: var(--signal-muted);
+}
+.prov {
   display: flex;
   align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.prov svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.banner {
+  background: var(--signal-warm-soft);
+  color: var(--signal-warm-ink);
+  border-radius: 24px;
+  padding: 10px 16px;
+  font-weight: 500;
+}
+.phone {
+  align-self: center;
+  width: min(230px, 70%);
+  border-radius: 28px;
+  border: 6px solid var(--signal-ink);
+  background: var(--signal-tile);
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  text-align: left;
+}
+.phone .face {
+  width: 44px;
+  height: 44px;
+  font-size: 14px;
+}
+.phone .who {
+  gap: 8px;
+}
+.phone strong {
+  font-size: 17px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+.phone .go {
+  background: var(--signal-ink);
+  color: var(--signal-tile);
+  border-radius: 18px;
+  padding: 9px;
+  text-align: center;
+  font-weight: 700;
+}
+.phone .ex {
+  border: 1px solid var(--signal-hair);
+  border-radius: 18px;
+  padding: 8px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.sheet {
+  position: fixed;
+  inset: auto 0 0;
+  margin: auto;
+  width: 100%;
+  max-width: 430px;
+  max-height: 92dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--signal-ground);
+  color: inherit;
+  border: 0;
+  border-radius: 26px 26px 0 0;
+  padding: 10px 14px calc(env(safe-area-inset-bottom) + 14px);
+  font: inherit;
+  animation: rise 0.32s var(--signal-ease);
+}
+.sheet[open],
+.sheet form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sheet > *,
+.sheet form > * {
+  flex: none;
+  min-width: 0;
+}
+.sheet::backdrop {
+  background: color-mix(in srgb, var(--signal-scrim) 77%, transparent);
+  animation: dim 0.25s;
+}
+@keyframes dim {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  from {
+    transform: translateY(105%);
+  }
+}
+.sheet > .grab {
+  width: 44px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--signal-field);
+  align-self: center;
+  flex: none;
+}
+.sheet h2 {
+  font-weight: 700;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+.sheet label {
+  font-size: 14px;
+  color: var(--signal-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.screen .body .sheet form label input,
+.screen dialog.sheet textarea {
+  width: 100%;
+  min-height: 50px;
+  padding: 12px 14px;
+  font-size: 16px;
+  color: var(--signal-ink);
+  border: 1px solid var(--signal-field);
+  border-radius: 16px;
+  background: var(--signal-tile);
+  resize: none;
+}
+.url {
+  font:
+    500 14px/1.4 ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+  color: var(--signal-muted);
+}
+@media (max-height: 600px) {
+  .screen .body h1[tabindex],
+  .screen .body h1:first-child {
+    font-size: 24px;
+  }
+  .body {
+    gap: 8px;
+  }
+  .card {
+    padding: 12px;
+    gap: 8px;
+  }
+  .face {
+    width: 56px;
+    height: 56px;
+  }
+  .screen .main,
+  .screen .grow > button {
+    min-height: 52px;
+  }
+  .screen .quiet {
+    min-height: 46px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .screen *,
+  .screen *:after,
+  .sheet::backdrop {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.body h2 {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.face:focus-within {
+  outline: 2px solid var(--signal-ink);
+}
+
+.who .identity {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+}
+.identity span {
+  display: block;
+}
+.screen .chips button.chip,
+.screen :is(.foot, .sheet) button:is(.main, .quiet),
+.screen .foot .grow > button {
+  font-weight: 700;
+}
+.screen :is(.foot, .sheet, .top) button.link,
+.screen .list button.row {
+  font-weight: 400;
+}
+.screen .row b.offer {
+  color: var(--signal-ink);
+}
+.screen .row small {
+  font-weight: 400;
+}
+.screen .row[data-need]:before {
+  box-sizing: content-box;
+}
+.screen .row:after {
+  box-sizing: content-box;
+}
+.chip {
+  max-width: 100%;
+  white-space: normal;
+}
+.chip span,
+.count span,
+.src {
+  min-width: 0;
+}
+.src i {
+  flex: none;
+}
+.list > div {
+  padding: 10px 2px;
+}
+.foot form,
+.sheet form:has(.link) {
+  text-align: center;
+}
+.problem,
+.sheet [role='alert'] {
+  color: var(--signal-danger);
+}
+.sheet summary {
+  cursor: pointer;
+  padding-block: 10px;
+}
+.sheet details label + label {
+  margin-top: 10px;
+}
+.phone ol {
+  list-style: decimal;
+  padding-inline-start: 18px;
+}
+span.in:not(.chip) {
+  display: inline-block;
+}
+@media (max-height: 400px) {
+  .screen {
+    gap: 4px;
+  }
+  .screen:has(.box:focus) .foot .pair {
+    display: none;
+  }
 }
