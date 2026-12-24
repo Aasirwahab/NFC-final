@@ -12,6 +12,13 @@ import signal from '../signal.module.css';
 
 type Target = { sessionId: string; kind: SendKind; version: number };
 
+/** One reason that stops every message, not just this one. */
+const STOPPED: Record<string, string> = {
+  paused: 'Autopilot is paused.',
+  mailbox: 'Reconnect your email.',
+  limit: 'Daily limit reached.',
+};
+
 function useAction(target: Target) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -30,15 +37,13 @@ function useAction(target: Target) {
           ? 'The send has started.'
           : code === 'sent'
             ? 'It has already gone.'
-            : code === 'paused'
-              ? 'Autopilot is paused.'
-              : code === 'mailbox'
-                ? 'Reconnect your email.'
-                : code === 'changed' || code === 'gone' || code === 'invalid'
-                  ? 'This has changed. Look again.'
-                  : caught instanceof NetworkError
-                    ? caught.message
-                    : "Couldn't save. Try again.",
+            : code && code in STOPPED
+              ? STOPPED[code]!
+              : code === 'changed' || code === 'gone' || code === 'invalid'
+                ? 'This has changed. Look again.'
+                : caught instanceof NetworkError
+                  ? caught.message
+                  : "Couldn't save. Try again.",
       );
       if (code) router.refresh();
       return false;
@@ -142,17 +147,18 @@ export function SendAllNow({ rows }: { rows: Pick<Target, 'sessionId' | 'version
     setStatus('');
     setError(null);
     try {
-      const { skipped, blocked } = await apiSend<{ skipped: number; blocked: number }>(
-        '/api/autopilot/sends',
-        'POST',
-        { action: 'send_all_now', rows },
-      );
+      const { skipped, failed, stopped } = await apiSend<{
+        skipped: number;
+        failed: number;
+        stopped?: string;
+      }>('/api/autopilot/sends', 'POST', { action: 'send_all_now', rows });
       setStatus(
         [
           skipped
             ? `${skipped} skipped because ${skipped === 1 ? 'it changed' : 'they changed'}.`
             : '',
-          blocked ? `${blocked} couldn't be queued.` : '',
+          failed ? `${failed} couldn't be queued.` : '',
+          stopped ? STOPPED[stopped] : '',
         ]
           .filter(Boolean)
           .join(' '),

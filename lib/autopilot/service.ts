@@ -16,7 +16,16 @@ import type { Database } from '@/lib/db/types';
 /** What the routes do. The database functions decide; this only calls them for the signed-in rep. */
 
 export type ActionResult =
-  'ok' | 'gone' | 'changed' | 'sending' | 'sent' | 'stopped' | 'invalid' | 'paused' | 'mailbox';
+  | 'ok'
+  | 'gone'
+  | 'changed'
+  | 'sending'
+  | 'sent'
+  | 'stopped'
+  | 'invalid'
+  | 'paused'
+  | 'mailbox'
+  | 'limit';
 
 async function sendNowSnapshot(userId: string, sessionId: string, version?: number) {
   // A lead edit may have queued a new plan without replacing the row yet.

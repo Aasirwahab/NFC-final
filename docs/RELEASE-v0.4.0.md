@@ -47,7 +47,7 @@ Chosen over changing the read path because the code that needs the fix is the ol
 
 Reminder email (waits for Resend DNS), legal pack (Art. 14 notice, PECR opt-out line), a refine spend ledger in money (rewrites are capped by count: `FOLLOWUP_REFINE_DAILY_PER_REP`, default 30, and `FOLLOWUP_REFINE_DAILY_ACCOUNT`, default 300 across all reps; 0 turns rewrites off), and the Mention button (hidden until it can use approved evidence with a stored source).
 
-LinkedIn hand-off needs the lead's confirmed person profile, which needs `PERSON_ENRICH_ENABLED` and `APIFY_TOKEN`. With either missing there is no LinkedIn button.
+LinkedIn hand-off opens the link the rep saved and needs no paid lookup. With `PERSON_ENRICH_ENABLED` and `APIFY_TOKEN` set, a lookup that finds another name blocks it until the rep confirms the person.
 
 ## Pending follow-up after v0.4.0 · Physical card returns
 

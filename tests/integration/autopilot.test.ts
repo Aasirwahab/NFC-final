@@ -1218,8 +1218,8 @@ describe('Send now', () => {
             }),
           )
         ).json();
-      expect(await tap()).toEqual({ skipped: 1, blocked: 0 });
-      expect(await tap()).toEqual({ skipped: 2, blocked: 0 });
+      expect(await tap()).toEqual({ skipped: 1, failed: 0 });
+      expect(await tap()).toEqual({ skipped: 2, failed: 0 });
       expect((await row(changed)).version).toBe(rows[1]!.version);
       expect(await send(unchanged)).toEqual({ kind: 'done', result: 'sent' });
       expect(mails()).toBe(1);
@@ -1332,6 +1332,10 @@ describe('Send now', () => {
     expect((await row(id)).send_now_version).toBeNull();
     expect(new Date((await row(id)).due_at!).toISOString()).toBe('2027-01-11T09:00:00.000Z');
     expect(mails()).toBe(0);
+    // Tapped again, it says so instead of showing a send that cannot go.
+    const before = await row(id);
+    expect(await sendNow(id, before.version)).toBe('limit');
+    expect(await row(id)).toEqual(before);
   });
 
   it('does not dispatch an ordinary Friday reservation after midnight', async () => {

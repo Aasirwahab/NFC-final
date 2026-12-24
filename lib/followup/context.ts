@@ -5,7 +5,8 @@ import type { Row } from '@/lib/db/types';
 import { primaryProblem, publicEventName } from '@/lib/domain/pitch';
 import { privateNoteFrom } from '@/lib/enrich/brief';
 import { readPlan } from '@/lib/enrich/plan';
-import { loadLeadFacts } from '@/lib/enrich/person/store';
+import { linkedinProfileHref } from '@/lib/domain/linkedin';
+import { linkedinDoubted } from '@/lib/enrich/person/store';
 import { env } from '@/lib/env';
 import { ensureLeadPage, leadFollowupOffer } from '@/lib/db/lead-page';
 import { firstEmailLinks } from './first-email';
@@ -67,13 +68,16 @@ export function privateContext(session: Row<'sessions'>): PrivateContext {
 }
 
 /**
- * The lead's confirmed person profile: a finished lookup of the lead's current link whose name
- * matches exactly (the rep's "Yes, that's them" makes a close match exact). Null otherwise, and
- * then LinkedIn is not offered. Read fresh at every hand-off, never taken from the browser.
+ * The lead's LinkedIn profile to open. The saved link counts: only the rep's own save writes it,
+ * after scanning the person's QR, pasting it or picking them. Search suggestions and links from a
+ * prospect's request never land there. A finished lookup that shows another name takes it away
+ * until the rep says "Yes, that's them". Read fresh at every hand-off, never from the browser.
  */
-export async function confirmedLinkedin(sessionId: string): Promise<string | null> {
-  const found = await loadLeadFacts(sessionId);
-  return found?.usedForPitch ? found.url : null;
+export async function confirmedLinkedin(
+  session: Pick<Row<'sessions'>, 'id' | 'linkedin_url' | 'prospect_name'>,
+): Promise<string | null> {
+  const saved = linkedinProfileHref(session.linkedin_url);
+  return saved && !(await linkedinDoubted(session)) ? saved : null;
 }
 
 /**

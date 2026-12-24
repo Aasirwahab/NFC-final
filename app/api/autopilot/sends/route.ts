@@ -57,17 +57,19 @@ const act = withRep(async (rep, request) => {
   if (!parsed.success) return fail('invalid_request', 400);
   if (parsed.data.action === 'send_all_now') {
     let skipped = 0;
-    let blocked = 0;
+    let failed = 0;
     for (const row of parsed.data.rows) {
       try {
         const result = await repAction(rep.userId, { ...row, kind: 'first', action: 'send_now' });
-        if (result === 'paused' || result === 'mailbox') blocked++;
-        else if (result !== 'ok') skipped++;
+        // These stop every row the same way.
+        if (result === 'paused' || result === 'mailbox' || result === 'limit')
+          return json({ skipped, failed, stopped: result });
+        if (result === 'changed' || result === 'invalid') skipped++;
       } catch {
-        blocked++;
+        failed++;
       }
     }
-    return json({ skipped, blocked });
+    return json({ skipped, failed });
   }
   const result = await repAction(rep.userId, parsed.data);
   if (result === 'ok') return json({ ok: true });

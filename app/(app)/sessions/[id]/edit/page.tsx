@@ -295,7 +295,7 @@ async function renderSession(
     ? composerContacts(
         session,
         ask ? { channel: ask.channel, contact: ask.contact } : null,
-        await confirmedLinkedin(id),
+        await confirmedLinkedin(session),
       )
     : null;
   // Today's reminder opens the exact version and channel it pinned, not the general composer.

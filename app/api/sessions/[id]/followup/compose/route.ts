@@ -130,7 +130,7 @@ async function recheckHandoff(
     ? { id: current.id, channel: current.channel, contact: current.contact }
     : null;
   if (!sameRequest(expected, ask)) return fail('ask_changed', 409);
-  const linkedin = version.channel === 'linkedin' ? await confirmedLinkedin(sessionId) : null;
+  const linkedin = version.channel === 'linkedin' ? await confirmedLinkedin(session) : null;
   if (version.channel === 'linkedin' && !linkedin)
     return fail('linkedin_unconfirmed', 422, { ask });
   const contacts = composerContacts(session, ask, linkedin);

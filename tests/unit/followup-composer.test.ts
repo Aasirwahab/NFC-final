@@ -26,7 +26,7 @@ const session = {
 };
 
 describe('composer contacts', () => {
-  it('offers LinkedIn only for the confirmed profile: never a name search, a stored URL or a requested one', () => {
+  it('offers LinkedIn only for the saved profile: never a name search or a requested one', () => {
     const none = composerContacts(session, null, null);
     expect(none.linkedin).toBeNull();
     expect(handoffHref('linkedin', none, 'Hi', null)).toBeNull();

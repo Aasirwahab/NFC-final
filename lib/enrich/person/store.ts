@@ -1,4 +1,5 @@
 import 'server-only';
+import type { Row } from '@/lib/db/types';
 import { serviceClient } from '@/lib/db/service';
 import { personEnrichOn } from './flag';
 import { formatPersonFacts } from './format';
@@ -53,6 +54,26 @@ export async function loadLeadFacts(sessionId: string): Promise<{
         url: row.url,
       }
     : null;
+}
+
+/** True when a finished lookup of the lead's saved link shows a name that is not clearly theirs. */
+export async function linkedinDoubted(
+  session: Pick<Row<'sessions'>, 'id' | 'linkedin_url' | 'prospect_name'>,
+): Promise<boolean> {
+  if (!personEnrichOn()) return false;
+  const { data: row, error } = await serviceClient()
+    .from('lead_profile')
+    .select('url, status, profile_name')
+    .eq('session_id', session.id)
+    .maybeSingle();
+  if (error) throw new Error(`lead profile read failed: ${error.code}`);
+  return Boolean(
+    row?.status === 'done' &&
+    row.profile_name &&
+    session.prospect_name?.trim() &&
+    canonicalProfileUrl(session.linkedin_url) === row.url &&
+    profileNameMatch(session.prospect_name, row.profile_name) !== 'exact',
+  );
 }
 
 /**

@@ -774,7 +774,7 @@ end $fn$;
 -- ------------------------------------------------------------------ what the rep does
 
 -- One tap from the rep. 'ok', or why nothing changed: 'gone', 'changed' (what they saw is out of
--- date), 'sending' or 'sent' (too late), 'paused', 'mailbox', 'invalid'. A release only marks the
+-- date), 'sending' or 'sent' (too late), 'paused', 'mailbox', 'limit', 'invalid'. A release only marks the
 -- row; the plan job it queues (and the route, straight away) decides everything again.
 create function public.autopilot_rep_action(
   p_session_id uuid, p_user_id uuid, p_kind text, p_action text,
@@ -790,6 +790,7 @@ declare
   v_row public.autopilot_sends;
   v_facts jsonb;
   v_approved_count integer;
+  v_address text;
   v_plan boolean := true;
 begin
   perform public.lock_session_tree(p_session_id); -- advisory locks before any row lock
@@ -834,9 +835,15 @@ begin
       perform 1 from public.autopilot_settings
        where user_id = p_user_id and enabled and paused_at is null for update;
       if not found then return 'paused'; end if;
-      perform 1 from public.mailbox_connections
+      select address into v_address from public.mailbox_connections
        where user_id = p_user_id and status = 'connected' for share;
       if not found then return 'mailbox'; end if;
+      -- The same allowance as autopilot_claim_send, so the rep is not told it is going out now.
+      if 40 <= (select count(*) from public.autopilot_dispatches
+                 where user_id = p_user_id and counted
+                   and mailbox_key = public.autopilot_address_hash(p_user_id, v_address)
+                   and coalesce(finished_at, dispatched_at) > clock_timestamp() - interval '24 hours')
+      then return 'limit'; end if;
       v_facts := public.autopilot_plan_facts(p_session_id, p_user_id, p_kind);
       if v_facts->>'do_not_contact' is not null then return 'gone'; end if;
       if p_snapshot is null or p_snapshot is distinct from (v_facts->>'send_snapshot')

@@ -12,7 +12,7 @@ const m = vi.hoisted(() => ({
   generateText: vi.fn(),
   handoffOpen: vi.fn(),
   requests: vi.fn(),
-  facts: vi.fn(),
+  doubted: vi.fn(),
   spend: vi.fn(),
 }));
 vi.mock('@/lib/env', () => ({ env: m.env }));
@@ -38,7 +38,7 @@ vi.mock('@/lib/followup/store', () => ({
   handoffOpen: m.handoffOpen,
   cancelReminder: vi.fn(),
 }));
-vi.mock('@/lib/enrich/person/store', () => ({ loadLeadFacts: m.facts }));
+vi.mock('@/lib/enrich/person/store', () => ({ linkedinDoubted: m.doubted }));
 vi.mock('@/lib/followup/spend', () => ({ spendRefine: m.spend }));
 vi.mock('@/lib/ai/models', () => ({ chatUsesMock: () => false, modelFor: () => ({ model: {} }) }));
 vi.mock('ai', () => ({ generateText: m.generateText }));
@@ -81,7 +81,7 @@ beforeEach(() => {
   m.recordHandoff.mockResolvedValue('ev');
   m.handoffOpen.mockResolvedValue('open');
   m.requests.mockResolvedValue([]);
-  m.facts.mockResolvedValue(null);
+  m.doubted.mockResolvedValue(false);
   m.spend.mockResolvedValue(null);
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -246,23 +246,30 @@ describe('hand-off recheck', () => {
     expect(await response.json()).toEqual({ error: code });
   });
 
-  it('hands LinkedIn off only to the confirmed profile, read fresh', async () => {
+  it('hands LinkedIn off to the link the rep saved, unless a lookup shows another name', async () => {
     stored('linkedin');
-    // Nothing confirmed (an unconfirmed stored URL is not enough): refused and not logged.
-    for (const body of [
-      { ...handoff('handoff'), expectedAsk: null },
-      { ...handoff('event'), expectedAsk: null },
-    ]) {
-      const response = await call(body);
-      expect(response.status).toBe(422);
-      expect(await response.json()).toMatchObject({ error: 'linkedin_unconfirmed' });
-    }
-    expect(m.recordHandoff).not.toHaveBeenCalled();
-    // A close, unconfirmed match is not usable for the pitch, so not for hand-off.
-    m.facts.mockResolvedValue({ usedForPitch: false, url: 'https://www.linkedin.com/in/namesake' });
-    expect((await call({ ...handoff('handoff'), expectedAsk: null })).status).toBe(422);
+    const refused = async () => {
+      for (const action of ['handoff', 'event']) {
+        const response = await call({ ...handoff(action), expectedAsk: null });
+        expect(response.status).toBe(422);
+        expect(await response.json()).toMatchObject({ error: 'linkedin_unconfirmed' });
+      }
+      expect(m.recordHandoff).not.toHaveBeenCalled();
+    };
+    await refused(); // no link saved
+    m.session.mockResolvedValue({ ...lead, linkedin_url: 'https://example.com/in/sam-lee' });
+    await refused(); // not LinkedIn
+    // Scanned from their phone, no name typed and no paid lookup.
+    const scanned = {
+      ...lead,
+      prospect_name: null,
+      linkedin_url: 'https://uk.linkedin.com/in/sam-lee?x=1',
+    };
+    m.session.mockResolvedValue(scanned);
+    m.doubted.mockResolvedValue(true);
+    await refused();
 
-    m.facts.mockResolvedValue({ usedForPitch: true, url: 'https://www.linkedin.com/in/sam-lee' });
+    m.doubted.mockResolvedValue(false);
     const ok = await call({ ...handoff('handoff'), expectedAsk: null });
     expect(await ok.json()).toMatchObject({
       ok: true,
@@ -298,7 +305,7 @@ describe('hand-off recheck', () => {
   it('does not check LinkedIn for other channels, and 404s a version that is not this lead’s', async () => {
     stored('whatsapp');
     expect((await call({ ...handoff('handoff'), expectedAsk: null })).status).toBe(200);
-    expect(m.facts).not.toHaveBeenCalled();
+    expect(m.doubted).not.toHaveBeenCalled();
     m.readVersion.mockResolvedValue(null);
     expect((await call({ ...handoff('handoff'), expectedAsk: null })).status).toBe(404);
   });

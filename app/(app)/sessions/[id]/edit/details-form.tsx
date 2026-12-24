@@ -1740,7 +1740,7 @@ function LeadDetailsForm({
           <div hidden={editing} className={s.lead}>
             <header className={s.top}>{navigation ?? today}</header>
             <div className={s.identity}>
-              <LeadPhoto url={photo ?? ''} name={session.prospect_name ?? ''} />
+              <LeadPhoto url={photo ?? ''} name={leadTitle(session)} />
               <div>
                 <h1 dir="auto">
                   <span className={s.clamped}>{title}</span>
