@@ -12,6 +12,7 @@ export type CardLeadData = {
   company: string | null;
   note: string | null;
   cardUnverified: boolean;
+  copyFailed?: boolean;
   notifiedAt: string | null;
 };
 
@@ -70,7 +71,7 @@ export function createNotifyCardLeadHandler(deps: NotifyCardLeadDeps): JobHandle
           to: data.to!,
           ...message,
           replyTo: data.email,
-          idempotencyKey: `notify_card_lead:${leadId}`,
+          idempotencyKey: `notify_card_lead:${leadId}${data.copyFailed ? ':copy_failed' : ''}`,
         });
       } catch {
         // Provider errors can echo the reply-to address into job errors and logs.

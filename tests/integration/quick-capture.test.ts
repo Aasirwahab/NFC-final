@@ -204,7 +204,7 @@ const agreed = async () =>
 const shared = async () =>
   (
     await s.db.query<Row>(
-      `select l.name, l.email, l.session_id from public.card_leads l
+      `select l.name, l.email, l.session_id, l.source_session_id from public.card_leads l
          join public.cards c on c.id = l.card_id where c.code = $1 order by l.email desc`,
       [code],
     )
@@ -380,7 +380,7 @@ describe('1. whose lead it is', () => {
     await set({ prospect_visit_token_hash: sha(FIRST) });
     expect(await quick('tom@example.com')).toEqual(elsewhere);
     expect(await fuller('Tom Hale', 'tom@example.com')).toEqual(saved);
-    expect(await shared()).toEqual([
+    expect(await shared()).toMatchObject([
       { name: 'Tom Hale', email: 'tom@example.com', session_id: null },
     ]);
   });
@@ -389,7 +389,7 @@ describe('1. whose lead it is', () => {
     await fuller('Tom Hale', 'tom@example.com');
     s.jar = {};
     await fuller('Sarah Lin', 'sarah@example.com');
-    expect(await shared()).toEqual([
+    expect(await shared()).toMatchObject([
       { name: 'Tom Hale', email: 'tom@example.com', session_id: null },
       { name: 'Sarah Lin', email: 'sarah@example.com', session_id: sessionId },
     ]);
@@ -589,6 +589,7 @@ describe('5. limits', () => {
 describe('the migration', () => {
   const functions = [
     'save_page_contact',
+    'finish_card_copy',
     'session_has_contact',
     'merge_prospect_answers',
     'prospect_contact_claim',
@@ -719,13 +720,13 @@ describe('offer copies and requests', () => {
     expect(await ask()).toMatchObject({ request: { status: 'open' } });
   });
   it.each([copy, ask])(
-    'protects filled leads without proof and erases separate contacts with them',
+    'protects filled leads without proof and retains separate contacts after deletion',
     async (submit) => {
       await set({ prospect_email: 'original@example.com' });
       await submit();
       expect(await shared()).toMatchObject([{ email: address, session_id: null }]);
       await s.db.query('select public.delete_session($1,$2)', [sessionId, userId]);
-      expect(await shared()).toHaveLength(0);
+      expect(await shared()).toMatchObject([{ email: address, source_session_id: null }]);
     },
   );
   it.each(['throw', 'skipped'])('keeps the lead and records copy failure on %s', async (mode) => {
@@ -733,7 +734,7 @@ describe('offer copies and requests', () => {
     s.jar = { prospect_visit: FIRST };
     if (mode === 'throw') send.mockRejectedValueOnce(new Error('offline'));
     else send.mockResolvedValueOnce('skipped');
-    expect(await copy()).toEqual({ status: 200, sent: false });
+    expect(await copy()).toEqual({ status: 200, sent: false, recorded: true });
     expect(await lead()).toMatchObject({ prospect_submitted_email: address });
     expect(
       (
@@ -744,10 +745,97 @@ describe('offer copies and requests', () => {
       ).rows,
     ).toEqual([{ type: 'page_email_failed' }]);
   });
+  it('does not let a submitted Phone Card replace another open request', async () => {
+    await ask();
+    const open = async () =>
+      (
+        await s.db.query(
+          "select id from public.prospect_requests where session_id=$1 and status='open'",
+          [sessionId],
+        )
+      ).rows;
+    const original = await open();
+    expect(original).toHaveLength(1);
+    onPersonalPage({ screenQr: true });
+    s.jar = { [screenCookieName(code, sessionId)]: FIRST };
+    await set({
+      prospect_answer_token_hash: sha(FIRST),
+      prospect_consent_at: new Date().toISOString(),
+    });
+    await ask();
+    expect(await open()).toEqual(original);
+  });
+  it.each([true, false])(
+    'waits for delivery before queuing alerts (separate %s)',
+    async (separate) => {
+      if (separate) await set({ prospect_email: 'original@example.com' });
+      const jobs = async () =>
+        (
+          await s.db.query(
+            "select type from public.jobs where user_id=$1 and type in ('notify_contact','notify_card_lead')",
+            [userId],
+          )
+        ).rows;
+      let during;
+      send.mockImplementationOnce(async () => {
+        during = await jobs();
+        return 'skipped';
+      });
+      await copy();
+      expect(during).toEqual([]);
+      expect(await jobs()).toHaveLength(1);
+    },
+  );
+  it('records failure on a duplicate and preserves its previous note', async () => {
+    await set({ prospect_email: 'original@example.com' });
+    await copy();
+    await s.db.query(
+      "update public.card_leads set note='Prior note', notified_at=now() where user_id=$1",
+      [userId],
+    );
+    send.mockResolvedValueOnce('skipped');
+    const receipt = await copy();
+    expect(
+      (
+        await s.db.query('select note,notified_at from public.card_leads where user_id=$1', [
+          userId,
+        ])
+      ).rows,
+    ).toEqual([
+      { note: expect.stringMatching(/Prior note[\s\S]*Copy not sent/), notified_at: null },
+    ]);
+    expect(receipt).toMatchObject({ sent: false, recorded: true });
+  });
+  it('keeps a full visitor note when recording a failed duplicate copy', async () => {
+    await set({ prospect_email: 'original@example.com' });
+    await copy();
+    await s.db.query("update public.card_leads set note=repeat('a',300) where user_id=$1", [
+      userId,
+    ]);
+    send.mockResolvedValueOnce('skipped');
+    expect(await copy()).toMatchObject({ sent: false, recorded: true });
+    expect(
+      (await s.db.query('select note from public.card_leads where user_id=$1', [userId])).rows,
+    ).toEqual([{ note: 'a'.repeat(300) + ' Copy not sent. Please email the visitor.' }]);
+  });
+  it('keeps contact without promising a follow-up when event recording fails', async () => {
+    send.mockImplementationOnce(async () => {
+      await s.db.exec(
+        "alter table public.session_events add constraint reject_failure check (type <> 'page_email_failed') not valid",
+      );
+      return 'skipped';
+    });
+    try {
+      expect(await copy()).toMatchObject({ sent: false, recorded: false });
+      expect(await lead()).toMatchObject({ prospect_submitted_email: address });
+    } finally {
+      await s.db.exec('alter table public.session_events drop constraint reject_failure');
+    }
+  });
   it('records a failed separate copy on that contact', async () => {
     await set({ prospect_email: 'original@example.com' });
     send.mockResolvedValueOnce('skipped');
-    expect(await copy()).toEqual({ status: 200, sent: false });
+    expect(await copy()).toEqual({ status: 200, sent: false, recorded: true });
     expect(
       (
         await s.db.query('select note from public.card_leads where visitor_token_hash=$1', [

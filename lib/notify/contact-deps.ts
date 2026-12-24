@@ -53,6 +53,19 @@ export function productionNotifyContactDeps(): NotifyContactDeps {
       // alert is independent of any request.
       const openRequest = request;
       if (kind === 'request' && !openRequest) return null;
+      let copyFailed = false;
+      if (!openRequest && session.prospect_consent_at) {
+        const failure = await db
+          .from('session_events')
+          .select('id')
+          .eq('session_id', sessionId)
+          .eq('type', 'page_email_failed')
+          .eq('meta->>consent_at', session.prospect_consent_at)
+          .limit(1)
+          .maybeSingle();
+        if (failure.error) throw new Error('Copy outcome lookup failed');
+        copyFailed = Boolean(failure.data);
+      }
       const answers = parseContactFormAnswers(session.prospect_form_answers);
       const fullName = profile?.full_name?.trim() || 'there';
       return {
@@ -71,6 +84,7 @@ export function productionNotifyContactDeps(): NotifyContactDeps {
             : null
           : session.prospect_submitted_phone,
         linkedin: openRequest?.channel === 'linkedin' ? openRequest.contact_value : null,
+        copyFailed,
         answers: openRequest ? [] : answers,
         consentAt: openRequest?.consent_at ?? session.prospect_consent_at,
         requestId: openRequest?.id,

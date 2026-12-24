@@ -291,3 +291,11 @@ describe('contactAlertEmail', () => {
     );
   });
 });
+
+it('alerts once for a failed copy even after a recent contact alert', async () => {
+  const h = harness({ ...tom, copyFailed: true }, new Date(NOW - 1000).toISOString());
+  await h.handler(h.context());
+  await h.handler(h.context());
+  expect(h.sent).toHaveLength(1);
+  expect(h.sent[0]?.text).toContain('Copy not sent.');
+});

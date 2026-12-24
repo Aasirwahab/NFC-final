@@ -1,3 +1,5 @@
+export const copyFailure = 'Copy not sent. Please email the visitor.';
+
 export const feedbackSignals = [
   ['useful', 'page_useful', 'Found the page useful'],
   ['unclear', 'page_unclear', 'Found the page unclear'],
@@ -8,6 +10,7 @@ export const feedbackSignals = [
 
 export const signalLabels = new Map<string, string>([
   ...feedbackSignals.map(([, type, label]) => [type, label] as const),
+  ['page_email_failed', copyFailure],
   ['booking_opened', 'Opened booking link'],
   ['linkedin_opened', 'Opened LinkedIn link'],
 ]);

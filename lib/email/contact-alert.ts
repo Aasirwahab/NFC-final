@@ -1,3 +1,4 @@
+import { copyFailure } from '@/lib/landing/signals';
 import { answerLine, type ContactFormAnswer } from '@/lib/domain/contact-form';
 import {
   channelLabels,
@@ -13,6 +14,7 @@ export type ContactAlertInput = {
   phone: string | null;
   /** A LinkedIn request carries the prospect's profile link instead of a number or address. */
   linkedin?: string | null;
+  copyFailed?: boolean;
   answers: ContactFormAnswer[];
   sessionUrl: string;
   request?: { kind: RequestKind; channel: RequestChannel };
@@ -37,6 +39,7 @@ export function contactAlertEmail(input: ContactAlertInput): Email {
         : `${first} shared their details`;
   const details = [
     ...(input.request ? [`Requested channel: ${channelLabels[input.request.channel]}`] : []),
+    ...(input.copyFailed ? [copyFailure] : []),
     input.email,
     input.phone,
     input.linkedin,

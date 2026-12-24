@@ -7,9 +7,11 @@ import css from './offer.module.css';
 
 type Ask = { code: string; first: string; copy: string | null; preview: boolean };
 
-export function emailReceipt(first: string, sent: boolean | undefined) {
+export function emailReceipt(first: string, sent: boolean | undefined, recorded = false) {
   return sent === false
-    ? `${first} has your email and will send it.`
+    ? recorded
+      ? `${first} has your email and will send it.`
+      : 'Please try again later.'
     : sent
       ? 'Check your inbox.'
       : `Your request went to ${first}.`;
@@ -17,13 +19,13 @@ export function emailReceipt(first: string, sent: boolean | undefined) {
 
 export function EmailBox({ code, first, copy, preview, dismiss }: Ask & { dismiss?: () => void }) {
   const [state, setState] = useState<'ready' | 'busy' | 'done'>('ready');
-  const [sent, setSent] = useState<boolean>();
+  const [receipt, setReceipt] = useState('');
   const [error, setError] = useState('');
   const [typing, setTyping] = useState(false);
   if (state === 'done')
     return (
       <p className={css.card} role="status">
-        {emailReceipt(first, sent)}
+        {receipt}
       </p>
     );
   const button = copy ? (dismiss ? 'Send it' : 'Email me') : 'Contact me';
@@ -63,7 +65,7 @@ export function EmailBox({ code, first, copy, preview, dismiss }: Ask & { dismis
             setState('busy');
             setError('');
             try {
-              const response = await apiSend<{ sent?: boolean }>(
+              const response = await apiSend<{ sent?: boolean; recorded?: boolean }>(
                 `/api/landing/${code}/email`,
                 'POST',
                 {
@@ -72,7 +74,7 @@ export function EmailBox({ code, first, copy, preview, dismiss }: Ask & { dismis
                   consentVersion: copy ? OFFER_CONSENT_VERSION : CALLBACK_CONSENT_VERSION,
                 },
               );
-              setSent(response.sent);
+              setReceipt(emailReceipt(first, response.sent, response.recorded));
               setState('done');
             } catch (e) {
               setState('ready');

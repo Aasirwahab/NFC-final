@@ -114,3 +114,16 @@ it('keeps failed lookups visible and suppresses removed, queued and disabled pho
     expect(issues.get('1')).toBe(expected);
   }
 });
+
+it('shows failed copies in lead activity', () => {
+  expect(
+    renderToStaticMarkup(
+      <ActivityPanel
+        count={1}
+        last={null}
+        timezone="UTC"
+        events={[{ type: 'page_email_failed', occurred_at: '2026-12-24' }]}
+      />,
+    ),
+  ).toContain('Copy not sent. Please email the visitor.');
+});

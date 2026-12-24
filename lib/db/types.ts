@@ -357,6 +357,7 @@ export type Database = {
           visitor_token_hash: string | null;
           session_id: string | null;
           source_session_id: string | null;
+          copy_failed: boolean;
         };
         Insert: {
           id?: string;
@@ -375,6 +376,7 @@ export type Database = {
           visitor_token_hash?: string | null;
           session_id?: string | null;
           source_session_id?: string | null;
+          copy_failed?: boolean;
         };
         Update: {
           id?: string;
@@ -393,6 +395,7 @@ export type Database = {
           visitor_token_hash?: string | null;
           session_id?: string | null;
           source_session_id?: string | null;
+          copy_failed?: boolean;
         };
         Relationships: [
           {
@@ -2089,6 +2092,16 @@ export type Database = {
         Args: { p_session_id: string; p_user_id: string };
         Returns: boolean;
       };
+      finish_card_copy: {
+        Args: {
+          p_code: string;
+          p_user_id: string;
+          p_id: string | null;
+          p_email: string;
+          p_sent: boolean;
+        };
+        Returns: boolean;
+      };
       save_page_contact: {
         Args: {
           p_code: string;
@@ -2108,7 +2121,8 @@ export type Database = {
         };
         Returns: {
           status: string;
-          id?: string;
+          id?: string | null;
+          consent_at?: string;
           kind?: string;
           channel?: string;
           best_time?: string | null;

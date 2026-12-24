@@ -217,6 +217,10 @@ const FUNCTIONS = `    {
         Args: { p_session_id: string; p_user_id: string };
         Returns: boolean;
       };
+      finish_card_copy: {
+        Args: {p_code: string; p_user_id: string; p_id: string | null; p_email: string; p_sent: boolean};
+        Returns: boolean;
+      };
       save_page_contact: {
         Args: {
           p_code: string; p_user_id: string; p_session_id: string | null;
@@ -225,7 +229,7 @@ const FUNCTIONS = `    {
           p_contact_value: string; p_consent_version: string; p_notify: boolean;
           p_kind: string | null; p_channel: string; p_best_time: string | null; p_separate: Json;
         };
-        Returns: {status: string; id?: string; kind?: string; channel?: string; best_time?: string | null};
+        Returns: {status: string; id?: string | null; consent_at?: string; kind?: string; channel?: string; best_time?: string | null};
       };
       prospect_contact_claim: {
         Args: {

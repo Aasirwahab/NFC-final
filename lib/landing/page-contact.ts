@@ -24,12 +24,13 @@ export async function pageContact(
     bestTime?: string | null;
     requestHash?: string;
     separate?: CardLead;
+    deferAlert?: boolean;
   },
 ) {
   const { code, userId, sessionId, screen } = target;
   const held = prospectAnswerHash(code, screen && sessionId ? sessionId : undefined, jar);
   const token = held ? null : contactToken();
-  const notify = emailConfigured();
+  const notify = !details.deferAlert && emailConfigured();
   const result = await db.rpc('save_page_contact', {
     p_code: code,
     p_user_id: userId,
@@ -49,11 +50,15 @@ export async function pageContact(
   });
   if (!result.error && result.data && ['saved', 'separate'].includes(result.data.status)) {
     if (token) setProspectCookie(jar, 'prospect_answers', token, code);
+    if (details.deferAlert) return result;
     if (result.data.status === 'saved' && sessionId) await queueContactAlert(sessionId, userId);
-    else if (notify)
-      after(async () => {
-        await kickWorkers().catch(() => console.error('card lead alert deferred'));
-      });
+    else if (notify) startCardAlert();
   }
   return result;
+}
+
+export function startCardAlert() {
+  after(async () => {
+    await kickWorkers().catch(() => console.error('card lead alert deferred'));
+  });
 }
