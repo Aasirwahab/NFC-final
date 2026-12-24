@@ -17,6 +17,7 @@ export type BatchItem = BatchTarget & {
   kind: 'first';
   name: string;
   email: string;
+  headline?: string;
   subject: string;
   text: string;
 };
@@ -50,11 +51,12 @@ export function batchPreview(
     !address ||
     address.email !== send.to_email ||
     nameIsDoubtful(session.prospect_name, address.email) ||
-    addressKind(address.email, {
-      name: session.prospect_name,
-      company: session.prospect_company,
-      website: session.prospect_website,
-    }) !== 'work'
+    (!address.callback &&
+      addressKind(address.email, {
+        name: session.prospect_name,
+        company: session.prospect_company,
+        website: session.prospect_website,
+      }) !== 'work')
   )
     return null;
 
@@ -93,6 +95,7 @@ export function batchPreview(
     version: send.version,
     key,
     email: address.email,
+    headline: facts.offer?.headline,
     subject: message.subject,
     text: message.text,
   };

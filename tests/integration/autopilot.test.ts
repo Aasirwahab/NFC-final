@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { CALLBACK_CONSENT_VERSION } from '@/lib/landing/capture-view';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAutopilotPlanHandler, createAutopilotSendHandler } from '@/lib/autopilot/handlers';
 import { planSend, sendOne, SENDING_STALE_MS, type EngineDeps } from '@/lib/autopilot/engine';
 import { batchPreview, reviewBatch } from '@/lib/autopilot/batch';
@@ -196,13 +197,18 @@ const threeDaysOn = (id: string) =>
   );
 
 beforeAll(async () => {
+  // PGlite and the worker share the same clock. A run on a weekend is still repeatable.
+  vi.setSystemTime(new Date('2026-12-21T10:00:00Z'));
   db = await createTestDb();
   rep = await seedFixture(db, { cards: 140 });
   other = await seedFixture(db, { cards: 10 });
   await connect(rep.userId);
   await connect(other.userId);
 });
-afterAll(async () => db.close());
+afterAll(async () => {
+  await db?.close();
+  vi.useRealTimers();
+});
 beforeEach(async () => {
   outbox = newOutbox();
   skew = 0;
@@ -279,6 +285,140 @@ describe('planning', () => {
       r.id,
     ]);
     expect(send.rows).toEqual([{ payload: { send_id: r.id, version: r.version } }]);
+  });
+
+  it.each([
+    ['tom.smith@buildrite.test', null],
+    ['tom.smith@gmail.com', 'tom.alternate@buildrite.test'],
+  ])(
+    'plans and claims the response to a callback using %s, with first-three approval',
+    async (email, savedEmail) => {
+      await connect(rep.userId, 0);
+      const id = await meet(rep, { prospect_email: savedEmail });
+      await rawPlan(id);
+      expect(await row(id)).toMatchObject({
+        state: 'held',
+        reason: savedEmail ? 'unconfirmed_address' : 'no_email',
+      });
+      const code = await store.ensurePage(id, rep.userId);
+      const visitProof = 'c'.repeat(64);
+      await db.query('update sessions set prospect_visit_token_hash = $2 where id = $1', [
+        id,
+        visitProof,
+      ]);
+      const save = (answerHash: string, address: string, visitHash?: string) =>
+        rpc('save_page_contact', {
+          p_code: code,
+          p_user_id: rep.userId,
+          p_session_id: id,
+          p_answer_token_hash: answerHash,
+          p_visit_token_hash: visitHash ?? null,
+          p_requester_token_hash: null,
+          p_screen: false,
+          p_contact_value: address,
+          p_consent_version: CALLBACK_CONSENT_VERSION,
+          p_notify: false,
+          p_kind: null,
+          p_channel: 'email',
+          p_best_time: null,
+          p_separate: null,
+        });
+      expect(await save('a'.repeat(64), email, visitProof)).toMatchObject({ status: 'saved' });
+      expect(await save('b'.repeat(64), 'visitor@other.test')).toMatchObject({
+        status: 'separate',
+      });
+      expect(
+        await one('select prospect_email, prospect_submitted_email from sessions where id=$1', [
+          id,
+        ]),
+      ).toEqual({ prospect_email: savedEmail, prospect_submitted_email: email });
+      await rawPlan(id);
+      const pending = await row(id);
+      expect(pending).toMatchObject({ state: 'held', reason: 'needs_approval', to_email: email });
+      expect(batchPreview((await store.facts(id, rep.userId, 'first'))!, makeDeps())).toMatchObject(
+        { email },
+      );
+      expect(await act(id, 'approve', { p_version: pending.version })).toBe('ok');
+      await rawPlan(id);
+      expect(await row(id)).toMatchObject({ state: 'planned', to_email: email, cleared: [] });
+      await dueNow(id);
+      expect(await send(id)).toEqual({ kind: 'done', result: 'sent' });
+      expect(mails()).toBe(1);
+      expect(await rawPlan(id, 'nudge')).toEqual({ kind: 'none' });
+
+      // Even an old nudge row cannot claim the callback address.
+      const facts = (await store.facts(id, rep.userId, 'nudge'))!;
+      const { address, connectionId } = await connection(rep.userId);
+      await store.savePlan({
+        sessionId: id,
+        userId: rep.userId,
+        kind: 'nudge',
+        expectedVersion: null,
+        detailsRevision: facts.session.details_revision,
+        state: 'planned',
+        reason: null,
+        dueAt: new Date(Date.now() - 60_000).toISOString(),
+        subject: 'Reminder',
+        body: 'Checking in',
+        to: email,
+        sourceKey: facts.first!.source_key,
+        keepText: false,
+        keepApproval: false,
+      });
+      const nudge = await row(id, 'nudge');
+      expect(
+        await store.claim({
+          sendId: nudge.id,
+          userId: rep.userId,
+          version: nudge.version,
+          detailsRevision: facts.session.details_revision,
+          to: email,
+          from: address,
+          connectionId,
+          attemptId: crypto.randomUUID(),
+          snapshot: facts.send_snapshot,
+        }),
+      ).toBe('closed');
+    },
+  );
+
+  it('replans an old Christmas slot before attempting to send', async () => {
+    const id = await meet();
+    await plan(id);
+    const now = Date.parse('2026-12-25T09:05:00Z');
+    await db.query(
+      "update autopilot_sends set due_at = '2026-12-25T09:00:00Z' where session_id=$1",
+      [id],
+    );
+    expect(await send(id, 'first', makeDeps({ now: () => now }))).toEqual({
+      kind: 'done',
+      result: 'send_day',
+    });
+    expect(mails()).toBe(0);
+    expect(new Date((await row(id)).due_at!).toISOString()).toBe('2026-12-28T09:00:00.000Z');
+  });
+
+  it('won’t dispatch a reservation across a holiday boundary in the rep’s zone', async () => {
+    const id = await meet();
+    await plan(id);
+    await dueNow(id);
+    const before = new Date(Date.now());
+    try {
+      const deps = makeDeps({
+        store: {
+          ...store,
+          claim: async (args) => {
+            if (args.dispatch) vi.setSystemTime(new Date('2026-12-25T00:00:00Z'));
+            return store.claim(args);
+          },
+        },
+      });
+      expect(await send(id, 'first', deps)).toEqual({ kind: 'done', result: 'send_day' });
+      expect(mails()).toBe(0);
+      expect(new Date((await row(id)).due_at!).toISOString()).toBe('2026-12-28T09:00:00.000Z');
+    } finally {
+      vi.setSystemTime(before);
+    }
   });
 
   it('replans a first message when consent alone is withdrawn', async () => {

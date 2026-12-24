@@ -117,7 +117,7 @@ it('renders the header, the search box and counted chips and an event selector',
   expect(html).toContain('<h1');
   expect(html).toContain('placeholder="Search people or notes"');
   expect(html).toMatch(
-    /aria-pressed="true"[^>]*>All 1.*Needs you.*No contact.*Hot.*Waiting.*Card-free/,
+    /aria-pressed="true"[^>]*>All 1.*Needs you.*No contact.*Hot.*Waiting.*Without a card/,
   );
   expect(html).toMatch(/aria-label="Event".*Fleet Summit.*Port Forum.*Side Meet/);
   expect(html).toContain('Next action first');
@@ -199,7 +199,7 @@ it('highlights case-insensitively, escapes the query and keeps the original casi
   expect(highlightParts('plain', 'x')).toEqual([{ text: 'plain', match: false }]);
 });
 
-it('narrows by chip: Hot and Waiting map to lead groups, Card-free to leads without a card', () => {
+it('narrows by chip: Hot and Waiting map to lead groups, Without a card to leads without a card', () => {
   const leads = [
     lead('w', { group: 'waiting' }),
     lead('h', { group: 'hot' }),
@@ -306,7 +306,7 @@ it('shows the specific state as the row status, not the group', () => {
     { ...complete, id: 'free', cards: null, prospect_email: 'free@example.test' },
   ] as BoardSession[]);
   expect(second).toContain('>Viewed<');
-  expect(second).toContain('>Send follow-up<');
+  expect(second).toContain('>Ready to send<');
   const booked = rows([
     {
       ...complete,

@@ -119,6 +119,29 @@ describe('decide: the first message', () => {
     ).toBe('send');
   });
 
+  it('honours callback consent without bypassing name review, removal or opt-out', () => {
+    const session = {
+      callback_requested: true,
+      prospect_submitted_email: 'tom.smith@gmail.com',
+      prospect_consent_at: '2027-01-11T10:00:00Z',
+      prospect_email: null,
+    };
+    expect(run({ session, send: null })).toBe('send');
+    expect(run({ session, send: null, settings: { approved_count: 0 } })).toBe(
+      'hold:needs_approval',
+    );
+    expect(run({ session: { ...session, prospect_name: 'Sarah Jones' } })).toBe(
+      'hold:doubtful_name',
+    );
+    expect(run({ session: { ...session, erasure_requested_at: '2027-01-11' } })).toBe(
+      'stop:removed',
+    );
+    expect(run({ session, do_not_contact: 'opted_out' })).toBe('stop:opted_out');
+    expect(run({ session, first: sendRow({ state: 'sent' }) }, 'nudge')).toBe(
+      'stop:callback_answered',
+    );
+  });
+
   it('goes once the rep settled the doubt, but only that one', () => {
     const unknown = { session: { prospect_email: 'tom@example.org' } };
     expect(

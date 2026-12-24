@@ -43,7 +43,7 @@ it.each([
 );
 it('sets the next calendar day across year boundaries', () =>
   expect(tomorrow(new Date(2026, 11, 31, 23))).toEqual(new Date(2027, 0, 1, 9)));
-function screen(done: boolean) {
+function screen(done: boolean, showPitch = true) {
   return renderToStaticMarkup(
     <DetailsForm
       session={
@@ -57,7 +57,7 @@ function screen(done: boolean) {
       }
       niches={[]}
       fallbackProblems={[]}
-      eventName={null}
+      eventName="Unsorted"
       cardCode=""
       events={[]}
       lookupEnabled={false}
@@ -66,6 +66,11 @@ function screen(done: boolean) {
       justRegistered={false}
       lead="progress-marker"
       reach="draft-marker"
+      showPitch={showPitch}
+      pitch="Old written pitch."
+      canRewrite
+      pageOffer={{ headline: 'Your next chef in 14 days', price: 'From £900 per hire' }}
+      live
     />,
   );
 }
@@ -84,6 +89,19 @@ it('puts progress, page, follow-up and private context in reading order', () => 
   expect(html).not.toContain('aria-label="Lead"');
   expect(html).not.toContain('What happens next');
   expect(html.indexOf('id="more"')).toBeLessThan(html.indexOf('id="connect-card"'));
+});
+
+it('shows the offer, its price and its own actions in place of pitch tools', () => {
+  const html = screen(true, false);
+  expect(html).toMatch(
+    /Their page is live.*Your next chef in 14 days.*From £900 per hire.*See their page.*Edit offer/,
+  );
+  expect(html).toContain('href="/sessions/id/preview"');
+  expect(html).toContain('href="/settings/portfolio#offers"');
+  const page = html.split('id="page"')[1]?.split('</section>')[0];
+  expect(page).not.toMatch(/Old written pitch|Shorter|Longer|Edit page/);
+  expect(html.split('id="page"')[0]).not.toContain('Unsorted');
+  expect(screen(true)).toContain('Old written pitch.');
 });
 
 it('skips search-only and missing targets in rep order', () => {

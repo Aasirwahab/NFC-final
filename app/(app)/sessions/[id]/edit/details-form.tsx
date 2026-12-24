@@ -67,7 +67,7 @@ import type { Niche } from '@/lib/db/rep';
 import type { Row } from '@/lib/db/types';
 import { LookupPicker, type LookupPickerApi } from '@/components/lookup-picker';
 import { shrinkToJpeg } from '@/lib/browser/image';
-import { CONVERSATION_REQUIRED, hasConversation } from '@/lib/domain/pitch';
+import { CONVERSATION_REQUIRED, hasConversation, publicEventName } from '@/lib/domain/pitch';
 
 import { unusedCard } from '@/lib/domain/unused-card';
 import { readQrFromPhoto } from '@/lib/browser/qr-photo';
@@ -170,6 +170,8 @@ function LeadDetailsForm({
   requests,
   folds,
   pitch,
+  showPitch = true,
+  pageOffer,
   live,
   photo,
   canRewrite = false,
@@ -213,6 +215,8 @@ function LeadDetailsForm({
   requests?: React.ReactNode;
   folds?: React.ReactNode;
   pitch?: string | null;
+  showPitch?: boolean;
+  pageOffer?: Pick<import('@/lib/landing/offer').Offer, 'headline' | 'price'> | null;
   live?: boolean;
   photo?: string | null;
   canRewrite?: boolean;
@@ -1601,6 +1605,18 @@ function LeadDetailsForm({
     setConflict(null);
     refresh();
   }
+  const pageLabel = (
+    <h2 className={s.label}>
+      {live ? (
+        <>
+          <i className={s.dot} />
+          Their page is live
+        </>
+      ) : (
+        'Their page'
+      )}
+    </h2>
+  );
   return (
     <div data-reach-host className={s.root}>
       {handoff && !duplicate && (
@@ -1647,7 +1663,7 @@ function LeadDetailsForm({
                   <span className={s.clamped}>{title}</span>
                 </h1>
                 <p className={s.label}>
-                  {[session.prospect_company, eventName, hot ? 'Viewed' : null]
+                  {[session.prospect_company, publicEventName(eventName), hot ? 'Viewed' : null]
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
@@ -1657,49 +1673,66 @@ function LeadDetailsForm({
             {requests}
             {lead}
             <section className={s.panel} id="page">
-              <PageText key={pitch} text={pitch ?? ''}>
-                <h2 className={s.label}>
-                  {live ? (
+              {showPitch ? (
+                <>
+                  <PageText key={pitch} text={pitch ?? ''}>
+                    {pageLabel}
+                  </PageText>
+                  <div className={s.row}>
+                    {canRewrite &&
+                      hasConversation(session) &&
+                      ['Shorter', 'Longer'].map((size) => (
+                        <button
+                          key={size}
+                          className={s.pill}
+                          disabled={
+                            writing ||
+                            dirty ||
+                            session.enrichment_status === 'queued' ||
+                            session.enrichment_status === 'processing'
+                          }
+                          onClick={() => {
+                            setWriting(true);
+                            void regenerate(size);
+                          }}
+                        >
+                          {size}
+                        </button>
+                      ))}
+                    <EditPage onClick={preview} />
+                  </div>
+                  {error ||
+                    (writing || ['queued', 'processing'].includes(session.enrichment_status) ? (
+                      <p role="status">
+                        {session.rep_pitch
+                          ? 'Rewriting. Your edit stays until you restore the original.'
+                          : 'Writing…'}
+                      </p>
+                    ) : null)}
+                </>
+              ) : (
+                <>
+                  {pageLabel}
+                  {pageOffer && (
                     <>
-                      <i className={s.dot} />
-                      Their page is live
+                      <p className="font-semibold" dir="auto">
+                        {pageOffer.headline}
+                      </p>
+                      {pageOffer.price && <p dir="auto">{pageOffer.price}</p>}
                     </>
-                  ) : (
-                    'Their page'
                   )}
-                </h2>
-              </PageText>
-              <div className={s.row}>
-                {canRewrite &&
-                  hasConversation(session) &&
-                  ['Shorter', 'Longer'].map((size) => (
-                    <button
-                      key={size}
-                      className={s.pill}
-                      disabled={
-                        writing ||
-                        dirty ||
-                        session.enrichment_status === 'queued' ||
-                        session.enrichment_status === 'processing'
-                      }
-                      onClick={() => {
-                        setWriting(true);
-                        void regenerate(size);
-                      }}
-                    >
-                      {size}
-                    </button>
-                  ))}
-                <EditPage onClick={preview} />
-              </div>
-              {error ||
-                (writing || ['queued', 'processing'].includes(session.enrichment_status) ? (
-                  <p role="status">
-                    {session.rep_pitch
-                      ? 'Rewriting. Your edit stays until you restore the original.'
-                      : 'Writing…'}
-                  </p>
-                ) : null)}
+                  <div className={s.row}>
+                    <Link href={`/sessions/${session.id}/preview`} className={s.primary}>
+                      See their page
+                    </Link>
+                    {pageOffer && (
+                      <Link href="/settings/portfolio#offers" className={s.pill}>
+                        Edit offer
+                      </Link>
+                    )}
+                  </div>
+                </>
+              )}
             </section>
             {reach && (
               <section id="follow" className={s.panel}>

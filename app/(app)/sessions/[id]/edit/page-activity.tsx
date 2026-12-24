@@ -1,6 +1,7 @@
+import { ChevronRight } from 'lucide-react';
 import s from './session.module.css';
 import { serviceClient } from '@/lib/db/service';
-import { signalLabels } from '@/lib/landing/signals';
+import { signalLabels, tapSignals } from '@/lib/landing/signals';
 import type { Row } from '@/lib/db/types';
 
 type Activity = { type: string; occurred_at: string };
@@ -45,13 +46,20 @@ export function ActivityPanel({
       </div>
       {last && <p>Last opened {format(last)}</p>}
       <details className="text-sm">
-        <summary className="cursor-pointer py-2 font-medium">
-          Page activity · {count} {count === 1 ? 'open' : 'opens'}
-          {problem === 'page_booking_help'
-            ? ' · Trouble booking'
-            : problem === 'page_unclear'
-              ? ' · Needs clarification'
-              : ''}
+        <summary className="flex cursor-pointer list-none items-center gap-1 py-2 font-medium [&::-webkit-details-marker]:hidden">
+          <ChevronRight
+            size={16}
+            aria-hidden="true"
+            className="shrink-0 [[open]>summary>&]:rotate-90"
+          />
+          <span>
+            Page activity · {count} {count === 1 ? 'open' : 'opens'}
+            {problem === 'page_booking_help'
+              ? ' · Trouble booking'
+              : problem === 'page_unclear'
+                ? ' · Needs clarification'
+                : ''}
+          </span>
         </summary>
 
         {recent?.length ? (
@@ -117,7 +125,10 @@ export async function PageActivity({
       .eq('sessions.user_id', userId)
       .eq('sessions.status', 'active')
       .is('sessions.erasure_requested_at', null)
-      .in('type', ['booking_opened', 'linkedin_opened']);
+      .in(
+        'type',
+        tapSignals.map(([type]) => type),
+      );
     taps = clicks.count ?? undefined;
   } catch {
     /* Never block the lead when activity is unavailable. */

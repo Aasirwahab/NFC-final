@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import type { AutopilotView } from '@/lib/autopilot/view';
 import signal from '../signal.module.css';
-import { foldMailbox, goingOut, resultLine } from './lists';
+import { goingOut } from './lists';
 
 /** Autopilot's one row on Today. Nothing for a rep who has not switched it on. */
 export function AutopilotToday({
@@ -16,7 +16,10 @@ export function AutopilotToday({
 }) {
   if (!read.ok) {
     return (
-      <Link href="/autopilot" className={`${signal.settingsRow} ${signal.workCard} px-3.5`}>
+      <Link
+        href="/autopilot"
+        className={`${signal.settingsRow} ${signal.workCard} ${signal.autopilotTodayRow}`}
+      >
         <span>
           Autopilot<small>Couldn&rsquo;t load. Open to try again.</small>
         </span>
@@ -25,26 +28,20 @@ export function AutopilotToday({
   }
   const view = read.value;
   if (!view?.settings.enabled) return null;
-  const { items, mailbox } = foldMailbox(view.needs);
-  const needs = items.length + (mailbox ? 1 : 0);
-  const line = view.settings.paused
-    ? 'Autopilot is paused'
-    : goingOut(view.upcoming, now.getTime(), timeZone);
-  const nextCount = view.upcoming.filter(({ dueAt }) => dueAt === view.upcoming[0]?.dueAt).length;
-  const small = [
-    view.upcoming.length > nextCount ? `${view.upcoming.length} planned` : null,
-    needs ? `${needs} ${needs === 1 ? 'needs' : 'need'} you` : null,
-    view.results ? resultLine(view.results) : null,
-  ].filter(Boolean);
+  const outgoing = view.upcoming.length > 0;
+  const sent = view.results?.sent ? `Sent ${view.results.sent}` : null;
+  const line = outgoing
+    ? goingOut(view.upcoming, now.getTime(), timeZone)
+    : (sent ?? 'Nothing waiting to go');
   return (
     <Link
       href="/autopilot"
-      className={`${signal.settingsRow} ${signal.workCard} px-3.5`}
+      className={`${signal.settingsRow} ${signal.workCard} ${signal.autopilotTodayRow}`}
       transitionTypes={['nav-forward']}
     >
       <span>
         {line}
-        {small.length ? <small>{small.join(' · ')}</small> : null}
+        {outgoing && sent ? <small>{sent}</small> : null}
       </span>
       <ChevronRight size={16} aria-hidden="true" />
     </Link>

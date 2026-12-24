@@ -85,7 +85,7 @@ it('keeps booking, preview and unavailable email truthful', () => {
 
 import { readFileSync } from 'node:fs';
 import { OfferPage } from '@/app/c/[code]/offer-page';
-import { emailReceipt } from '@/app/c/[code]/offer-actions';
+import { ExampleLink, emailReceipt } from '@/app/c/[code]/offer-actions';
 vi.mock('@/app/c/[code]/visit-mark', () => ({ VisitMark: () => <span>visit marker</span> }));
 it('confirms a saved address without promising delivery already happened', () => {
   expect(emailReceipt('Alex', false)).toBe('Please try again later.');
@@ -162,5 +162,24 @@ it('shows what the rep does, proof, booking and a one-box ask without an offer',
   const html = render({ leadPage: true, offer: null });
   for (const text of [example.business!.tagline!, 'Priya', 'Pick a time', 'Your email']) {
     expect(html).toContain(text);
+  }
+});
+
+it('records an example click through the page event endpoint and leaves previews silent', async () => {
+  const client = await import('@/lib/http/client');
+  const send = vi.spyOn(client, 'apiSend').mockResolvedValue({ ok: true });
+  try {
+    const link = (href?: string) =>
+      ExampleLink({
+        code: 'ABCDEFGH',
+        href,
+        className: 'example',
+        children: 'Try the example',
+      });
+    link('https://example.com/demo').props.onClick();
+    expect(send).toHaveBeenCalledExactlyOnceWith('/api/landing/ABCDEFGH/example-opened', 'POST');
+    expect(link().props.onClick).toBeUndefined();
+  } finally {
+    send.mockRestore();
   }
 });

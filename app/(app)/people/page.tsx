@@ -35,6 +35,9 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
     <People
       owner={rep.userId}
       planned={autopilot?.upcoming}
+      needs={
+        autopilot?.settings.enabled && !autopilot.settings.paused ? autopilot.needs : undefined
+      }
       sessions={sessions.map((s) => ({
         ...s,
         photoUrl: photos.get(s.id),

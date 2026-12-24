@@ -12,7 +12,8 @@ import { checkRateLimit, clientIp } from '@/lib/security/rate-limit';
 
 /** Prospect-page clicks worth counting (spec §27 "basic counts"). */
 export type LandingEventType =
-  (typeof import('./signals').feedbackSignals)[number][1] | 'booking_opened' | 'linkedin_opened';
+  | (typeof import('./signals').feedbackSignals)[number][1]
+  | (typeof import('./signals').tapSignals)[number][0];
 
 const DEDUPE_SECONDS = 60;
 
@@ -42,7 +43,10 @@ export async function recordLandingEvent(raw: string, type: LandingEventType): P
   // Only a click the page could have offered counts: Book needs the full brief, and
   // LinkedIn is also offered on the holding page. Anything else is a silent miss.
   const gate = await pageGate(code);
-  const offered = gate.kind === 'ready' || (gate.kind === 'held' && type === 'linkedin_opened');
+  const offered =
+    gate.kind === 'ready' ||
+    (gate.kind === 'held' && type === 'linkedin_opened') ||
+    (gate.kind === 'no_details' && type === 'example_opened');
   if (!offered) {
     // 'unavailable' is a failed read (or a rep with no profile), never a miss: it must
     // not spend the visitor's miss budget. 'held' is a page that does exist.

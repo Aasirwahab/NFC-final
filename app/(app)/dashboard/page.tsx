@@ -152,6 +152,11 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
               <AutopilotToday read={autopilotRead} timeZone={timezone} now={now} />
             ) : null
           }
+          autopilotNeeds={
+            autopilotRead.ok && autopilotRead.value?.settings.enabled
+              ? autopilotRead.value.needs
+              : undefined
+          }
           autopilotPlanned={autopilotPlans.ok ? autopilotPlans.value : sessions.map(({ id }) => id)}
           firstRun={firstRun}
         />

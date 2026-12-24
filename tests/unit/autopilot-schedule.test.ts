@@ -33,17 +33,17 @@ describe('nextSlot', () => {
   it('stays 9:00 across both daylight-saving changes', () => {
     // UK clocks go forward on 28 March 2027 and back on 31 October 2027.
     expect(iso(nextSlot(at('2027-03-27T20:00:00Z'), NINE, 'Europe/London'))).toBe(
-      '2027-03-28T08:00:00Z',
+      '2027-03-29T08:00:00Z',
     );
     expect(iso(nextSlot(at('2027-03-26T20:00:00Z'), NINE, 'Europe/London'))).toBe(
-      '2027-03-27T09:00:00Z',
+      '2027-03-29T08:00:00Z',
     );
     expect(iso(nextSlot(at('2027-10-30T20:00:00Z'), NINE, 'Europe/London'))).toBe(
-      '2027-10-31T09:00:00Z',
+      '2027-11-01T09:00:00Z',
     );
     // US: forward on 14 March 2027.
     expect(iso(nextSlot(at('2027-03-14T02:00:00Z'), NINE, 'America/New_York'))).toBe(
-      '2027-03-14T13:00:00Z',
+      '2027-03-15T13:00:00Z',
     );
   });
 
@@ -68,7 +68,7 @@ describe('nextSlot', () => {
   });
 
   it('crosses month and year ends', () => {
-    expect(iso(nextSlot(at('2027-12-31T22:00:00Z'), NINE, 'UTC'))).toBe('2028-01-01T09:00:00Z');
+    expect(iso(nextSlot(at('2027-12-31T22:00:00Z'), NINE, 'UTC'))).toBe('2028-01-03T09:00:00Z');
     expect(
       iso(
         nextSlot(at('2027-12-30T10:00:00Z'), NINE, 'UTC', 0, {
@@ -76,7 +76,7 @@ describe('nextSlot', () => {
           days: 3,
         }),
       ),
-    ).toBe('2028-01-02T09:00:00Z');
+    ).toBe('2028-01-03T09:00:00Z');
   });
 
   it.each([30, 31])('keeps the February 1 nudge floor on January %i', (day) => {
@@ -88,6 +88,16 @@ describe('nextSlot', () => {
         }),
       ),
     ).toBe('2027-02-01T09:00:00Z');
+  });
+
+  it.each([
+    ['2026-12-24T16:00:00Z', 'Europe/London', '2026-12-28T09:00:00Z'],
+    ['2028-12-25T10:00:00Z', 'UTC', '2028-12-27T09:00:00Z'],
+    ['2028-12-24T20:00:00Z', 'Asia/Colombo', '2028-12-27T03:30:00Z'],
+    ['2027-12-30T20:00:00Z', 'UTC', '2027-12-31T09:00:00Z'],
+    ['2026-12-31T20:00:00Z', 'Asia/Colombo', '2027-01-04T03:30:00Z'],
+  ])('moves automatic sends from %s to an allowed morning in %s', (now, zone, due) => {
+    expect(iso(nextSlot(at(now), NINE, zone))).toBe(due);
   });
 
   it('falls back to UTC for a zone it does not know', () =>

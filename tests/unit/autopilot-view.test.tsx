@@ -36,6 +36,7 @@ import { AutopilotLists, foldMailbox, goingOut, resultLine } from '@/app/(app)/a
 import OptOutPage from '@/app/u/[token]/page';
 import { optOutToken } from '@/lib/mailbox/crypto';
 import { AutopilotCard } from '@/app/(app)/settings/follow-up/autopilot-card';
+import { AutopilotStatus } from '@/app/(app)/autopilot/status';
 import { AutopilotToday } from '@/app/(app)/autopilot/today-row';
 import { clock, minuteOf, needCopy, whenLabel } from '@/lib/autopilot/copy';
 import { HOLD_REASONS } from '@/lib/autopilot/types';
@@ -219,7 +220,8 @@ it('shows three approval previews, the exact address to confirm, and the sent re
   expect(html.match(/>Approve<\/button>/g)).toHaveLength(3);
   expect(html).toContain('check-this@example.com');
   expect(html).toContain('Confirm their email');
-  expect(html).toContain('Sent 6 · 1 replied · 1 booked');
+  expect(html).toContain('Sent 6');
+  expect(html).not.toMatch(/need you|needs you|1 replied|1 booked/);
 });
 
 it('shows a public Stop emails button before opting out and a confirmation afterwards', async () => {
@@ -252,6 +254,7 @@ it('renders a single bulk control with the exact draft available for each person
           version: 1,
           name: 'Ana Example',
           email: 'ana@corp.test',
+          headline: 'Your next chef in 14 days',
           subject: 'Hello',
           text: 'Hi Ana,\n\nExact email',
           key: 'one',
@@ -269,7 +272,37 @@ it('renders a single bulk control with the exact draft available for each person
       ]}
     />,
   );
-  expect(html).toContain('Send all 2');
+  expect(html).toMatch(
+    /<section[^>]*>.*<ul>.*<summary[^>]*>.*lucide-chevron-right.*Your next chef in 14 days<\/small>.*<\/summary>.*<\/ul>.*class="[^"]*w-full[^"]*"[^>]*>Send all 2<\/button>.*<\/section>/s,
+  );
+  expect(html.split('</summary>')[0]).not.toContain('Hi Ana');
   expect(html).toContain('Leave Ana Example out');
   expect(html).toContain('Exact email');
+});
+
+it('shows the submitted address while a previously missing email is being replanned', () => {
+  const html = renderToStaticMarkup(
+    <AutopilotStatus
+      sessionId="ella"
+      settings={{ ...on, sendMinute: 540, approvedCount: 3 }}
+      connected
+      now={new Date(NOW)}
+      timezone="Europe/London"
+      submittedEmail="ella@mossworks.test"
+      send={{
+        kind: 'first',
+        state: 'held',
+        reason: 'no_email',
+        dueAt: null,
+        sentAt: null,
+        subject: '',
+        body: '',
+        version: 1,
+        email: null,
+      }}
+    />,
+  );
+  expect(html).toContain('ella@mossworks.test');
+  expect(html).toContain('Checking email');
+  expect(html).not.toContain('No email');
 });
