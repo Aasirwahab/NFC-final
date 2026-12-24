@@ -276,7 +276,12 @@ export function SetupFlow({ owner, fill, agent, initial, suggestion, photoUrl, s
         return;
       }
 
-      patch({ screen: 'building', site: undefined, shown: undefined });
+      // Keep what the website gave them when their AI adds to it.
+      patch({
+        screen: 'building',
+        site: state.shown ? state.site : undefined,
+        shown: undefined,
+      });
       setShowLink(true);
       setDraft(await readDraft(owner));
     });
@@ -313,7 +318,7 @@ export function SetupFlow({ owner, fill, agent, initial, suggestion, photoUrl, s
   }
   function closeAI() {
     if (fill) router.replace('/settings/portfolio');
-    else go('start');
+    else go(state.shown ? 'review' : 'start');
   }
   return (
     <div ref={container} className={s.screen}>
@@ -399,6 +404,11 @@ export function SetupFlow({ owner, fill, agent, initial, suggestion, photoUrl, s
             Your AI link
           </button>
         )}
+        {review && !fill && !draft.active && !hasAI && (
+          <button className={s.link} disabled={busy} onClick={() => go('ai')}>
+            Use my AI
+          </button>
+        )}
         {review ? (
           <button className={s.main} disabled={busy || !ready} onClick={() => finish()}>
             {busy ? 'Saving…' : 'Looks right'}
@@ -468,7 +478,12 @@ export function SetupFlow({ owner, fill, agent, initial, suggestion, photoUrl, s
                     setError(result.error);
                     return;
                   }
-                  patch({ pasted: result.pasted, screen: 'review', site: undefined, paste: false });
+                  patch({
+                    pasted: result.pasted,
+                    screen: 'review',
+                    site: state.shown ? state.site : undefined,
+                    paste: false,
+                  });
                 }}
               >
                 Paste and fill
@@ -544,7 +559,7 @@ export function SetupFlow({ owner, fill, agent, initial, suggestion, photoUrl, s
             see your people.
           </p>
           {hint.startsWith('Select') && <p role="status">Select and copy the link above.</p>}
-          <Waiting until={draft.until} />
+          <Waiting until={draft.until} arrived={hasAI} />
           {hasAI && (
             <button
               className={s.main}
@@ -571,7 +586,7 @@ export function SetupFlow({ owner, fill, agent, initial, suggestion, photoUrl, s
   );
 }
 
-function Waiting({ until }: { until?: string | null }) {
+function Waiting({ until, arrived }: { until?: string | null; arrived: boolean }) {
   const [remaining, setRemaining] = useState('');
   useEffect(() => {
     if (!until) return;
@@ -585,7 +600,8 @@ function Waiting({ until }: { until?: string | null }) {
   return (
     <p className={s.src}>
       <i />
-      Waiting{remaining && ' · ' + remaining}
+      {arrived ? 'Details received' : 'Waiting'}
+      {remaining && ' · ' + remaining}
     </p>
   );
 }

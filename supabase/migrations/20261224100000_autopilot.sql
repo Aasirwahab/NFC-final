@@ -740,7 +740,12 @@ begin
   if (public.followup_own_session(p_session_id, p_user_id)).id is null then return 'gone'; end if;
   select * into v_row from public.autopilot_sends
    where session_id = p_session_id and user_id = p_user_id and kind = 'first' for update;
-  if not found or v_row.state <> 'held'
+  if not found then return 'changed'; end if;
+  -- Leaving someone out always wins, even when their draft changed or was planned meanwhile.
+  if p_exclude then
+    return public.autopilot_rep_action(p_session_id, p_user_id, 'first', 'hold', v_row.version);
+  end if;
+  if v_row.state <> 'held'
      or v_row.reason not in ('unconfirmed_address', 'needs_approval')
   then return 'changed'; end if;
 
@@ -756,12 +761,10 @@ begin
     return 'changed';
   end if;
 
-  if p_exclude then
-    return public.autopilot_rep_action(p_session_id, p_user_id, 'first', 'hold', p_version);
-  end if;
-
   update public.autopilot_sends
-     set approved_at = now(), counted_approval = true, batch_review_required = true,
+     set approved_at = now(), counted_approval = true,
+         -- The rep's own wording is kept when facts change, so there is nothing new to review.
+         batch_review_required = v_row.batch_review_required or v_row.edited_at is null,
          cleared = case when 'unconfirmed_address' = any(cleared) then cleared
                         else array_append(cleared, 'unconfirmed_address') end,
          reason = 'checking', version = version + 1

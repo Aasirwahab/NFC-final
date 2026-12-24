@@ -24,6 +24,7 @@ vi.mock('@/lib/db/service', () => ({
         },
         in: () => query,
         limit: () => query,
+        order: () => query,
         maybeSingle: async () => ({ data: (await read()).rows[0] ?? null, error: null }),
         then: async (resolve: (result: { data: unknown[]; error: null }) => unknown) =>
           resolve({ data: (await read()).rows, error: null }),

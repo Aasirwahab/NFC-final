@@ -59,7 +59,11 @@ export function batchPreview(
     return null;
 
   const current = sourceKey(facts, address.email, composeDraft('first', facts));
-  if (send.edited_at ? !sameRecipient(send.source_key, current) : send.source_key !== current)
+  if (
+    send.edited_at && !send.batch_review_required
+      ? !sameRecipient(send.source_key, current)
+      : send.source_key !== current
+  )
     return null;
 
   const decision = decide(

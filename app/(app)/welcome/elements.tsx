@@ -100,7 +100,6 @@ export function Sheet({
         if (e.clientY < top || e.clientY > bottom || e.clientX < left || e.clientX > right) close();
       }}
     >
-      <div className={s.grab} />
       <h2>{title}</h2>
       {children}
     </dialog>

@@ -668,7 +668,9 @@ async function entriesFor(userId: string) {
     await serviceClient()
       .from('playbook_entries')
       .select('problem, why, checks, resource_url, headline, price, is_default')
-      .eq('user_id', userId),
+      .eq('user_id', userId)
+      .order('created_at')
+      .order('id'),
   );
 }
 

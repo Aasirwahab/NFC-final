@@ -156,6 +156,10 @@ const FUNCTIONS = `    {
         };
         Returns: boolean;
       };
+      save_reviewed_session_details: {
+        Args: { p_session_id: string; p_user_id: string; p_details: Json; p_enqueue: boolean; p_expected_revision?: number; p_offline_save_id?: string; p_online_edit?: boolean };
+        Returns: Database['public']['Tables']['sessions']['Row'];
+      };
       save_session_details: {
         Args: {
           p_session_id: string;

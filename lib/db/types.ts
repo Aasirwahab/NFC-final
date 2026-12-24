@@ -77,8 +77,8 @@ export type Database = {
           source_key: string | null;
           edited_at: string | null;
           approved_at: string | null;
-          counted_approval: boolean;
           batch_review_required: boolean;
+          counted_approval: boolean;
           rep_hold: boolean;
           cleared: string[];
           no_reply_confirmed_at: string | null;
@@ -108,8 +108,8 @@ export type Database = {
           source_key?: string | null;
           edited_at?: string | null;
           approved_at?: string | null;
-          counted_approval?: boolean;
           batch_review_required?: boolean;
+          counted_approval?: boolean;
           rep_hold?: boolean;
           cleared?: string[];
           no_reply_confirmed_at?: string | null;
@@ -139,8 +139,8 @@ export type Database = {
           source_key?: string | null;
           edited_at?: string | null;
           approved_at?: string | null;
-          counted_approval?: boolean;
           batch_review_required?: boolean;
+          counted_approval?: boolean;
           rep_hold?: boolean;
           cleared?: string[];
           no_reply_confirmed_at?: string | null;

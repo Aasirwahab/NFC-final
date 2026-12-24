@@ -457,14 +457,6 @@
     transform: translateY(105%);
   }
 }
-.sheet > .grab {
-  width: 44px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--signal-field);
-  align-self: center;
-  flex: none;
-}
 .sheet h2 {
   font-weight: 700;
   font-size: 22px;

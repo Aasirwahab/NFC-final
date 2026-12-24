@@ -1749,6 +1749,46 @@ it('holds a planned send when its page cannot be issued', async () => {
   expect(await row(id)).toMatchObject({ state: 'held', reason: 'page_unavailable', due_at: null });
 });
 
+it('leaves someone out even when their draft changed or was planned meanwhile', async () => {
+  const id = await meet();
+  expect(await plan(id)).toEqual({ kind: 'saved', state: 'planned' });
+  const result = await one<{ r: string }>(
+    'select autopilot_batch_review($1,$2,-1,null,true) as r',
+    [id, rep.userId],
+  );
+  expect(result.r).toBe('ok');
+  expect(await row(id)).toMatchObject({ state: 'held', rep_hold: true });
+});
+
+it('sends an edited draft from the batch after the rep changed their own title', async () => {
+  await connect(rep.userId, 0);
+  const id = await meet();
+  await rawPlan(id);
+  await db.query(
+    "update autopilot_sends set body='My own words', edited_at=now() where session_id=$1",
+    [id],
+  );
+  const before = await one<{ title: string | null }>('select title from profiles where id=$1', [
+    rep.userId,
+  ]);
+  await db.query("update profiles set title='Regional lead' where id=$1", [rep.userId]);
+  try {
+    const deps = makeDeps();
+    const facts = await store.facts(id, rep.userId, 'first');
+    const preview = batchPreview(facts!, deps);
+    expect(preview).not.toBeNull();
+    const result = await one<{ r: string }>(
+      'select autopilot_batch_review($1,$2,$3,$4,false) as r',
+      [id, rep.userId, preview!.version, facts!.send_snapshot],
+    );
+    expect(result.r).toBe('ok');
+    expect(await rawPlan(id)).toEqual({ kind: 'saved', state: 'planned' });
+    expect(await row(id)).toMatchObject({ body: 'My own words' });
+  } finally {
+    await db.query('update profiles set title=$2 where id=$1', [rep.userId, before.title]);
+  }
+});
+
 it('approves a batch independently, leaves out exclusions and rechecks a newer draft', async () => {
   await connect(rep.userId, 2);
   const [changed, good, excluded, broken] = await Promise.all([meet(), meet(), meet(), meet()]);
