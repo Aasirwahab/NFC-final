@@ -25,19 +25,19 @@ const questions = [
     'Why isn’t a shared page available?',
     'The link may be inactive or the details may have been removed. Ask the person you met for a fresh link.',
   ],
-  ['Can I edit what my card shows?', 'Open Setup, then Card, to edit and preview what people see.'],
+  [
+    'Can I edit what my card shows?',
+    'Open Settings, then My profile, to edit and preview what people see.',
+  ],
   ['Where do I find replies?', 'Open Today to see replies and details people have shared.'],
   [
     'How do I remove my details from a card page?',
-    'Open the original link and choose “Remove my details” at the bottom.',
+    'Open the page in the same browser as before and choose “Remove my details” at the bottom. On another device, use the Privacy page.',
   ],
-  [
-    'Can I change my sign-in email?',
-    'Email changes aren’t available in Setup during early access.',
-  ],
+  ['Can I change my sign-in email?', 'Email changes aren’t available during early access.'],
   [
     'How do I request account deletion?',
-    'In Setup, open Account and privacy, then “Request account deletion”.',
+    'In Settings, open Account and privacy, then “Request account deletion”.',
   ],
 ];
 

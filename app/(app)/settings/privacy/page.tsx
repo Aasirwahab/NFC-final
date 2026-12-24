@@ -43,7 +43,7 @@ export default async function PrivacyPage() {
           <SettingsRow
             href="/settings/privacy/delete-account"
             title="Request account deletion"
-            subtitle="Remove your account and its data."
+            subtitle="Email us to ask for it."
           />
         </section>
         <nav aria-label="About INSIGNAR" className="text-ink-2 flex flex-wrap gap-x-4 px-2 text-sm">

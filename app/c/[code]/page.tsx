@@ -11,6 +11,7 @@ import { serviceClient } from '@/lib/db/service';
 import { checkRateLimit, clientIp } from '@/lib/security/rate-limit';
 import { claimOnce } from '@/lib/security/once';
 import { kickWorkers } from '@/lib/jobs/kick';
+import { hasContact } from '@/lib/landing/capture';
 import { canonicalCardPath } from '@/lib/landing/canonical';
 import { recordOwnerCardTap } from '@/lib/landing/owner-tap';
 import { getStaff } from '@/lib/auth/staff';
@@ -18,7 +19,7 @@ import { decideStaffTap } from '@/lib/ops/staff-tap';
 import { verifyCardTap } from '@/lib/ops/verify';
 import { OwnerCard } from './owner-card';
 import { ProspectView } from './prospect-view';
-import { RepView } from './rep-view';
+import { RepView } from './rep-entry';
 import { Programmed, StaffTapBanner } from './programmed';
 import { OtherBrowser } from './other-browser';
 import { Unavailable } from './unavailable';
@@ -100,7 +101,7 @@ export default async function CardPage({ params, searchParams }: PageProps<'/c/[
             return (
               <>
                 <StaffTapBanner code={code} again={tap === 'already_verified'} />
-                <OwnerCard resolved={preview} />
+                <OwnerCard resolved={preview} preview />
               </>
             );
           }
@@ -166,7 +167,12 @@ export default async function CardPage({ params, searchParams }: PageProps<'/c/[
         }),
       );
     }
-    return <OwnerCard resolved={resolved} />;
+    return (
+      <OwnerCard
+        resolved={resolved}
+        contactKnown={resolved.sessionId ? await hasContact(resolved.sessionId) : false}
+      />
+    );
   }
 
   // ---------------------------------------------------------- a real tap
@@ -213,7 +219,14 @@ export default async function CardPage({ params, searchParams }: PageProps<'/c/[
     }
   });
 
+  // Only the pages that could ask need to know. The answer is a yes or no, never the contact.
+  const mightAsk = !resolved.held && !resolved.booked && !resolved.asked;
+
   return (
-    <ProspectView resolved={resolved} visitorZone={requestHeaders.get('x-vercel-ip-timezone')} />
+    <ProspectView
+      resolved={resolved}
+      visitorZone={requestHeaders.get('x-vercel-ip-timezone')}
+      contactKnown={mightAsk && (await hasContact(sessionId))}
+    />
   );
 }

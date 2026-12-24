@@ -34,6 +34,10 @@ vi.mock('ai', async (importOriginal) => ({
   ...(await importOriginal<typeof import('ai')>()),
   generateText: state.generateText,
 }));
+vi.mock('next/server', async (original) => ({
+  ...(await original<typeof import('next/server')>()),
+  after: () => {},
+}));
 vi.mock('next/headers', () => ({
   headers: async () => new Headers({ 'user-agent': 'Mozilla/5.0 iPhone' }),
   cookies: async () => ({
@@ -98,7 +102,22 @@ vi.mock('@/lib/db/service', () => ({
         return q;
       };
       q.then = (resolve: (value: unknown) => void) =>
-        resolve({ data: null, error: null, count: 0 });
+        resolve({
+          data:
+            table === 'playbook_entries'
+              ? [
+                  {
+                    problem: 'Delivery delays',
+                    headline: 'Faster deliveries',
+                    checks: [],
+                    resource_url: null,
+                    is_default: false,
+                  },
+                ]
+              : null,
+          error: null,
+          count: 0,
+        });
       q.update = () => q;
       // card_leads delete (the share form's leads): nothing to remove here.
       q.delete = () => ({
@@ -499,10 +518,21 @@ describe('status poll without details', () => {
 });
 
 describe('email me this page', () => {
-  const send = () => email(post('/x', { email: 'tom@example.com' }), params);
+  const send = () => {
+    state.answersCookie = 'c'.repeat(64);
+    state.rpc.mockResolvedValueOnce({ data: { status: 'saved' }, error: null });
+    return email(
+      post('/x', {
+        email: 'tom@example.com',
+        consent: true,
+        consentVersion: 'offer-copy-2026-12-24',
+      }),
+      params,
+    );
+  };
   it.each([
     ['unverified', 404],
-    ['no details', 404],
+    ['no details', 200],
     ['held', 409],
     ['ready', 200],
   ])('%s -> %i', async (name, code) => {
@@ -510,16 +540,15 @@ describe('email me this page', () => {
     expect((await send()).status).toBe(code);
     expect(state.sendEmail).toHaveBeenCalledTimes(code === 200 ? 1 : 0);
   });
-  it('writes nothing back onto a session whose removal began while the email was sending', async () => {
+  it('refuses legacy unconsented email and LinkedIn writes', async () => {
     set('ready');
-    state.nullChecks = [];
-    await email(
+    const response = await email(
       post('/x', { email: 'tom@example.com', linkedin: 'https://www.linkedin.com/in/tom' }),
       params,
     );
-    const guarded = state.nullChecks.filter((c) => c === 'sessions.erasure_requested_at');
-    // Both post-send updates (email and LinkedIn) carry the guard.
-    expect(guarded).toHaveLength(2);
+    expect(response.status).toBe(409);
+    expect(state.rpc).not.toHaveBeenCalled();
+    expect(state.sendEmail).not.toHaveBeenCalled();
   });
 });
 

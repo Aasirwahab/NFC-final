@@ -1,4 +1,5 @@
 import 'server-only';
+import { chooseOffer, type Offer } from '@/lib/landing/offer';
 import { LEAD_IDENTITY_COLUMNS, withLeadIdentity } from '@/lib/domain/lead-label';
 import { boundedServices } from '@/lib/domain/services';
 import { parseContactForm, type ContactForm } from '@/lib/domain/contact-form';
@@ -190,6 +191,7 @@ export type Resolved =
       business: BusinessProfile | null;
       /** The rep's optional showcase; empty means the section stays hidden. */
       showcase: Showcase;
+      offer?: Offer | null;
     }
   | {
       audience: 'rep';
@@ -208,6 +210,7 @@ export type Resolved =
       rep: RepProfile;
       business: BusinessProfile | null;
       showcase: Showcase;
+      offer?: Offer | null;
       eventName: string | null;
       /** events.event_date (YYYY-MM-DD), when the rep set one. */
       eventDate: string | null;
@@ -403,9 +406,10 @@ async function lookupCode(code: string, repId: string | null, lite = false): Pro
   // same page. There is no research to show, so the prospect gets the portfolio,
   // and the tap still counts (`sessionId`).
   if (!session || !session.details_completed_at || !hasConversation(session)) {
-    const [face, met] = await Promise.all([
+    const [face, met, entries] = await Promise.all([
       repFaceOf(card.user_id),
       session && !lite ? metAt(session) : null,
+      lite ? [] : entriesFor(card.user_id),
     ]);
     return face
       ? {
@@ -418,6 +422,7 @@ async function lookupCode(code: string, repId: string | null, lite = false): Pro
           cardStatus: card.status,
           sessionId: session?.id ?? null,
           met,
+          offer: chooseOffer(entries, session?.problems ?? [], session?.custom_problems ?? null),
           ...face,
         }
       : // A real card whose owner has no profile yet. Not a miss: a prospect must not
@@ -540,10 +545,10 @@ async function prospectView(
     };
   }
 
-  const [face, eventRes, playbook, bookedRes, openedRes, askedRes] = await Promise.all([
+  const [face, eventRes, entries, bookedRes, openedRes, askedRes] = await Promise.all([
     repFace(session.user_id),
     db.from('events').select('name, event_date').eq('id', session.event_id).maybeSingle(),
-    playbookFor(session.user_id, session.problems ?? []),
+    entriesFor(session.user_id),
     db
       .from('bookings')
       .select('status')
@@ -582,7 +587,8 @@ async function prospectView(
     ...face,
     eventName: publicEventName(event?.name),
     eventDate: event?.event_date ?? null,
-    playbook,
+    playbook: playbookFor(entries, session.problems ?? []),
+    offer: held ? null : chooseOffer(entries, session.problems ?? [], session.custom_problems),
     repliesOpen: repliesOpen(session, bookedRes),
     booked: (bookedRes.data ?? []).some((b) => REPLY_CLOSING_BOOKING_STATUSES.includes(b.status)),
     bookingOpened: Boolean(openedRes.data?.length),
@@ -626,18 +632,21 @@ async function metAt(
  * the problem's exact wording (ignoring case): nothing is guessed, so what the prospect
  * reads is only ever what the rep wrote.
  */
-async function playbookFor(userId: string, problems: string[]): Promise<Playbook | null> {
-  const wanted = problems.map((p) => p.trim().toLowerCase()).filter(Boolean);
-  if (wanted.length === 0) return null;
-
-  const data = readMany(
+async function entriesFor(userId: string) {
+  return readMany(
     'playbook read',
     await serviceClient()
       .from('playbook_entries')
-      .select('problem, why, checks, resource_url')
+      .select('problem, why, checks, resource_url, headline, price, is_default')
       .eq('user_id', userId),
   );
+}
 
+function playbookFor(
+  data: Awaited<ReturnType<typeof entriesFor>>,
+  problems: string[],
+): Playbook | null {
+  const wanted = problems.map((p) => p.trim().toLowerCase()).filter(Boolean);
   for (const problem of wanted) {
     const hit = data.find((e) => e.problem.trim().toLowerCase() === problem);
     if (hit && (hit.why || hit.checks.length > 0 || hit.resource_url)) {

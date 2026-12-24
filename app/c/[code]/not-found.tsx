@@ -22,13 +22,16 @@ export default function CardNotFound() {
         <p className={styles.companyLine}>The link may have been removed, or it is not active.</p>
       </main>
       <footer className={styles.footer}>
-        <div className="flex gap-4">
+        <div className="flex flex-wrap gap-4">
           <Link href="/how-it-works" className="underline underline-offset-2">
             How it works
           </Link>
           <Link href="/privacy" className="underline underline-offset-2">
             Privacy
           </Link>
+          <a href="/privacy#remove-details" className="underline underline-offset-2">
+            Remove my details
+          </a>
           <RepSignInLink />
         </div>
       </footer>

@@ -62,7 +62,7 @@ function RemovedModal({ note }: { note: string }) {
  * "Remove my details": the prospect deleting the record made about them, without
  * emailing anyone. Ask for confirmation before hiding or deleting the record.
  */
-export function RemoveDetails({ code }: { code: string }) {
+export function RemoveDetails({ code, compact = false }: { code: string; compact?: boolean }) {
   const router = useRouter();
   const [step, setStep] = useState<Step>('idle');
 
@@ -157,7 +157,7 @@ export function RemoveDetails({ code }: { code: string }) {
   }
 
   return (
-    <div className="mt-2">
+    <div className={compact ? undefined : 'mt-2'}>
       <button
         type="button"
         onClick={() => setStep('confirm')}
@@ -165,7 +165,7 @@ export function RemoveDetails({ code }: { code: string }) {
       >
         Remove my details
       </button>
-      <p className="text-ink-3 text-[12px] normal-case">
+      <p className={compact ? 'sr-only' : 'text-ink-3 text-[12px] normal-case'}>
         Removal only works in the browser you opened this page in. From another device, use the
         Privacy page.
       </p>

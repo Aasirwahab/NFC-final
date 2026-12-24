@@ -42,8 +42,8 @@ export default function TermsPage() {
             <Link href="/privacy" className="underline underline-offset-2">
               privacy notice
             </Link>{' '}
-            for how personal details are handled. You can request account removal under Setup, then
-            Account and privacy.
+            for how personal details are handled. You can request account removal under Settings,
+            then Account and privacy.
           </p>
         </section>
       </div>

@@ -11,13 +11,14 @@ export function productionNotifyCardLeadDeps(): NotifyCardLeadDeps {
       const { data: lead, error } = await db
         .from('card_leads')
         .select(
-          'user_id, sessions(erasure_requested_at), name, email, phone, company, note, card_unverified, notified_at',
+          'user_id, sessions!card_leads_session_id_fkey(erasure_requested_at), source:sessions!card_leads_source_session_id_fkey(erasure_requested_at), name, email, phone, company, note, card_unverified, notified_at',
         )
         .eq('id', leadId)
         .maybeSingle();
       if (error) throw new Error(`card lead load failed: ${error.code}`);
       // The lead belongs to a prospect whose removal is pending: no alert until restored.
-      if (!lead || lead.sessions?.erasure_requested_at) return null;
+      if (!lead || lead.sessions?.erasure_requested_at || lead.source?.erasure_requested_at)
+        return null;
       const [{ data: profile, error: profileError }, { data: user, error: userError }] =
         await Promise.all([
           db.from('profiles').select('full_name').eq('id', lead.user_id).maybeSingle(),

@@ -38,6 +38,23 @@ export function formatMetTime(
   }
 }
 
+/**
+ * The line above the headline: where they met, then when. Facts only: "good to meet you" is the
+ * note's to say, so the page never says it twice.
+ */
+export function contextLine(input: {
+  first: string;
+  event: string | null;
+  eventDate: string | null | undefined;
+  met: string | null;
+}): string {
+  if (!input.event) return `A note from ${input.first}`;
+  const when = input.met ?? formatEventDate(input.eventDate);
+  // A right-to-left event name is isolated, or it would pull the date's number out of place.
+  const event = /[\u0590-\u08ff]/.test(input.event) ? `\u2068${input.event}\u2069` : input.event;
+  return when ? `${event} · ${when}` : event;
+}
+
 const NAME_PARTICLES = new Set([
   'al',
   'bin',

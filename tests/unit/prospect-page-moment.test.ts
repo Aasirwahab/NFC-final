@@ -7,7 +7,7 @@ vi.mock('@/lib/env', () => ({ env: { CHAT_ENABLED: false } }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh() {}, push() {} }) }));
 vi.mock('@/lib/email/mailer', () => ({ emailConfigured: () => false }));
 
-import { ProspectView } from '@/app/c/[code]/prospect-view';
+import { ProspectView } from '@/app/c/[code]/legacy-prospect';
 import type { ProspectResolved } from '@/lib/db/landing';
 import { parseContactForm } from '@/lib/domain/contact-form';
 import { parseFollowupPrefs } from '@/lib/domain/followup-prefs';
@@ -58,8 +58,8 @@ function page(over: Partial<ProspectResolved> = {}, viewed: string | null = null
 
 it('greets the next morning and keeps the pitch and tagline', () => {
   const html = page();
-  expect(html).toContain('Good morning, Sarah');
-  expect(html).toContain('Good to meet you at Founders Night last night');
+  expect(html).toContain('Good morning, <bdi>Sarah</bdi>');
+  expect(html).toContain('Founders Night · last night');
   expect(html).toContain('Our tagline');
   expect(html).toContain('Book a meeting');
 });

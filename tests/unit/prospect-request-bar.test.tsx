@@ -1,6 +1,5 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import { BookMeetingAction } from '@/app/c/[code]/booking';
 import { ProspectRequest } from '@/app/c/[code]/prospect-request';
 import type { RequestChannel } from '@/lib/domain/prospect-requests-view';
 import styles from '@/app/ui-slice.module.css';
@@ -14,29 +13,20 @@ vi.mock('react', async (importOriginal) => {
 
 let channels: RequestChannel[] = ['whatsapp', 'email', 'text'];
 
-function bar() {
+function bar(primary = false) {
   return renderToStaticMarkup(
-    <ProspectRequest
-      code="ABCDEFGH"
-      first="Sam"
-      channels={channels}
-      footer={<footer>Privacy</footer>}
-    >
-      <BookMeetingAction
-        code="ABCDEFGH"
-        link={{ kind: 'cal', calOrigin: 'https://cal.com', calLink: 'sam/15min' }}
-      />
-    </ProspectRequest>,
+    <ProspectRequest code="ABCDEFGH" first="Sam" channels={channels} primary={primary} />,
   );
 }
 
-it('puts the request dialog after the sticky control as a sibling of the bar', () => {
-  const markup = bar();
-  expect(markup).toContain(styles.stickyActionControl);
-  expect(markup).toMatch(
-    /Book a meeting.*Ask Sam to message you<\/button><\/div><\/div><\/div><dialog/,
-  );
-  expect(markup).toContain('id="request-contact"');
+it('docks only when asking is the page’s one main action, with the dialog as a sibling', () => {
+  const main = bar(true);
+  expect(main).toContain(styles.stickyActionControl);
+  expect(main).toMatch(/Ask Sam to message you<\/button><\/div><\/div><\/div><dialog/);
+  expect(main).toContain('id="request-contact"');
+  const quiet = bar();
+  expect(quiet).not.toContain(styles.stickyActionControl);
+  expect(quiet).toMatch(/Ask Sam to message you<\/button><\/div><dialog/);
 });
 
 it('replaces the request action with the persisted channel and withdrawal control', () => {
@@ -46,9 +36,7 @@ it('replaces the request action with the persisted channel and withdrawal contro
     vi.fn(),
   ]);
   const markup = bar();
-  expect(markup).toMatch(
-    /Book a meeting.*Request sent · WhatsApp.*<button[^>]*>Withdraw<\/button>/,
-  );
+  expect(markup).toMatch(/Request sent · WhatsApp.*<button[^>]*>Withdraw<\/button>/);
   expect(markup).not.toContain('Ask Sam to message you');
   expect(markup).toMatch(/<dialog.*Request sent to Sam.*>Done<.*>Withdraw my request</);
 });
@@ -56,12 +44,11 @@ it('replaces the request action with the persisted channel and withdrawal contro
 it.each([
   ['withdrawn', 'Your request was withdrawn.'],
   ['done', 'Sam marked your request complete.'],
-])('keeps %s status in page flow ahead of the sticky control', (status, message) => {
+])('keeps %s status in page flow ahead of the control', (status, message) => {
   useState.mockReturnValueOnce([{ id: 'r1', status }, vi.fn()]);
-  const markup = bar();
+  const markup = bar(true);
   expect(markup).toContain(message);
-  expect(markup.indexOf(message)).toBeLessThan(markup.indexOf('<footer>'));
-  expect(markup.indexOf('<footer>')).toBeLessThan(markup.indexOf(styles.stickyActionControl!));
+  expect(markup.indexOf(message)).toBeLessThan(markup.indexOf(styles.stickyActionControl!));
   expect(markup).toContain('Ask Sam to message you');
 });
 
@@ -103,15 +90,9 @@ it('shows the channel on the persistent strip for a LinkedIn request', () => {
 it('keeps withdrawal available for an outstanding request after booking without a new ask', () => {
   const closed = () =>
     renderToStaticMarkup(
-      <ProspectRequest
-        code="ABCDEFGH"
-        first="Sam"
-        canAsk={false}
-        channels={['email']}
-        footer={<footer>Privacy</footer>}
-      />,
+      <ProspectRequest code="ABCDEFGH" first="Sam" canAsk={false} channels={['email']} />,
     );
-  expect(closed()).toBe('<footer>Privacy</footer>');
+  expect(closed()).toBe('');
   useState.mockReturnValueOnce([
     { id: 'r1', kind: 'details', channel: 'email', status: 'open' },
     vi.fn(),

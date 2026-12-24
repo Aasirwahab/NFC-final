@@ -1,0 +1,407 @@
+/*
+ * The shorter prospect page (24 December 2026), after the owner's drawings their-compact.html
+ * and their-final-frozen.html: who, their words, one button, a dark note, then closed rows.
+ * Black, white, dot numerals, one yellow highlight. Colours come from .surface.prospectPage in
+ * app/ui-slice.module.css; the doubled class only outranks that file's shared rules.
+ */
+
+/* ---- the three-second top ---- */
+.hook.hook {
+  margin-top: 8px;
+  color: var(--color-ink);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+.hook[data-size='s'] {
+  font-size: 24px;
+  line-height: 1.18;
+}
+.hello {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--color-ink-3);
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0;
+}
+.hook mark {
+  padding: 0;
+  background: linear-gradient(#ffe24a, #ffe24a) no-repeat 0 85% / 100% 55%;
+  color: inherit;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  animation: sweep 0.7s 0.35s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@keyframes sweep {
+  from {
+    background-size: 0 55%;
+  }
+}
+.answer.answer {
+  margin-top: 10px;
+  color: var(--color-ink);
+  font-size: 17px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.exits {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 28px;
+  margin-top: 4px;
+}
+.exits a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  color: var(--color-ink-3);
+  font-size: 15px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.second {
+  margin-top: 10px;
+}
+
+/* ---- the note, the one dark card ---- */
+.note.note {
+  --color-ink: #ffffff;
+  --color-ink-2: #e6e6e3;
+  --color-ink-3: #c3c5cb;
+  --signal: #ff5a5f;
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: 22px;
+  background: #0e0f11;
+  color: #ffffff;
+  overflow-wrap: anywhere;
+}
+.note.note > p:first-child:not(:last-child) {
+  margin-bottom: 8px;
+  color: var(--color-ink-3);
+  font-size: 12px;
+}
+.note.note :is(a, button, summary):focus-visible {
+  outline-color: #ffffff;
+}
+
+/* ---- buttons ---- */
+.mainButton.mainButton,
+.quietButton.quietButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 18px;
+  border: 1px solid #000;
+  border-radius: 28px;
+  background: #fff;
+  color: #000;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.mainButton.mainButton {
+  background: #000;
+  color: #fff;
+}
+.mainButton:active,
+.quietButton:active {
+  transform: scale(0.97);
+}
+.mainButton:disabled,
+.quietButton:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ---- the one-field capture ---- */
+.capture {
+  margin-top: 14px;
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: 22px;
+  background: #fff;
+}
+.captureTitle.captureTitle {
+  color: #000;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.captureTitle:focus {
+  outline: none;
+}
+.capture > .quietButton {
+  margin-top: 12px;
+}
+.captureForm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.captureForm label,
+.label {
+  color: var(--color-ink-3);
+  font-size: 14px;
+  font-weight: 500;
+}
+.labelRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  margin-bottom: -8px;
+}
+.switch {
+  min-height: 44px;
+  color: var(--color-ink-3);
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+/* 16px or more, or an iPhone zooms the page when the field is tapped. */
+.captureForm input,
+.field.field {
+  width: 100%;
+  min-height: 56px;
+  padding: 12px 16px;
+  border: 1px solid #8a8a86;
+  border-radius: 16px;
+  background: #fff;
+  color: #000;
+  font-size: 17px;
+}
+.captureForm input[aria-invalid='true'] {
+  border-color: var(--color-crit);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.chips button {
+  flex: 1 1 auto;
+  min-height: 48px;
+  padding: 0 18px;
+  border: 1px solid #8a8a86;
+  border-radius: 24px;
+  background: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.chips button[aria-pressed='true'] {
+  border-color: #000;
+  background: #000;
+  color: #fff;
+}
+.small.small {
+  color: var(--color-ink-3);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.small a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.error {
+  color: var(--color-crit);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.previewNote {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px dashed var(--color-line);
+  border-radius: 12px;
+  color: var(--color-ink-3);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* ---- the visual ---- */
+.artefact {
+  max-height: 50svh;
+  margin-top: 12px;
+  padding: 14px 16px;
+  overflow: auto;
+  border: 1px solid var(--color-line);
+  border-radius: 22px;
+  background: #fff;
+  color: #000;
+  overflow-wrap: anywhere;
+}
+.caption,
+.artefact dt {
+  color: var(--color-ink-3);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+.lines {
+  margin: 4px 0 0;
+  padding: 0;
+  counter-reset: step;
+  list-style: none;
+}
+.lines > li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.35;
+  counter-increment: step;
+}
+.lines > li + li {
+  border-top: 1px solid var(--color-line-soft);
+}
+.lines > li::before {
+  content: counter(step, decimal-leading-zero);
+  flex: none;
+  font-family: var(--dot);
+  font-size: 30px;
+  font-weight: 900;
+  line-height: 1;
+}
+.facts > div {
+  padding: 8px 0;
+}
+.facts > div + div {
+  border-top: 1px solid var(--color-line-soft);
+}
+.artefact dd {
+  margin: 2px 0 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.artefact dd small {
+  display: block;
+  color: var(--color-ink-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+.sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.sides > div + div {
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid #000;
+}
+.sides > div:first-child {
+  padding-inline-end: 14px;
+}
+.sides > div:first-child dd {
+  color: var(--color-ink-3);
+}
+
+/* ---- closed rows ---- */
+.rows {
+  margin-top: 12px;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: 22px;
+  background: #fff;
+}
+.rows > * + * {
+  border-top: 1px solid var(--color-line);
+}
+.row > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 62px;
+  padding: 8px 16px;
+  list-style: none;
+  cursor: pointer;
+}
+.row > summary::-webkit-details-marker {
+  display: none;
+}
+.row > summary::after {
+  content: '+';
+  flex: none;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+}
+.row[open] > summary::after {
+  content: '\2013';
+}
+.row > summary > span {
+  flex: 1;
+  min-width: 0;
+}
+.row b {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.row small {
+  display: block;
+  overflow: hidden;
+  color: var(--color-ink-3);
+  font-size: 14px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row > summary:focus-visible {
+  outline-offset: -4px;
+}
+.rowBody {
+  padding: 0 16px 16px;
+}
+.rowBody > * + * {
+  margin-top: 12px;
+}
+/* A block in a row is already framed by it: no second card, gap or heading rule. */
+.rowBody.rowBody.rowBody > section {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.rowBody.rowBody.rowBody > * + section {
+  margin-top: 16px;
+}
+
+@media (max-width: 360px), (max-height: 700px) {
+  .hook.hook {
+    font-size: 26px;
+  }
+  .hook[data-size='s'] {
+    font-size: 21px;
+  }
+  .row > summary {
+    min-height: 56px;
+  }
+}

@@ -12,14 +12,43 @@ import { ApiError, apiSend } from '@/lib/http/client';
  * optional. The details go to the card's owner as a lead (POST /api/landing/[code]/share).
  * The consent line sits beside the button, so tapping Share is the agreement.
  */
-export function ShareDetails({ code, first }: { code: string; first: string }) {
+export function ShareDetails({
+  code,
+  first,
+  start,
+  separate = false,
+}: {
+  code: string;
+  first: string;
+  separate?: boolean;
+  /** Carried over from the one-field capture when this card needs the fuller form. */
+  start?: {
+    kind: 'email' | 'phone';
+    contact: string;
+    name?: string;
+    company?: string;
+    note?: string;
+  };
+}) {
   const id = useId();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(start));
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
   const submitting = useRef(false);
   const confirmation = useRef<HTMLParagraphElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  const emailField = useRef<HTMLInputElement>(null);
+  const started = Boolean(start);
+  const named = Boolean(start?.name);
+  const missing = [...(named ? [] : ['name']), ...(start?.kind === 'phone' ? ['email'] : [])].join(
+    ' and ',
+  );
+
+  // The visitor has just tapped a button: take them to the field that is still missing.
+  useEffect(() => {
+    if (started) (named ? emailField : nameField).current?.focus();
+  }, [started, named]);
 
   // Move focus to the confirmation so a screen reader announces it.
   useEffect(() => {
@@ -34,15 +63,19 @@ export function ShareDetails({ code, first }: { code: string; first: string }) {
     setBusy(true);
     setError('');
     try {
-      await apiSend(`/api/landing/${encodeURIComponent(code)}/share`, 'POST', {
-        name: value('name'),
-        email: value('email'),
-        phone: value('phone') || undefined,
-        company: value('company') || undefined,
-        note: value('note') || undefined,
-        consent: true,
-        hp: value('hp') || undefined,
-      });
+      await apiSend(
+        `/api/landing/${encodeURIComponent(code)}/share${separate ? '?separate=1' : ''}`,
+        'POST',
+        {
+          name: value('name'),
+          email: value('email'),
+          phone: value('phone') || undefined,
+          company: value('company') || undefined,
+          note: value('note') || undefined,
+          consent: true,
+          hp: value('hp') || undefined,
+        },
+      );
       setDone(true);
       setOpen(false);
     } catch (caught) {
@@ -67,11 +100,17 @@ export function ShareDetails({ code, first }: { code: string; first: string }) {
   return (
     <section className={styles.shareCard} aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`} className={styles.shareTitle}>
-        Share your details
+        {start ? 'One more step' : 'Share your details'}
       </h2>
       {done ? (
         <p ref={confirmation} tabIndex={-1} className={styles.shareDone} role="status">
           Thank you. {first} has your details.
+        </p>
+      ) : start ? (
+        <p className={styles.shareIntro}>
+          {missing
+            ? `Add your ${missing} so ${first} knows who to reply to.`
+            : `Check your details, then send them to ${first}.`}
         </p>
       ) : (
         <>
@@ -109,8 +148,10 @@ export function ShareDetails({ code, first }: { code: string; first: string }) {
           </div>
           <label htmlFor={`${id}-name`}>Your name</label>
           <input
+            ref={nameField}
             id={`${id}-name`}
             name="name"
+            defaultValue={start?.name}
             type="text"
             autoComplete="name"
             autoCapitalize="words"
@@ -120,8 +161,10 @@ export function ShareDetails({ code, first }: { code: string; first: string }) {
           />
           <label htmlFor={`${id}-email`}>Work email</label>
           <input
+            ref={emailField}
             id={`${id}-email`}
             name="email"
+            defaultValue={start?.kind === 'email' ? start.contact : undefined}
             type="email"
             inputMode="email"
             autoComplete="email"
@@ -138,6 +181,7 @@ export function ShareDetails({ code, first }: { code: string; first: string }) {
           <input
             id={`${id}-phone`}
             name="phone"
+            defaultValue={start?.kind === 'phone' ? start.contact : undefined}
             type="tel"
             inputMode="tel"
             autoComplete="tel"
@@ -150,6 +194,7 @@ export function ShareDetails({ code, first }: { code: string; first: string }) {
           <input
             id={`${id}-company`}
             name="company"
+            defaultValue={start?.company}
             type="text"
             autoComplete="organization"
             enterKeyHint="next"
@@ -158,7 +203,14 @@ export function ShareDetails({ code, first }: { code: string; first: string }) {
           <label htmlFor={`${id}-note`}>
             What would you like to talk about? <span>(optional)</span>
           </label>
-          <textarea id={`${id}-note`} name="note" rows={3} maxLength={300} enterKeyHint="send" />
+          <textarea
+            id={`${id}-note`}
+            name="note"
+            defaultValue={start?.note}
+            rows={3}
+            maxLength={300}
+            enterKeyHint="send"
+          />
           {error ? (
             <p className={styles.shareError} role="alert">
               {error}

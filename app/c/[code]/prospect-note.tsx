@@ -1,7 +1,12 @@
 import styles from '@/app/ui-slice.module.css';
+import page from './their-page.module.css';
 import type { BusinessProfile, RepProfile } from '@/lib/db/landing';
 import { midSentence, pitchParagraphs, sentenceEnds } from '@/lib/domain/pitch';
 
+/**
+ * The three-second top: where they met, who this is for, their words. "Their words" is the topic
+ * the rep chose; without one it stays general, because nothing typed privately may show here.
+ */
 export function ProspectIntro({
   context,
   greeting = null,
@@ -18,34 +23,59 @@ export function ProspectIntro({
   tagline: string | null;
   companyLine: string;
 }) {
+  const topic = lead ? midSentence(lead) : null;
   return (
     <>
-      {/* Context first (where we met), then the greeting, then what it is about. */}
       <p className={styles.metaLine}>
         <span className={styles.signalDot} aria-hidden="true" />
-        {context}
+        <span>{context}</span>
       </p>
-      <h1
-        className={prospectFirst ? `${styles.headline} ${styles.greeting}` : styles.headline}
-        data-size={prospectFirst ? greetingSize(prospectFirst, greeting) : undefined}
-      >
-        {prospectFirst
-          ? hello(prospectFirst, greeting)
-          : lead
-            ? `About ${midSentence(lead)}`
-            : `Nice to meet you`}
+      <h1 className={page.hook} data-size={topic && topic.length > 60 ? 's' : undefined}>
+        {prospectFirst ? (
+          <span className={page.hello}>
+            {greeting ?? 'Hi'}
+            {greeting ? ', ' : ' '}
+            <bdi>{prospectFirst}</bdi>
+          </span>
+        ) : null}{' '}
+        {topic ? (
+          <>
+            About <mark dir="auto">{topic}</mark>
+          </>
+        ) : (
+          'About our conversation'
+        )}
       </h1>
-      {prospectFirst && lead ? (
-        <h2 className={styles.topicLine}>About {midSentence(lead)}</h2>
+      {/* The rep's own one-line promise, from their business profile. Nothing is made up. */}
+      {tagline ? (
+        <p className={page.answer}>
+          <bdi>{tagline}</bdi>
+        </p>
       ) : null}
-      <div className={styles.arrive}>
-        {/* The rep's own one-line promise, from their business profile. Nothing is made up. */}
-        {tagline ? <p className={styles.outcomeLine}>{tagline}</p> : null}
-        {companyLine ? <p className={styles.companyLine}>{companyLine}</p> : null}
-      </div>
-
-      <div className={styles.rule} aria-hidden="true" />
+      {companyLine ? (
+        <p className={styles.companyLine}>
+          <bdi>{companyLine}</bdi>
+        </p>
+      ) : null}
     </>
+  );
+}
+
+/** The note, on the one dark card. The caption says where it came from, never what was typed. */
+export function NotePanel({
+  first,
+  caption,
+  children,
+}: {
+  first: string;
+  caption: string | null;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className={`${styles.pitchSection} ${page.note}`} aria-label={`A note from ${first}`}>
+      {caption ? <p className={styles.sourceCaption}>{caption}</p> : null}
+      {children}
+    </section>
   );
 }
 
@@ -61,17 +91,7 @@ export function firstName(fullName: string): string {
   return fullName.trim().split(/\s+/)[0] || fullName;
 }
 
-function hello(name: string, greeting: string | null): string {
-  return greeting ? `${greeting}, ${name}` : `Hi ${name}`;
-}
-
-/** The big greeting shrinks for long names so it never runs off a phone. */
-function greetingSize(name: string, greeting: string | null): 'l' | 'm' | 's' {
-  const length = hello(name, greeting).length;
-  return length <= 7 ? 'l' : length <= 10 ? 'm' : 's';
-}
-
-function initials(fullName: string): string {
+export function initials(fullName: string): string {
   const parts = fullName.trim().split(/\s+/).filter(Boolean);
   const first = parts[0]?.[0] ?? '?';
   const last = parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? '') : '';
@@ -105,20 +125,17 @@ export function Header({
           className="border-line h-14 w-14 shrink-0 rounded-full border object-cover"
         />
       ) : (
-        <div
-          aria-hidden="true"
-          className="bg-accent-soft text-accent font-display flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-lg font-semibold"
-        >
+        <div aria-hidden="true" className="flex shrink-0 items-center justify-center rounded-full">
           {initials(rep.fullName)}
         </div>
       )}
 
       <div className="min-w-0">
-        <p className="font-display text-ink truncate text-[17px] font-semibold tracking-tight">
-          {rep.fullName}
+        <p className="text-ink truncate">
+          <bdi>{rep.fullName}</bdi>
         </p>
-        <p className="text-ink-2 truncate text-sm">
-          {titleLine(rep.title, business?.companyName ?? null)}
+        <p className="truncate">
+          <bdi>{titleLine(rep.title, business?.companyName ?? null)}</bdi>
         </p>
       </div>
       {children}
@@ -128,14 +145,16 @@ export function Header({
 
 // Aim for one short thought. Keep a brief greeting with the next sentence and
 // never truncate a long sentence just to meet the display budget.
+// A bare "good to meet you at X" is not one: it takes about a line and a half to say something.
+const MIN_SHOWN = 60;
 function splitNote(body: string[]) {
   const budget = 150;
   const shown: string[] = [];
   let length = 0;
   for (const [index, paragraph] of body.entries()) {
     if (length + paragraph.length > budget) {
-      if (length >= 36) return { shown, rest: body.slice(index) };
-      const cut = sentenceEnds(paragraph).find((end) => length + end >= 36);
+      if (length >= MIN_SHOWN) return { shown, rest: body.slice(index) };
+      const cut = sentenceEnds(paragraph).find((end) => length + end >= MIN_SHOWN);
       if (cut) {
         shown.push(paragraph.slice(0, cut));
         return { shown, rest: [paragraph.slice(cut).trim(), ...body.slice(index + 1)] };
@@ -154,7 +173,9 @@ export function Pitch({ text, signer }: { text: string; signer: string }) {
   return (
     <div className={`${styles.pitch} ${styles.arrive}`}>
       {shown.map((paragraph, index) => (
-        <p key={index}>{paragraph}</p>
+        <p key={index} dir="auto">
+          {paragraph}
+        </p>
       ))}
       {rest.length > 0 ? (
         <details className={`${styles.more} group/note`}>
@@ -163,16 +184,24 @@ export function Pitch({ text, signer }: { text: string; signer: string }) {
             <span className="hidden group-open/note:inline">Show less</span>
           </summary>
           {rest.map((paragraph, index) => (
-            <p key={index}>{paragraph}</p>
+            <p key={index} dir="auto">
+              {paragraph}
+            </p>
           ))}
         </details>
       ) : null}
       {signOff ? (
         // The rep's first name as a handwritten signature; the text stays real text.
         <p className={styles.signOff}>
-          <span className={styles.signature}>{firstName(signer)}</span>
+          <span className={styles.signature} dir="auto">
+            {firstName(signer)}
+          </span>
         </p>
       ) : null}
     </div>
   );
+}
+
+export function askLabel(first: string) {
+  return Array.from(first).length > 12 ? 'Ask' : `Ask ${first}`;
 }

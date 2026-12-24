@@ -102,7 +102,7 @@ describe('templatePitch (§16, the `failed` state)', () => {
     expect(templatePitch(base)).toContain('pick a time below');
     const noLink = templatePitch({ ...base, hasBooking: false });
     expect(noLink).not.toMatch(/pick a time|book/i);
-    expect(noLink).toContain('save my details below');
+    expect(noLink).toContain('save my details and get in touch');
   });
 
   it('references the problem the prospect actually stated', () => {

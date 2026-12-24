@@ -19,8 +19,8 @@ export function DeletionRequest() {
     return (
       <div className="grid gap-3">
         <p className="text-ink-2 text-sm">
-          Send the request from your sign-in email so your account can be verified. Your account
-          stays active until the request is processed.
+          Email {CONTACT_EMAIL} from your sign-in address so your account can be verified. Your
+          account stays active until the request is processed.
         </p>
         <a href={requestLink} className={styles.primary} ref={(link) => link?.focus()}>
           Open email draft

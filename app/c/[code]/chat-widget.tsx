@@ -1,4 +1,5 @@
 'use client';
+import { askLabel } from './prospect-note';
 
 import { useEffect, useRef, useState } from 'react';
 import { MessageCircle, Send, X } from 'lucide-react';
@@ -26,6 +27,7 @@ export function ChatWidget({
   enabled,
   preview = false,
   actions = [],
+  compact = false,
 }: {
   code: string;
   repFirstName: string;
@@ -34,6 +36,7 @@ export function ChatWidget({
   enabled: boolean;
   preview?: boolean;
   actions?: PageAction[];
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   // With the kill switch off, the panel opens on the static answer (§18.2) rather
@@ -195,11 +198,12 @@ export function ChatWidget({
               <Send className="h-4 w-4" aria-hidden="true" />
             </button>
           </form>
-          {remaining !== null && remaining > 0 ? (
-            <p className="text-ink-3 shrink-0 px-4 pb-2 text-[11px]">
-              {remaining} {remaining === 1 ? 'question' : 'questions'} left here
-            </p>
-          ) : null}
+          <p className="text-ink-3 shrink-0 px-4 pb-2 text-[12px]">
+            {remaining !== null && remaining > 0
+              ? `${remaining} ${remaining === 1 ? 'question' : 'questions'} left here. `
+              : ''}
+            For anything it can&rsquo;t answer, ask {repFirstName} to message you.
+          </p>
         </div>
       ) : null}
 
@@ -210,21 +214,23 @@ export function ChatWidget({
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={() => setOpen(true)}
-          className="border-line text-ink-2 flex min-h-12 w-full items-center justify-between gap-2 border-t py-3 text-left text-[15px]"
         >
-          <span className="flex items-center gap-2">
-            <MessageCircle className="h-4 w-4" aria-hidden="true" />
-            Questions first?
-          </span>
-          <span className="text-ink font-semibold">
-            Ask {repFirstName}&rsquo;s assistant &rarr;
-          </span>
+          {compact ? (
+            <>
+              <MessageCircle aria-hidden="true" />
+              {askLabel(repFirstName)}
+            </>
+          ) : (
+            <>
+              {' '}
+              <span>
+                <b>Ask {repFirstName}&rsquo;s assistant</b>
+                <small>Questions first?</small>
+              </span>
+              <MessageCircle className="h-5 w-5" aria-hidden="true" />
+            </>
+          )}
         </button>
-      ) : null}
-      {!open ? (
-        <p className="text-ink-3 mt-2 w-full basis-full text-[13px]">
-          For anything it can&rsquo;t answer, ask {repFirstName} to message you.
-        </p>
       ) : null}
     </>
   );
