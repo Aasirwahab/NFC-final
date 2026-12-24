@@ -659,13 +659,27 @@ begin
     update public.autopilot_sends set dispatched_at = v_now where id = p_send_id;
     return 'dispatched';
   end if;
-  -- Jobs due together can be picked up by any worker. Only the oldest meeting goes first.
+  -- Due jobs can be picked up by any worker. Send now goes first, then the oldest
+  -- meeting with a job for the current version that can run.
   if exists (
     select 1 from public.autopilot_sends q
     join public.sessions s on s.id = q.session_id and s.user_id = p_user_id
     where q.user_id = p_user_id and q.state = 'planned' and q.due_at <= v_now
       and q.due_at >= v_now - interval '3 hours'
-      and (s.registered_at, q.id) < (v_session.registered_at, v_send.id)
+      and s.status = 'active' and s.erasure_requested_at is null
+      and not q.rep_hold
+      and (q.approved_at is not null or
+           (v_settings.approved_count >= 3 and not q.counted_approval and not q.batch_review_required))
+      and (q.send_now_version is distinct from q.version, s.registered_at, q.id)
+          < (v_send.send_now_version is distinct from v_send.version, v_session.registered_at, v_send.id)
+      and exists (
+        select 1 from public.jobs j
+        where j.user_id = p_user_id and j.type = 'autopilot_send' and j.run_after <= v_now
+          and j.payload @> jsonb_build_object('send_id', q.id, 'version', q.version)
+          and (j.status = 'queued' or
+               -- Same worker lock lifetime as the jobs cron reaper.
+               (j.status = 'running' and j.locked_at >= v_now - interval '10 minutes'))
+      )
   ) then return 'paced'; end if;
   update public.autopilot_sends
      set state = 'sending', sending_at = now(), attempt_id = p_attempt_id,
@@ -1089,17 +1103,22 @@ begin
   return true;
 end $fn$;
 
--- Save a one-tap correction through the same revisioned details writer as a lead edit.
+-- Change just the saved email. The session's email trigger clears capture provenance,
+-- and the revision change lets enrichment pick up the edit through its normal lifecycle.
 create function public.autopilot_correct_address(
   p_session_id uuid, p_user_id uuid, p_kind text, p_version integer, p_old text, p_new text
 ) returns text language plpgsql security definer set search_path = public, pg_temp as $fn$
 declare
   v_session public.sessions;
   v_facts jsonb;
+  v_enabled boolean;
 begin
   perform public.lock_session_tree(p_session_id);
   v_session := public.followup_own_session(p_session_id, p_user_id);
   if v_session.id is null then return 'gone'; end if;
+  if exists (select 1 from public.deleted_session_markers
+               where session_id = p_session_id and user_id = p_user_id)
+  then raise exception 'lead_deleted' using errcode = 'P5A01'; end if;
   if not exists (select 1 from public.autopilot_sends
     where session_id = p_session_id and user_id = p_user_id and kind = p_kind
       and version = p_version and state = 'held' and reason = 'check_email' and to_email = p_old)
@@ -1112,14 +1131,24 @@ begin
     v_facts->>'prospect_email')))
   then return 'changed'; end if;
 
-  if lower(p_old) = lower(btrim(v_session.prospect_submitted_email)) then
-    update public.sessions set autopilot_ignored_submission_hash =
-      public.autopilot_address_hash(p_user_id, p_old)
-      where id = p_session_id and user_id = p_user_id;
+  select enabled into v_enabled from public.autopilot_settings
+   where user_id = p_user_id for share;
+  update public.sessions
+     set prospect_email = nullif(p_new, ''),
+         autopilot_ignored_submission_hash =
+           case when lower(p_old) = lower(btrim(prospect_submitted_email))
+                then public.autopilot_address_hash(p_user_id, p_old)
+                else autopilot_ignored_submission_hash end,
+         details_revision = details_revision + 1,
+         offline_save_id = null
+   where id = p_session_id and user_id = p_user_id;
+
+  insert into public.session_events(session_id, type) values (p_session_id, 'details_saved');
+  -- The revision trigger already queues a first message for an open, unsent lead.
+  if v_session.followup_sent_at is not null or v_session.followup_outcome is not null
+     or v_enabled is not true then
+    perform public.autopilot_queue_plan(p_session_id, p_user_id, p_kind, now());
   end if;
-  perform public.save_session_details(p_session_id, p_user_id,
-    to_jsonb(v_session) || jsonb_build_object('prospect_email', p_new), false);
-  perform public.autopilot_queue_plan(p_session_id, p_user_id, p_kind, now());
   return 'ok';
 end $fn$;
 

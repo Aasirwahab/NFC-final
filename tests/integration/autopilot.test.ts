@@ -206,7 +206,7 @@ beforeAll(async () => {
   // PGlite and the worker share the same clock. A run on a weekend is still repeatable.
   vi.setSystemTime(new Date('2026-12-21T10:00:00Z'));
   db = await createTestDb();
-  rep = await seedFixture(db, { cards: 140 });
+  rep = await seedFixture(db, { cards: 160 });
   other = await seedFixture(db, { cards: 10 });
   await connect(rep.userId);
   await connect(other.userId);
@@ -1060,7 +1060,7 @@ describe('Send now', () => {
   let before: number;
 
   beforeAll(async () => {
-    tester = await seedFixture(db, { cards: 20 });
+    tester = await seedFixture(db, { cards: 26 });
   });
   beforeEach(async () => {
     before = Date.now();
@@ -1089,6 +1089,45 @@ describe('Send now', () => {
       },
       tester.userId,
     );
+
+  it('sends on Saturday despite a stuck older Send now and an older scheduled send', async () => {
+    const scheduled = await planned();
+    const stuck = await planned();
+    const ready = await planned();
+    await db.query(
+      "update public.sessions set registered_at = now() - interval '5 minutes' where id in ($1, $2)",
+      [scheduled, stuck],
+    );
+    await dueNow(scheduled);
+    await db.query("update public.jobs set run_after = now() where payload->>'send_id' = $1", [
+      (await row(scheduled)).id,
+    ]);
+    expect(await sendNow(stuck, (await row(stuck)).version)).toBe('ok');
+    await db.query(
+      "update public.jobs set run_after = now() + interval '2 minutes' where payload->>'send_id' = $1",
+      [(await row(stuck)).id],
+    );
+    expect(await sendNow(ready, (await row(ready)).version)).toBe('ok');
+    expect(await send(ready)).toEqual({ kind: 'done', result: 'sent' });
+    expect(mails()).toBe(1);
+  });
+
+  it('gives a ready Send now priority over an older scheduled send', async () => {
+    vi.setSystemTime(new Date('2027-01-11T10:00:00Z'));
+    const older = await planned();
+    const immediate = await planned();
+    await db.query(
+      "update public.sessions set registered_at = now() - interval '5 minutes' where id = $1",
+      [older],
+    );
+    await dueNow(older);
+    await db.query("update public.jobs set run_after = now() where payload->>'send_id' = $1", [
+      (await row(older)).id,
+    ]);
+    expect(await sendNow(immediate, (await row(immediate)).version)).toBe('ok');
+    expect(await send(older)).toEqual({ kind: 'wait', seconds: 45 });
+    expect(await send(immediate)).toEqual({ kind: 'done', result: 'sent' });
+  });
 
   it('queues and sends exactly one Saturday version on double tap and counts one approval', async () => {
     const id = await planned();
@@ -2314,14 +2353,148 @@ it('uses an accepted finder work address as confirmed at plan and dispatch', asy
 });
 
 describe('email protections', () => {
-  it('holds a mistyped submitted address and applies its correction through the lead edit', async () => {
+  async function typoCorrection(id: string, userId = rep.userId) {
+    await rawPlan(id, 'first', userId);
+    const held = await row(id);
+    expect(held).toMatchObject({ state: 'held', reason: 'check_email' });
+    return {
+      p_session_id: id,
+      p_user_id: userId,
+      p_kind: 'first',
+      p_version: held.version,
+      p_old: held.to_email,
+      p_new: 'tom.smith@buildrite.com',
+    };
+  }
+
+  it('batch approves a corrected work address after masking the old visitor submission', async () => {
+    const typo = 'tom.smith@buildrite.con';
+    const id = await meet(rep, { prospect_email: typo });
+    await db.query(
+      'update public.sessions set prospect_submitted_email = $2, prospect_consent_at = now() where id = $1',
+      [id, typo],
+    );
+    const correction = await typoCorrection(id);
+    expect(await rpc('autopilot_correct_address', correction)).toBe('ok');
+    await rawPlan(id);
+    const deps = makeDeps();
+    const facts = (await store.facts(id, rep.userId, 'first'))!;
+    expect(facts.session.prospect_submitted_email).toBeNull();
+    const preview = batchPreview(facts, deps);
+    expect(preview?.email).toBe(correction.p_new);
+    const result = await reviewBatch(deps, rep.userId, [preview!], (target, snapshot) =>
+      rpc('autopilot_batch_review', {
+        p_session_id: target.sessionId,
+        p_user_id: rep.userId,
+        p_version: target.version,
+        p_snapshot: snapshot,
+        p_exclude: false,
+      }),
+    );
+    expect(result.approved.map(({ sessionId }) => sessionId)).toEqual([id]);
+    expect(result.skipped).toEqual([]);
+  });
+
+  it('corrects an offer-only card lead without requiring a topic', async () => {
+    const fixture = await seedFixture(db, { cards: 1 });
+    const { userId } = fixture;
+    await connect(userId);
+    const id = await meet(fixture, { prospect_email: 'tom.smith@buildrite.con' });
+    await db.query(
+      "update public.sessions set problems = '{}', details_completed_at = null where id = $1",
+      [id],
+    );
+    await db.query(
+      "insert into public.playbook_entries(user_id, problem, headline, is_default) values ($1, 'Scheduling', 'Get Fridays back', true)",
+      [userId],
+    );
+    expect((await store.facts(id, userId, 'first'))?.offer?.headline).toBe('Get Fridays back');
+    const correction = await typoCorrection(id, userId);
+    expect(await rpc('autopilot_correct_address', correction)).toBe('ok');
+    expect(
+      await one(
+        'select prospect_email, problems, details_completed_at from sessions where id = $1',
+        [id],
+      ),
+    ).toEqual({
+      prospect_email: correction.p_new,
+      problems: [],
+      details_completed_at: null,
+    });
+  });
+
+  it('keeps queued enrichment and records one revision, edit and replan per correction', async () => {
+    const id = await meet(rep, { prospect_email: 'tom.smith@buildrite.con' });
+    await db.query(
+      'select save_session_details(id, user_id, to_jsonb(s), true) from sessions s where id = $1',
+      [id],
+    );
+    const correction = await typoCorrection(id);
+    const counts = () =>
+      one<{ edits: number; plans: number }>(
+        `select
+        (select count(*)::int from session_events where session_id = $1::uuid and type = 'details_saved') as edits,
+        (select count(*)::int from jobs where type = 'autopilot_plan' and payload->>'session_id' = $1::text) as plans`,
+        [id],
+      );
+    const before = await counts();
+    const enrich = await one(
+      "select id, status, run_after, last_error from jobs where type = 'enrich' and session_id = $1",
+      [id],
+    );
+    expect(await rpc('autopilot_correct_address', correction)).toBe('ok');
+    expect(await rpc('autopilot_correct_address', correction)).toBe('changed');
+    expect.soft(await counts()).toEqual({ edits: before.edits + 1, plans: before.plans + 1 });
+    expect(
+      await one(
+        "select id, status, run_after, last_error from jobs where type = 'enrich' and session_id = $1",
+        [id],
+      ),
+    ).toEqual(enrich);
+    expect(
+      await one(
+        'select details_revision, enrichment_status, enrichment_last_error from sessions where id = $1',
+        [id],
+      ),
+    ).toEqual({ details_revision: 3, enrichment_status: 'queued', enrichment_last_error: null });
+    expect(
+      await one(
+        "select payload from claim_jobs('test-worker', 1, array['enrich']) where session_id = $1",
+        [id],
+      ),
+    ).toEqual({ payload: { details_revision: 3 } });
+  });
+
+  it('corrects a mistyped page contact without transferring consent or clearing suppression', async () => {
     const old = 'tom.smith@gmial.com';
     const corrected = 'tom.smith@gmail.com';
     const id = await meet(rep, { prospect_email: old, memorable_info: 'Met by the demo' });
+    const code = await store.ensurePage(id, rep.userId);
+    const visitProof = 'c'.repeat(64);
     await db.query(
-      'update public.sessions set prospect_submitted_email = $2, prospect_consent_at = now() where id = $1',
-      [id, old],
+      `update public.sessions set prospect_visit_token_hash = $2,
+         capture_email_reviewed = true, capture_email_shared_at = now() where id = $1`,
+      [id, visitProof],
     );
+    expect(
+      await rpc('save_page_contact', {
+        p_code: code,
+        p_user_id: rep.userId,
+        p_session_id: id,
+        p_answer_token_hash: 'a'.repeat(64),
+        p_visit_token_hash: visitProof,
+        p_requester_token_hash: null,
+        p_screen: false,
+        p_contact_value: old,
+        p_consent_version: CALLBACK_CONSENT_VERSION,
+        p_notify: false,
+        p_kind: null,
+        p_channel: 'email',
+        p_best_time: null,
+        p_separate: null,
+      }),
+    ).toMatchObject({ status: 'saved' });
+    expect((await store.facts(id, rep.userId, 'first'))?.session.callback_requested).toBe(true);
     const checkDomain = vi.fn(async () => 'accepts' as const);
     await rawPlan(id, 'first', rep.userId, makeDeps({ checkDomain }));
     const held = await row(id);
@@ -2341,10 +2514,17 @@ describe('email protections', () => {
     expect(await rpc('autopilot_correct_address', { ...correction, p_version: 5000 })).toBe(
       'changed',
     );
+    await rpc('autopilot_opt_out', {
+      p_user_id: rep.userId,
+      p_address_hash: held.to_hash,
+      p_address_only: true,
+    });
     expect(await rpc('autopilot_correct_address', correction)).toBe('ok');
     expect(
       await one(
-        'select prospect_email, prospect_submitted_email, memorable_info, details_revision from public.sessions where id = $1',
+        `select prospect_email, prospect_submitted_email, memorable_info, details_revision,
+           prospect_consent_at is not null as has_consent, capture_email_reviewed, capture_email_shared_at
+         from public.sessions where id = $1`,
         [id],
       ),
     ).toEqual({
@@ -2352,11 +2532,17 @@ describe('email protections', () => {
       prospect_submitted_email: old,
       memorable_info: 'Met by the demo',
       details_revision: 2,
+      has_consent: true,
+      capture_email_reviewed: false,
+      capture_email_shared_at: null,
     });
-    expect((await store.facts(id, rep.userId, 'first'))?.session.prospect_consent_at).toBeNull();
+    expect(await store.facts(id, rep.userId, 'first')).toMatchObject({
+      do_not_contact: 'opted_out',
+      session: { prospect_consent_at: null, callback_requested: false },
+    });
     await rawPlan(id, 'first', rep.userId, makeDeps({ checkDomain }));
-    expect(checkDomain).toHaveBeenCalledWith('gmail.com');
-    expect(await row(id)).toMatchObject({ reason: 'personal_address', to_email: corrected });
+    expect(checkDomain).not.toHaveBeenCalled();
+    expect(await row(id)).toMatchObject({ state: 'stopped', reason: 'opted_out' });
   });
 
   it('holds a domain without mail and waits before planning when DNS is temporarily unavailable', async () => {
@@ -2430,6 +2616,50 @@ describe('email protections', () => {
       );
     }
   });
+
+  it.each(['dead', 'backoff', 'dns_retry', 'stale worker', 'inactive', 'erased'])(
+    'does not pace a due send behind an older planned row with %s',
+    async (blocker) => {
+      const old = await meet();
+      const ready = await meet();
+      await db.query(
+        "update public.sessions set registered_at = now() - interval '5 minutes' where id = $1",
+        [old],
+      );
+      for (const id of [old, ready]) {
+        await plan(id);
+        await dueNow(id);
+      }
+      const older = await row(old);
+      await db.query(
+        `update public.jobs set run_after = now() + case
+            when $3 in ('backoff', 'dns_retry') then interval '2 minutes' else interval '-1 minute' end,
+          status = case when $3 = 'dead' then 'dead'
+                        when $3 = 'stale worker' then 'running' else 'queued' end,
+          locked_at = case when $3 = 'stale worker' then now() - interval '11 minutes' end,
+          locked_by = case when $3 = 'stale worker' then 'expired-worker' end,
+          steps = case when $3 = 'dns_retry' then '{"retriedDns":true}'::jsonb else '{}'::jsonb end
+         where type = 'autopilot_send' and payload @> jsonb_build_object('send_id', $1::uuid, 'version', $2::int)`,
+        [older.id, older.version, blocker],
+      );
+      if (blocker === 'inactive' || blocker === 'erased') {
+        // Simulate a leftover plan even though the normal session trigger stops it.
+        await db.exec('alter table public.sessions disable trigger sessions_autopilot');
+        try {
+          await db.query(
+            blocker === 'inactive'
+              ? "update public.sessions set status = 'voided' where id = $1"
+              : 'update public.sessions set erasure_requested_at = now() where id = $1',
+            [old],
+          );
+        } finally {
+          await db.exec('alter table public.sessions enable trigger sessions_autopilot');
+        }
+      }
+      expect(await send(ready)).toEqual({ kind: 'done', result: 'sent' });
+      expect(mails()).toBe(1);
+    },
+  );
 
   it('allows only the oldest due meeting into the last slot and rolls overflow to the next allowed day', async () => {
     const old = await meet();
