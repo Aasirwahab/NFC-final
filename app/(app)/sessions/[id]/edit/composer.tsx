@@ -421,7 +421,11 @@ export function Composer({
     const direct = directLinkedin && channel === 'linkedin';
     if (direct) void copyDraft();
     const popup = direct ? window.open('', '_blank') : null;
-    if (popup) popup.opener = null;
+    try {
+      if (popup) popup.opener = null;
+    } catch {
+      // Some in-app browsers refuse; the tab still works.
+    }
     let opened = false;
     try {
       await run('prepare', async () => {
@@ -439,7 +443,20 @@ export function Composer({
         } else if (popup && !popup.closed) {
           popup.location.replace(href);
           opened = true;
-          await logHandoff(id);
+          try {
+            await logHandoff(id);
+          } catch (caught) {
+            if (caught instanceof ApiError) throw caught;
+            // LinkedIn is open but we lost signal: ask again so Autopilot learns of it.
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+            try {
+              await logHandoff(id);
+            } catch {
+              setMessage(
+                'LinkedIn opened, but that was not saved. Tap again once you have signal.',
+              );
+            }
+          }
         } else {
           setReady({ key, versionId: id, until });
         }

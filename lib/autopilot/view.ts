@@ -5,7 +5,6 @@ import { leadLabel } from '@/lib/domain/lead-label';
 import { getConnection, type Connection } from '@/lib/mailbox';
 import { confirmedLinkedin } from '@/lib/followup/context';
 import { phoneHref, whatsappHref } from '@/lib/landing/contact-links';
-import { suggestedDomain } from './address';
 import type { ManualChannel } from './copy';
 import { LATE_MS } from './schedule';
 import type { SendKind } from './types';
@@ -61,13 +60,11 @@ type Row = {
 /** Waiting for a machine, or for the rep's own switch: nothing to ask the rep. */
 const QUIET = new Set(['paused', 'rep_hold']);
 
-function checking(row: Pick<Row, 'state' | 'reason' | 'to_email'>, savedEmail?: string | null) {
-  if (row.state !== 'held') return false;
-  if (row.reason === 'checking') return true;
-  // A typo fix saves the new address before the queued plan can replace the old row.
-  const domain = row.reason === 'check_email' && suggestedDomain(row.to_email);
-  return Boolean(
-    domain && row.to_email && savedEmail === row.to_email.replace(/@[^@]+$/, '@' + domain),
+/** A saved email replaces "no email" as soon as the queued plan runs. */
+function checking(row: Pick<Row, 'state' | 'reason'>, savedEmail?: string | null) {
+  return (
+    row.state === 'held' &&
+    (row.reason === 'checking' || (row.reason === 'no_email' && Boolean(savedEmail?.trim())))
   );
 }
 

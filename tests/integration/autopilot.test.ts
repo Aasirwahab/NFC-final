@@ -2391,6 +2391,21 @@ it('checks the corrected domain in the same request before offering a send', asy
   expect(mails()).toBe(0);
 });
 
+it('shows a corrected address as checking while the check is slow', async () => {
+  const id = await meet(rep, { prospect_email: 'tom.smith@gmial.com' });
+  await rawPlan(id);
+  checkRecipientDomain.mockResolvedValue('unknown');
+  expect(
+    await repAction(rep.userId, {
+      sessionId: id,
+      kind: 'first',
+      action: 'correct_email',
+      version: (await row(id)).version,
+    }),
+  ).toBe('ok');
+  expect(await row(id)).toMatchObject({ state: 'held', reason: 'checking' });
+});
+
 it.each(['composer', 'legacy dock'] as const)(
   'stops a LinkedIn first message marked sent via the %s',
   async (path) => {

@@ -1151,6 +1151,8 @@ begin
    where id = p_session_id and user_id = p_user_id;
 
   insert into public.session_events(session_id, type) values (p_session_id, 'details_saved');
+  update public.autopilot_sends set reason = 'checking', version = version + 1
+   where session_id = p_session_id and user_id = p_user_id and kind = p_kind;
   -- The revision trigger already queues a first message for an open, unsent lead.
   if v_session.followup_sent_at is not null or v_session.followup_outcome is not null
      or v_enabled is not true then

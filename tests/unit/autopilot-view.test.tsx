@@ -491,15 +491,36 @@ it('shows a single sender warning with a Copy button', () => {
   expect(html).toContain('>Copy</button>');
 });
 
+it('keeps a bad address with the rep when only the saved one was corrected', () => {
+  // The visitor's own mistyped address still wins until the rep taps the correction.
+  const { upcoming, needs } = sortSends(
+    [
+      row({
+        state: 'held',
+        reason: 'check_email',
+        due_at: null,
+        to_email: 'tom@gmial.com',
+        sessions: {
+          prospect_name: 'Tom Smith',
+          prospect_company: null,
+          prospect_email: 'tom@gmail.com',
+        },
+      }),
+    ],
+    NOW,
+  );
+  expect(upcoming).toEqual([]);
+  expect(needs).toMatchObject([{ reason: 'check_email', email: 'tom@gmial.com' }]);
+});
+
 it('shows checking rows in Going out with no send actions, even with a signed-out mailbox', () => {
   const sends = sortSends(
     [
       row({ state: 'held', reason: 'checking', due_at: null }),
       row({
         state: 'held',
-        reason: 'check_email',
+        reason: 'no_email',
         due_at: null,
-        to_email: 'tom@gmial.com',
         sessions: {
           prospect_name: 'Tom Smith',
           prospect_company: null,

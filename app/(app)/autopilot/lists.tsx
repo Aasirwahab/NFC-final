@@ -191,15 +191,34 @@ export function AutopilotLists({
           </h2>
           <ul>
             {sent.map((item) => (
-              <li key={`${item.sessionId}-${item.kind}`} className={`${signal.workRow} px-3.5`}>
-                <span>
-                  <Link href={tabHref(item.sessionId, 'follow')}>
-                    <bdi>{item.name}</bdi>
-                  </Link>
-                  <small>{item.bounced ? 'Bounced' : whenLabel(item.sentAt, now, timeZone)}</small>
-                </span>
-                {!item.bounced && (
-                  <QuietAction target={target(item)} action="bounced" label="It bounced" />
+              <li key={`${item.sessionId}-${item.kind}`}>
+                {item.bounced ? (
+                  <div className={`${signal.workRow} px-3.5`}>
+                    <span>
+                      <Link href={tabHref(item.sessionId, 'follow')}>
+                        <bdi>{item.name}</bdi>
+                      </Link>
+                      <small>Bounced</small>
+                    </span>
+                  </div>
+                ) : (
+                  <details className="px-3.5">
+                    <summary className={`${signal.workRow} cursor-pointer list-none`}>
+                      <span>
+                        <bdi>{item.name}</bdi>
+                        <small>{whenLabel(item.sentAt, now, timeZone)}</small>
+                      </span>
+                      <span className={signal.workEnd} style={{ flex: 'none' }}>
+                        Open
+                      </span>
+                    </summary>
+                    <div className="flex flex-wrap gap-2 pb-3">
+                      <Link href={tabHref(item.sessionId, 'follow')} className={signal.roundPill}>
+                        See them
+                      </Link>
+                      <QuietAction target={target(item)} action="bounced" label="It bounced" />
+                    </div>
+                  </details>
                 )}
               </li>
             ))}

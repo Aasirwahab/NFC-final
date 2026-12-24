@@ -351,3 +351,34 @@ it.each([true, false])(
     }
   },
 );
+
+it('records the LinkedIn hand-off again when the signal drops, in an app that locks the new tab', async () => {
+  const saved = { ...contacts, email: null, whatsapp: null, sms: null };
+  const popup = {
+    set opener(_: unknown) {
+      throw new Error('refused');
+    },
+    close: vi.fn(),
+    location: { replace: vi.fn() },
+  };
+  vi.stubGlobal('window', { open: () => popup });
+  vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+  vi.stubGlobal('setTimeout', (done: () => void) => queueMicrotask(done));
+  m.send
+    .mockResolvedValueOnce({ contacts: saved, ask: null })
+    .mockRejectedValueOnce(new Error('no signal'))
+    .mockResolvedValueOnce({ id: 'h' });
+  const lead = {
+    first: 'They',
+    directLinkedin: true,
+    initialChannel: 'linkedin' as const,
+    contacts: saved,
+    ai: { ...ai, linkedin: { ...ai.linkedin, body: 'Hi, good to meet you.' } },
+  };
+  button(render(lead), 'Copy & open LinkedIn')!();
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  expect(popup.location.replace).toHaveBeenCalledExactlyOnceWith(contacts.linkedin);
+  expect(popup.close).not.toHaveBeenCalled();
+  expect(m.send).toHaveBeenCalledTimes(3);
+  expect(JSON.stringify(render(lead))).toContain('Did you send it');
+});
