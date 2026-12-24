@@ -1,8 +1,12 @@
 # INSIGNAR
 
-A cardboard business card with a penny NFC sticker. The prospect taps it once and
-gets a page written for them alone — tied to the problem they described in
-conversation, with real facts about their business.
+INSIGNAR helps a rep turn a conversation into a personalized follow-up page.
+A prospect can open the page from a card or link and take the next step.
+
+**Start with [CONTRIBUTING.md](CONTRIBUTING.md)** for setup, work ownership,
+verification, handoff and release approvals. AI assistants should also read
+[AGENTS.md](AGENTS.md). Use the current PR, commit and deployment evidence for
+release status. Dated milestones below describe earlier development.
 
 Section references throughout this codebase (`§16`, `§22.4`) point into the
 project's build specification, and every decision that shaped the code is quoted
@@ -16,7 +20,7 @@ A large beta upgrade sits on stacked branches (PRs #5 to #9, on top of #1 and #2
 
 ---
 
-## Status
+## Historical phase tracker
 
 | Phase | What                                                                                                             | State                         |
 | ----- | ---------------------------------------------------------------------------------------------------------------- | ----------------------------- |
@@ -60,8 +64,11 @@ The front door (`/`) is the INSIGNAR landing page, served from `/insignar` (the 
 
 ## Getting started
 
+Use Node 24 and the lockfile procedure in [CONTRIBUTING.md](CONTRIBUTING.md).
+Skip the example copy step if local configuration already exists.
+
 ```bash
-npm install
+npm ci
 cp .env.example .env.local
 ```
 
@@ -84,7 +91,9 @@ Every schema change is a file in `supabase/migrations/`, applied with the CLI.
 it applies the change but records nothing, so the next `db push` tries to
 re-apply it and fails, and the environments quietly drift apart.
 
-The CLI is a pinned dev dependency, so no global install is needed:
+The CLI is a pinned dev dependency. The following is an operator reference.
+**Do not run this block during onboarding.** Confirm an isolated target, review
+migration drift and grants, and obtain explicit approval for each remote action.
 
 ```bash
 npx supabase login
@@ -139,8 +148,9 @@ the real project's advisors after a push.
 
 ## The four CI gates (§25.2)
 
-All four run on every merge, and all four have been verified to fail when they
-should:
+The workflow defines verification on pull requests and pushes to main.
+Confirm the actual run and conclusion for the commit under review. The fourth
+gate is pending and requires separate release evidence.
 
 1. **typecheck · lint · unit** — plus a check that `lib/db/types.ts` is in sync
    with the migrations.
@@ -272,7 +282,7 @@ Points where the spec left a choice open, or where this deviates:
   capture refuse the card's owner, signed in or recognised by the rep-device
   cookie, and are switched off in the rep's preview.
 
-## Things Zaid needs to decide or supply
+## Historical decision list · reconfirm before acting
 
 These are flagged in the code with `TODO(zaid)` and in §28 of the spec:
 
@@ -299,7 +309,7 @@ These are flagged in the code with `TODO(zaid)` and in §28 of the spec:
   the safety net for a missed kick and the reaper for a crashed worker — so a
   daily sweep means a missed job can wait up to a day.
 
-## Known gaps left for later phases
+## Historical gaps · verify against current code
 
 - **Pitch quality is unproven until a real model runs.** The prompts are written
   to the spec and the gate enforces its rules, but the prompt will need tuning
