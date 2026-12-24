@@ -63,4 +63,14 @@ Apply `20261218154500_profile_retry.sql` before deploying the retry control. Con
 
 Apply `20261222090000_offline_capture.sql` before deploying the build that saves new people on the phone. It adds deletion markers so a late save cannot bring back a deleted lead. On an approved test account, delete a lead and confirm that a late save for it returns `410 lead_deleted`. Keep the markers in place if the app build rolls back.
 
+Apply `20261222100000_match_manual_booking.sql` next, before deploying the Cal.com webhook that passes the organizer email. If the database change must roll back, first roll back the webhook to the seven-argument call, then run the migration's rollback.
+
+```sql
+drop function public.record_booking(text, text, uuid, timestamptz, text, text, text, text);
+```
+
 Apply `20261223090000_pitch_style.sql` before setting `PITCH_V14_ENABLED=true`. It adds three writing styles and an optional writing sample to rep profiles; saved tones keep their meaning. Leave the switch off until the 30-lead blind test (`scripts/pitch-v14-test.ts`) has clearly passed. To go back, turn the switch off and redeploy: the new styles then map to the nearest old tone.
+
+## Follow-up hand-off check
+
+Apply `20261224090000_check_handoff_ask.sql` before deploying the composer that sends the expected ask. The migration checks the ask under the session lock before recording a hand-off. To remove the function, roll back the app build before running the migration's rollback.

@@ -119,8 +119,18 @@ const FUNCTIONS = `    {
           p_user_id: string;
           p_details: Json;
         } & (
-          | { p_enqueue?: boolean; p_expected_revision?: never; p_offline_save_id?: never }
-          | { p_enqueue: boolean; p_expected_revision: number; p_offline_save_id: string }
+          | {
+              p_enqueue?: boolean;
+              p_expected_revision?: never;
+              p_offline_save_id?: never;
+              p_online_edit?: never;
+            }
+          | {
+              p_enqueue: boolean;
+              p_expected_revision: number;
+              p_offline_save_id: string;
+              p_online_edit?: boolean;
+            }
         );
         Returns: Database['public']['Tables']['sessions']['Row'];
       };
@@ -180,6 +190,17 @@ const FUNCTIONS = `    {
       };
       followup_handoff_open: {
         Args: { p_session_id: string; p_user_id: string };
+        Returns: string | null;
+      };
+      followup_record_handoff: {
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_version_id: string;
+          p_ask_id: string | null;
+          p_ask_channel: string | null;
+          p_ask_contact: string | null;
+        };
         Returns: string | null;
       };
       followup_set_reminder: {
@@ -432,6 +453,7 @@ const FUNCTIONS = `    {
           p_email: string | null;
           p_name: string | null;
           p_rescheduled_from: string | null;
+          p_host_email?: string;
         };
         Returns: string;
       };

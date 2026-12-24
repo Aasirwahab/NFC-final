@@ -26,7 +26,8 @@ afterEach(() => vi.clearAllMocks());
 
 it('saves a dirty carded lead with a conversation before showing Their page', async () => {
   vi.mocked(sameDraft).mockReturnValueOnce(false).mockReturnValueOnce(false);
-  vi.mocked(apiSend).mockResolvedValueOnce({});
+  const saved = Promise.withResolvers<{ session: { details_revision: number } }>();
+  vi.mocked(apiSend).mockReturnValueOnce(saved.promise);
   renderToStaticMarkup(
     <DetailsForm
       session={
@@ -55,6 +56,8 @@ it('saves a dirty carded lead with a conversation before showing Their page', as
     expect.objectContaining({ custom_problems: 'Late deliveries' }),
     expect.any(Object),
   );
+  expect(push).not.toHaveBeenCalled();
+  saved.resolve({ session: { details_revision: 1 } });
   await vi.waitFor(() => expect(push).toHaveBeenCalledWith('/sessions/capture-test/preview'));
 });
 

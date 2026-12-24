@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import signal from '../../../signal.module.css';
 import { ActiveTab } from '../lead-tabs';
 import { ApiError, apiSend } from '@/lib/http/client';
+import { openContactTab } from '@/lib/browser/open-contact';
 import { recheckRequest } from '@/lib/browser/request-recheck';
 import { channelLabels, type RequestChannel } from '@/lib/domain/prospect-requests-view';
 import { askedWarning, followupPath, type ReachOption } from '@/lib/domain/reach-by';
@@ -22,6 +23,7 @@ import { EMAIL_SUBJECT_MAX } from '@/lib/followup/composer';
 import { CONNECTION_NOTE_MAX } from '@/lib/followup/draft';
 import type { ReachTarget } from '@/lib/rep/reach';
 import { emailEntryHref } from './composer';
+import { ASK_CHANGED, useContactCheck } from './contact-check';
 
 /** The rep's edits to the drafts, per lead: kept in this tab until marked sent. */
 type Edits = { notes: Partial<Record<RequestChannel, string>>; subject: string | null };
@@ -85,8 +87,6 @@ export function withEdits(
 }
 
 const MANUAL_COPY = 'Could not copy. Select the text above and copy it yourself.';
-/** A retry within this long of the last check of the ask reuses it (keeps the tap's activation). */
-const RETRY_FRESH_MS = 15_000;
 const actionLabel: Record<RequestChannel, string> = {
   linkedin: 'Copy draft & open LinkedIn',
   whatsapp: 'Open WhatsApp',
@@ -136,11 +136,6 @@ export function ReachBy({
   const sentSheet = useRef<HTMLDialogElement>(null);
   // Where the hand-off to another app has got to; see lib/domain/sent-prompt.
   const phase = useRef<HandoffPhase>('idle');
-  /** One check of the ask at a time: a second tap while it runs does nothing. */
-  const checking = useRef(false);
-  const freshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  /** The real deadline: timers stop while the page is frozen (e.g. the rep is in LinkedIn). */
-  const freshUntil = useRef(0);
   const launchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const reachButton = useRef<HTMLButtonElement>(null);
   // One send at a time, shared by the dock and the sheet: set before any state can catch up.
@@ -161,9 +156,9 @@ export function ReachBy({
   const [doneFor, setDoneFor] = useState<{ key: string; kind: 'copied' | 'opened' } | null>(null);
   const actionKey = `${requestKey}|${channel ?? ''}`;
   const done = doneFor?.key === actionKey ? doneFor.kind : null;
-  // The ask was confirmed open moments ago, for this ask and channel: a retry may be a plain link.
-  const [freshFor, setFreshFor] = useState<string | null>(null);
-  const fresh = freshFor === actionKey;
+  const [blockedLink, setBlockedLink] = useState<string | null>(null);
+  // The "Did you send it?" sheet belongs to the lead, ask and channel that started it.
+  const [promptFor, setPromptFor] = useState<{ key: string; token: number } | null>(null);
   // Pending actions belong to the token they started under. It moves on when the lead, ask or
   // channel changes and when the dock unmounts, so an abandoned action can never copy or navigate.
   const token = useRef(0);
@@ -175,7 +170,7 @@ export function ReachBy({
     return () => {
       token.current += 1;
     };
-  }, [sessionId, actionKey, followActive]); // leaving Follow up also drops in-flight actions
+  }, [sessionId, actionKey, request?.channel, request?.contact, followActive]);
   // Coming back from the other app asks "Did you send it?", once per hand-off.
   useEffect(() => {
     const onVisibility = () => {
@@ -189,21 +184,11 @@ export function ReachBy({
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [sessionId, actionKey, followActive]);
-  useEffect(() => {
-    // Back from the other app: a link that went stale while the page was frozen goes now.
-    const expire = () => {
-      if (document.visibilityState === 'visible' && Date.now() > freshUntil.current)
-        setFreshFor(null);
-    };
-    document.addEventListener('visibilitychange', expire);
     return () => {
-      document.removeEventListener('visibilitychange', expire);
+      document.removeEventListener('visibilitychange', onVisibility);
       clearTimeout(launchTimer.current);
-      clearTimeout(freshTimer.current);
     };
-  }, []);
+  }, [sessionId, actionKey, followActive]);
   // Leaving Follow up drops a hand-off that was waiting for its return.
   useEffect(() => {
     if (followActive) return;
@@ -216,18 +201,18 @@ export function ReachBy({
   const ops = useRef(0);
   const [error, setError] = useState('');
   const [warn, setWarn] = useState(false);
-  const [seenKey, setSeenKey] = useState(requestKey);
-  if (seenKey !== requestKey) {
-    setSeenKey(requestKey);
+  const askIdentity = JSON.stringify([request?.id, request?.channel, request?.contact]);
+  const [seenAsk, setSeenAsk] = useState(askIdentity);
+  if (seenAsk !== askIdentity) {
+    setSeenAsk(askIdentity);
     // The rep's edited words survive a new or replaced ask; only the action state resets.
     setDoneFor(null);
     setBusyOp(null);
     setWarn(false);
-    setError('');
+    setBlockedLink(null);
+    setPromptFor(null);
+    if (error !== ASK_CHANGED) setError('');
   }
-  // The "Did you send it?" sheet belongs to one lead, ask and channel, and to the hand-off token it
-  // was asked under (null = closed).
-  const [promptFor, setPromptFor] = useState<{ key: string; token: number } | null>(null);
   // The rep's email subject (null = the draft's). Last state hook.
   const [subjectNote, setSubjectNote] = useState<string | null>(null);
   // Edits typed before a reload come back after hydration (the server renders the drafts).
@@ -241,8 +226,9 @@ export function ReachBy({
   function invalidateHandoff() {
     token.current += 1;
     phase.current = 'idle';
+    confirmation.invalidate();
     setDoneFor(null);
-    setFreshFor(null);
+    setBlockedLink(null);
     setPromptFor(null);
   }
   function editNote(on: RequestChannel, value: string) {
@@ -260,6 +246,27 @@ export function ReachBy({
   const draftBox = useRef<HTMLTextAreaElement>(null);
 
   const target = channel ? targets[channel] : null;
+  const confirmation = useContactCheck({
+    key:
+      followActive && request
+        ? JSON.stringify([
+            sessionId,
+            request.id,
+            request.channel,
+            request.contact,
+            channel,
+            target?.href,
+          ])
+        : null,
+    check: async () =>
+      request && (await recheckRequest({ ...request, sessionId })) ? null : ASK_CHANGED,
+    confirmed: () => setError((message) => (message.startsWith('Checking') ? '' : message)),
+    rejected: (message, refresh) => {
+      invalidateHandoff();
+      setError(message);
+      if (refresh) router.refresh();
+    },
+  });
   const text = channel ? (notes[channel] ?? target?.text ?? '') : '';
   const over = channel === 'linkedin' && text.length > CONNECTION_NOTE_MAX;
   const draftSubject = mailSubject(channel === 'email' ? target?.href : null);
@@ -289,8 +296,8 @@ export function ReachBy({
     setWarn(other);
     if (!other) sheet.current?.close();
     if (next === channel) return;
+    invalidateHandoff();
     setOverride({ key: requestKey, channel: next });
-    setDoneFor(null);
     setError('');
     saves.current = saves.current
       .then(() =>
@@ -302,56 +309,6 @@ export function ReachBy({
         () => undefined,
         () => setError('Could not save this choice. It applies until you leave this screen.'),
       );
-  }
-
-  /**
-   * The ask on screen may have been withdrawn or replaced since it was drawn. Before opening
-   * anything for it, check that this exact request is still open; if not, refresh instead. False
-   * also when the dock has moved to another ask or channel meanwhile (nothing is touched then).
-   * A confirmed request has the same contact the destination was built from (the check compares
-   * it), so the destination used is the verified one.
-   */
-  async function stillOpen(live: () => boolean): Promise<boolean> {
-    if (checking.current) return false;
-    checking.current = true;
-    try {
-      if (request && !(await recheckRequest({ ...request, sessionId }))) {
-        if (!live()) return false;
-        setFreshFor(null);
-        setError('This request has changed or was cancelled. Refreshing.');
-        router.refresh();
-        return false;
-      }
-    } catch {
-      if (live()) setError('Could not check this request. Please try again in a moment.');
-      return false;
-    } finally {
-      checking.current = false;
-    }
-    if (!live()) return false;
-    const key = actionKey;
-    freshUntil.current = Date.now() + RETRY_FRESH_MS;
-    setFreshFor(key);
-    clearTimeout(freshTimer.current);
-    freshTimer.current = setTimeout(
-      () => setFreshFor((current) => (current === key ? null : current)),
-      RETRY_FRESH_MS,
-    );
-    return true;
-  }
-
-  /** An expired retry: check the exact ask again, then reopen it (no second copy). */
-  async function reopen(url: string) {
-    const { live } = start();
-    setError('');
-    if (!(await stillOpen(live)) || !live()) return;
-    open(url);
-  }
-
-  function open(url: string) {
-    arm();
-    if (channel === 'linkedin') window.open(url, '_blank', 'noopener,noreferrer');
-    else window.location.href = url;
   }
 
   /**
@@ -373,29 +330,43 @@ export function ReachBy({
     return { captured, live: () => token.current === started };
   }
 
-  async function openLink(href: string) {
-    const { captured, live } = start();
+  function openLink(href: string) {
     setError('');
-    if (!(await stillOpen(live)) || !live()) return;
-    setDoneFor({ key: captured, kind: 'opened' });
+    if (channel === 'linkedin' || channel === 'whatsapp') {
+      if (!openContactTab(href)) {
+        setBlockedLink(href);
+        confirmation.showLink();
+        return false;
+      }
+    }
+    setBlockedLink(null);
+    confirmation.hideLink();
+    setDoneFor({ key: actionKey, kind: 'opened' });
     arm();
-    // Verified: from here a failed launch is retried with a plain link, tapped by the rep.
-    window.location.href = href;
+    if (channel !== 'linkedin' && channel !== 'whatsapp') window.location.assign(href);
+    return true;
   }
 
-  async function copyThenOpen(url: string) {
+  function handoff(href: string, copy = false) {
+    if (request && !confirmation.fresh()) {
+      setError('Checking this request…');
+      void confirmation.verify(true);
+      return;
+    }
+    if (copy) copyThenOpen(href);
+    else openLink(href);
+  }
+
+  function copyThenOpen(url: string) {
     const { captured, live } = start();
-    setError('');
     if (over) return;
-    // Nothing is copied or opened until the ask is confirmed still open. If the browser needs a
-    // fresh tap for the clipboard or the tab, the message says so and the link below is that tap.
-    if (!(await stillOpen(live))) return;
-    const copied = await copyText(text, live);
-    if (!live()) return;
-    arm();
-    window.open(url, '_blank', 'noopener,noreferrer');
-    setDoneFor({ key: captured, kind: copied ? 'copied' : 'opened' });
-    if (!copied) setError(MANUAL_COPY);
+    const copied = copyText(text, live);
+    const opened = openLink(url);
+    void copied.then((ok) => {
+      if (!live()) return;
+      if (ok && opened) setDoneFor({ key: captured, kind: 'copied' });
+      if (!ok) setError(MANUAL_COPY);
+    });
   }
 
   /** Clipboard access can be missing or refused: never let it throw out of a tap. */
@@ -412,7 +383,11 @@ export function ReachBy({
   async function copyAgain() {
     const { live } = start();
     if (over) return;
-    if (!(await stillOpen(live))) return;
+    if (request && !confirmation.fresh()) {
+      setError('Checking this request. Tap Copy again once the check finishes.');
+      void confirmation.verify(false);
+      return;
+    }
     const copied = await copyText(text, live);
     if (live()) setError(copied ? '' : MANUAL_COPY);
   }
@@ -461,6 +436,11 @@ export function ReachBy({
   }
 
   async function share() {
+    if (request && !confirmation.fresh()) {
+      setError('Checking this request. Tap Share again once the check finishes.');
+      void confirmation.verify(false);
+      return;
+    }
     sheet.current?.close();
     try {
       const outgoing = channel && editable(channel) ? text : shareText;
@@ -585,6 +565,35 @@ export function ReachBy({
         </p>
       ) : null}
 
+      {link && !showSent && !over && (request ? confirmation.offerLink : blockedLink === link) ? (
+        <a
+          href={link}
+          target={channel === 'linkedin' || channel === 'whatsapp' ? '_blank' : undefined}
+          rel="noopener noreferrer"
+          onClick={(event) => {
+            if (request && !confirmation.fresh()) {
+              event.preventDefault();
+              void confirmation.verify(true);
+              return;
+            }
+            const { live } = start();
+            if (channel === 'linkedin' && !done && blockedLink !== link)
+              void copyText(text, live).then((ok) => {
+                if (!live()) return;
+                if (ok) setDoneFor({ key: actionKey, kind: 'copied' });
+                else setError(MANUAL_COPY);
+              });
+            setError('');
+            setBlockedLink(null);
+            confirmation.hideLink();
+            setDoneFor({ key: actionKey, kind: 'opened' });
+            arm();
+          }}
+          className="underline"
+        >
+          {channel === 'linkedin' ? 'Open LinkedIn' : channel ? actionLabel[channel] : 'Open'}
+        </a>
+      ) : null}
       <div className={s.stack}>
         {idle ? (
           <p role="status" className="text-ink py-2 text-center text-sm">
@@ -622,29 +631,10 @@ export function ReachBy({
                       : `Sent you to ${channel ? channelLabels[channel] : 'the app'}. Did it open? Try again below. Tap Mark as sent once you've ${channel === 'call' ? 'called' : 'sent it'}.`}
                   </p>
                 )}
-                {link && !request ? (
-                  // No ask to go stale: a plain link that navigates in the tap itself.
-                  <a
-                    href={link}
-                    {...(channel === 'linkedin'
-                      ? { target: '_blank', rel: 'noopener noreferrer' }
-                      : {})}
-                    onClick={() => {
-                      arm();
-                    }}
-                    className="text-ink-2 inline-flex min-h-11 items-center text-sm underline"
-                  >
-                    Did it open? Try again.
-                  </a>
-                ) : link ? (
-                  // An ask: no live href to long-press. Within RETRY_FRESH_MS of the last check it
-                  // opens in the tap itself (keeps the browser's activation); later it checks first.
+                {link && (request || blockedLink !== link) ? (
                   <button
                     type="button"
-                    onClick={() => {
-                      if (fresh && Date.now() <= freshUntil.current) open(link);
-                      else void reopen(link);
-                    }}
+                    onClick={() => handoff(link)}
                     className="text-ink-2 inline-flex min-h-11 items-center text-sm underline"
                   >
                     Did it open? Try again.
@@ -666,7 +656,7 @@ export function ReachBy({
                     type="button"
                     className={`${signal.primary} w-full`}
                     disabled={over}
-                    onClick={() => void copyThenOpen(link)}
+                    onClick={() => handoff(link, true)}
                   >
                     {target?.search ? 'Copy draft & find LinkedIn' : actionLabel.linkedin}
                   </button>
@@ -678,7 +668,7 @@ export function ReachBy({
                 <button
                   type="button"
                   className={`${signal.primary} w-full`}
-                  onClick={() => void openLink(link)}
+                  onClick={() => handoff(link)}
                 >
                   {actionLabel[channel]}
                   {first !== 'They' && channel === 'call' ? (

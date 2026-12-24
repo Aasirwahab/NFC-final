@@ -1,18 +1,21 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 // Same harness as followdesk.test.tsx: components run as plain functions with hooks replaced, so
-// each test drives the tree tap by tap. Effects never run here.
+// each test drives the tree tap by tap. Tests that exercise visibility run the effects explicitly.
 const m = vi.hoisted(() => ({
   states: [] as unknown[],
   refs: [] as unknown[],
   index: 0,
   refIndex: 0,
   send: vi.fn(),
-  recheck: vi.fn(),
+  get: vi.fn(),
+  refresh: vi.fn(),
+  effects: [] as (() => void | (() => void))[],
 }));
 vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
-  useEffect: () => undefined,
+  useEffectEvent: (fn: unknown) => fn,
+  useEffect: (effect: () => void | (() => void)) => m.effects.push(effect),
   useLayoutEffect: () => undefined,
   useContext: () => 'follow',
   useState: (initial: unknown) => {
@@ -31,20 +34,22 @@ vi.mock('react', async (original) => ({
     return (m.refs[i] ??= { current: initial });
   },
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: m.refresh, push: vi.fn() }) }));
 vi.mock('@/lib/http/client', async (original) => ({
   ...(await original<typeof import('@/lib/http/client')>()),
   apiSend: m.send,
+  apiGet: m.get,
 }));
-vi.mock('@/lib/browser/request-recheck', () => ({ recheckRequest: m.recheck }));
 
 import { Composer } from '@/app/(app)/sessions/[id]/edit/composer';
 import { ReachBy } from '@/app/(app)/sessions/[id]/edit/reach-by';
+import { ASK_CHANGED, CONTACT_CHECK_MS } from '@/app/(app)/sessions/[id]/edit/contact-check';
 import { DEFAULT_FOLLOWUP_PREFS } from '@/lib/domain/followup-prefs';
 import { reachOptions } from '@/lib/domain/reach-by';
 import type { RequestChannel } from '@/lib/domain/prospect-requests-view';
 import { composerChannels, type ComposerChannel } from '@/lib/followup/composer';
 import type { ReachTarget } from '@/lib/rep/reach';
+import { ApiError } from '@/lib/http/client';
 
 type Node = {
   type?: unknown;
@@ -82,22 +87,46 @@ function deferred<T>() {
 }
 
 let data: Map<string, string>;
-let win: { location: { href: string }; open: ReturnType<typeof vi.fn>; confirm: () => boolean };
+let win: EventTarget & {
+  location: { href: string; assign: (href: string) => void };
+  open: ReturnType<typeof vi.fn>;
+  confirm: () => boolean;
+};
+let page: EventTarget & { visibilityState: string };
+let copy: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   m.states = [];
   m.refs = [];
   m.send.mockReset();
-  m.recheck.mockReset();
+  m.get.mockReset();
+  m.refresh.mockClear();
+  m.effects = [];
   data = new Map();
   vi.stubGlobal('sessionStorage', {
     getItem: (key: string) => data.get(key) ?? null,
     setItem: (key: string, value: string) => data.set(key, value),
     removeItem: (key: string) => data.delete(key),
   });
-  win = { location: { href: '' }, open: vi.fn(), confirm: () => true };
+  win = Object.assign(new EventTarget(), {
+    location: {
+      href: '',
+      assign(href: string) {
+        this.href = href;
+      },
+    },
+    open: vi.fn(),
+    confirm: () => true,
+  });
+  copy = vi.fn().mockResolvedValue(undefined);
+  page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
   vi.stubGlobal('window', win);
+  vi.stubGlobal('document', page);
+  vi.stubGlobal('navigator', { clipboard: { writeText: copy } });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 // ---- Composer: edits made while a hand-off is being prepared ----
 
@@ -126,10 +155,11 @@ const props: Parameters<typeof Composer>[0] = {
   request: null,
   timeZone: 'UTC',
 };
-function composer() {
+function composer(overrides: Partial<typeof props> = {}) {
   m.index = 0;
   m.refIndex = 0;
-  return Composer(props);
+  m.effects = [];
+  return Composer({ ...props, ...overrides });
 }
 const subjectBox = (node: unknown) =>
   find(node, (n) => n.type === 'input' && typeof n.props?.maxLength === 'number');
@@ -144,7 +174,7 @@ it('does not arm the hand-off for a message edited while it was being prepared',
   enter(textarea(composer()), 'First words');
 
   const save = deferred<{ version: string }>();
-  m.send.mockImplementationOnce(() => save.promise).mockResolvedValueOnce({ contacts });
+  m.send.mockImplementationOnce(() => save.promise).mockResolvedValueOnce({ contacts, ask: null });
   tap(composer(), 'Get Email ready');
   // The rep keeps typing while the first save is still in flight.
   enter(textarea(composer()), 'Second words');
@@ -160,7 +190,7 @@ it('does not arm the hand-off for a message edited while it was being prepared',
   expect(textarea(composer())!.props!.value).toBe('Second words');
 
   // Preparing again saves what is on screen now, with the rep's subject kept.
-  m.send.mockResolvedValueOnce({ version: 'own-2' }).mockResolvedValueOnce({ contacts });
+  m.send.mockResolvedValueOnce({ version: 'own-2' }).mockResolvedValueOnce({ contacts, ask: null });
   tap(composer(), 'Get Email ready');
   await tick();
   await tick();
@@ -170,14 +200,18 @@ it('does not arm the hand-off for a message edited while it was being prepared',
     body: 'Second words',
     subject: 'Following up',
   });
-  expect(m.send.mock.calls[3]![2]).toEqual({ action: 'handoff', versionId: 'own-2' });
+  expect(m.send.mock.calls[3]![2]).toEqual({
+    action: 'handoff',
+    versionId: 'own-2',
+    expectedAsk: null,
+  });
   expect(control(composer(), 'Open email')).toBeDefined();
 });
 
 it('drops a ready hand-off once the subject changes, and keeps the subject across channels', async () => {
   tap(composer(), 'Edit this draft');
   enter(subjectBox(composer()), 'Thanks, Sam');
-  m.send.mockResolvedValueOnce({ version: 'own-1' }).mockResolvedValueOnce({ contacts });
+  m.send.mockResolvedValueOnce({ version: 'own-1' }).mockResolvedValueOnce({ contacts, ask: null });
   tap(composer(), 'Get Email ready');
   await tick();
   await tick();
@@ -206,6 +240,7 @@ const ask = { id: 'r1', channel: 'email' as RequestChannel, contact: 'mei@exampl
 function dock(initial: RequestChannel, request: typeof ask | null = null) {
   m.index = 0;
   m.refIndex = 0;
+  m.effects = [];
   return ReachBy({
     sessionId: 's1',
     first: 'Mei',
@@ -227,22 +262,227 @@ const emailSubject = (node: unknown) =>
 
 it('never opens a draft the rep edited while the ask was being rechecked', async () => {
   const check = deferred<unknown>();
-  m.recheck.mockImplementationOnce(() => check.promise);
+  m.get.mockImplementationOnce(() => check.promise);
   tap(dock('email', ask), 'Open email');
   enter(textarea(dock('email', ask)), 'New words');
-  check.resolve({ id: 'r1' });
+  check.resolve({ requests: [ask] });
   await tick();
   expect(win.location.href).toBe('');
   expect(control(dock('email', ask), 'Mark as sent')).toBeUndefined();
+  expect(
+    find(dock('email', ask), (n) => n.type === 'a' && n.props?.href === targets.email.href),
+  ).toBeUndefined();
 
-  // The next tap opens exactly what is on screen, subject included.
-  m.recheck.mockResolvedValueOnce({ id: 'r1' });
+  // A new check offers the current draft as a link for the next gesture.
+  m.get.mockResolvedValueOnce({ requests: [ask] });
   tap(dock('email', ask), 'Open email');
   await tick();
-  expect(win.location.href).toBe(
+  expect(win.location.href).toBe('');
+  const link = find(dock('email', ask), (n) => n.type === 'a' && labelled('Open email')(n));
+  expect(link?.props?.href).toBe(
     `mailto:mei@example.com?subject=${encodeURIComponent('Good to meet you')}&body=${encodeURIComponent('New words')}`,
   );
+  const preventDefault = vi.fn();
+  (link?.props?.onClick as (event: { preventDefault: () => void }) => void)({ preventDefault });
+  expect(preventDefault).not.toHaveBeenCalled();
   expect(control(dock('email', ask), 'Mark as sent')).toBeDefined();
+});
+
+const runEffects = () => {
+  const cleanups = m.effects.map((effect) => effect());
+  return () => cleanups.forEach((cleanup) => cleanup?.());
+};
+
+it.each([
+  { label: 'withdrawn', requests: [] },
+  { label: 'changed', requests: [{ ...ask, contact: 'changed@example.com' }] },
+])('Reach by refuses a $label ask, even with a previously fresh check', async ({ requests }) => {
+  m.get.mockResolvedValueOnce({ requests: [ask] }).mockResolvedValueOnce({ requests });
+  dock('linkedin', ask);
+  const cleanup = runEffects();
+  await tick();
+  page.dispatchEvent(new Event('visibilitychange'));
+  tap(dock('linkedin', ask), 'Copy draft & open LinkedIn');
+  await tick();
+  expect(m.get).toHaveBeenCalledTimes(2);
+  expect(m.get).toHaveBeenCalledWith('/api/requests?contact=s1');
+  expect(m.refresh).toHaveBeenCalledOnce();
+  expect(JSON.stringify(dock('linkedin', ask))).toContain(ASK_CHANGED);
+  expect(win.open).not.toHaveBeenCalled();
+  expect(copy).not.toHaveBeenCalled();
+  cleanup();
+});
+
+it('Reach by checks on show and opens a fresh ask synchronously', async () => {
+  m.get.mockResolvedValue({ requests: [ask] });
+  dock('email', ask);
+  const cleanup = runEffects();
+  await tick();
+  tap(dock('email', ask), 'Open email');
+  expect(win.location.href).toBe(targets.email.href);
+  expect(m.get).toHaveBeenCalledOnce();
+  cleanup();
+});
+
+it('Reach by checks again for a different channel on the same ask', async () => {
+  m.get.mockResolvedValue({ requests: [ask] });
+  dock('email', ask);
+  const leaveEmail = runEffects();
+  await tick();
+  enter(reachRadio(dock('email', ask), 'whatsapp'), '');
+  leaveEmail();
+  const check = deferred<{ requests: (typeof ask)[] }>();
+  m.get.mockReturnValueOnce(check.promise);
+  dock('email', ask);
+  const leaveWhatsApp = runEffects();
+  await tick();
+  tap(dock('email', ask), 'Open WhatsApp');
+  expect(m.get).toHaveBeenCalledTimes(2);
+  expect(win.open).not.toHaveBeenCalled();
+  check.resolve({ requests: [ask] });
+  await tick();
+  expect(win.open).not.toHaveBeenCalled();
+  expect(
+    find(dock('email', ask), (n) => n.type === 'a' && labelled('Open WhatsApp')(n))?.props?.href,
+  ).toBe(targets.whatsapp.href);
+  leaveWhatsApp();
+});
+
+it('Reach by needs another tap after the deadline passes, even before the timer runs', async () => {
+  const time = vi.spyOn(Date, 'now').mockReturnValue(10);
+  m.get.mockResolvedValue({ requests: [ask] });
+  dock('email', ask);
+  const cleanup = runEffects();
+  await tick();
+  time.mockReturnValue(10 + CONTACT_CHECK_MS);
+  tap(dock('email', ask), 'Open email');
+  await tick();
+  expect(win.location.href).toBe('');
+  expect(m.get).toHaveBeenCalledTimes(2);
+  expect(
+    find(dock('email', ask), (n) => n.type === 'a' && labelled('Open email')(n))?.props?.href,
+  ).toBe(targets.email.href);
+  cleanup();
+});
+
+it('Reach by sets opened when the blocked popup link is tapped', async () => {
+  m.get.mockResolvedValue({ requests: [ask] });
+  dock('whatsapp', ask);
+  const cleanup = runEffects();
+  await tick();
+  tap(dock('whatsapp', ask), 'Open WhatsApp');
+  expect(win.open).toHaveBeenCalledExactlyOnceWith(targets.whatsapp.href, '_blank');
+  expect(control(dock('whatsapp', ask), 'Mark as sent')).toBeUndefined();
+  const link = find(dock('whatsapp', ask), (n) => n.type === 'a' && labelled('Open WhatsApp')(n));
+  const preventDefault = vi.fn();
+  (link?.props?.onClick as (event: { preventDefault: () => void }) => void)({ preventDefault });
+  expect(preventDefault).not.toHaveBeenCalled();
+  expect(control(dock('whatsapp', ask), 'Mark as sent')).toBeDefined();
+  cleanup();
+});
+
+it.each([
+  { label: 'withdrawn', currentAsk: null },
+  { label: 'changed', currentAsk: { ...ask, contact: 'changed@example.com' } },
+])('Composer refuses a $label ask when the page becomes visible', async ({ currentAsk }) => {
+  const current = () => composer({ request: ask, initialChannel: 'linkedin' });
+  const assigned = vi.fn();
+  Object.assign(win.location, { assign: assigned });
+  m.send
+    .mockResolvedValueOnce({ contacts, ask })
+    .mockResolvedValueOnce({ contacts, ask: currentAsk });
+  tap(current(), 'Get LinkedIn ready');
+  await tick();
+  current();
+  const cleanup = runEffects();
+  page.dispatchEvent(new Event('visibilitychange'));
+  tap(current(), 'Copy & open LinkedIn');
+  await tick();
+  expect(m.send).toHaveBeenCalledTimes(2);
+  expect(m.refresh).toHaveBeenCalledOnce();
+  expect(JSON.stringify(current())).toContain(ASK_CHANGED);
+  expect(win.open).not.toHaveBeenCalled();
+  expect(assigned).not.toHaveBeenCalled();
+  expect(copy).not.toHaveBeenCalled();
+  cleanup();
+});
+
+it('Composer sends the original ask for prepare and recording, and refreshes on rejection', async () => {
+  const current = () => composer({ request: ask, initialChannel: 'email' });
+  m.send
+    .mockResolvedValueOnce({ contacts, ask })
+    .mockRejectedValueOnce(new ApiError(409, 'ask_changed', 'ask_changed'));
+  tap(current(), 'Get Email ready');
+  await tick();
+  tap(current(), 'Open email');
+  page.visibilityState = 'hidden';
+  page.dispatchEvent(new Event('visibilitychange'));
+  await tick();
+  expect(m.send.mock.calls.map((call) => call[2])).toEqual([
+    { action: 'handoff', versionId: 'v1', expectedAsk: ask },
+    { action: 'event', kind: 'handed_off', versionId: 'v1', expectedAsk: ask },
+  ]);
+  expect(m.refresh).toHaveBeenCalledOnce();
+  expect(JSON.stringify(current())).toContain(ASK_CHANGED);
+  expect(JSON.stringify(current())).not.toContain('Did you send it');
+});
+
+it('Composer never becomes ready when prepare answers at the deadline', async () => {
+  const time = vi.spyOn(Date, 'now').mockReturnValue(10);
+  const response = deferred<unknown>();
+  m.send.mockReturnValueOnce(response.promise);
+  tap(composer(), 'Get Email ready');
+  await tick();
+  time.mockReturnValue(10 + CONTACT_CHECK_MS);
+  response.resolve({ contacts, ask: null });
+  await tick();
+  expect(control(composer(), 'Open email')).toBeUndefined();
+  expect(control(composer(), 'Get Email ready')).toBeDefined();
+});
+
+it('hides a stale fallback immediately on pageshow and checks again', async () => {
+  const time = vi.spyOn(Date, 'now').mockReturnValue(10);
+  const current = () => composer({ request: ask, initialChannel: 'linkedin' });
+  const response = deferred<unknown>();
+  m.send.mockResolvedValueOnce({ contacts, ask }).mockReturnValueOnce(response.promise);
+  tap(current(), 'Get LinkedIn ready');
+  await tick();
+  current();
+  const cleanup = runEffects();
+  tap(current(), 'Copy & open LinkedIn');
+  const fallback = () =>
+    find(current(), (n) => n.type === 'a' && n.props?.href === contacts.linkedin);
+  expect(fallback()).toBeDefined();
+  time.mockReturnValue(10 + CONTACT_CHECK_MS);
+  win.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+  expect(fallback()).toBeUndefined();
+  expect(m.send).toHaveBeenCalledTimes(2);
+  response.resolve({ contacts, ask: null });
+  await tick();
+  expect(JSON.stringify(current())).toContain(ASK_CHANGED);
+  cleanup();
+});
+
+it('Composer rechecks an expired version and offers a plain link without opening or copying', async () => {
+  const time = vi.spyOn(Date, 'now').mockReturnValue(10);
+  const current = () => composer({ request: ask, initialChannel: 'sms' });
+  const assigned = vi.fn();
+  Object.assign(win.location, { assign: assigned });
+  m.send.mockResolvedValue({ contacts, ask });
+  tap(current(), 'Get Text ready');
+  await tick();
+  time.mockReturnValue(10 + CONTACT_CHECK_MS);
+  tap(current(), 'Copy & open Messages');
+  await tick();
+  expect(m.send).toHaveBeenCalledTimes(2);
+  expect(assigned).not.toHaveBeenCalled();
+  expect(copy).not.toHaveBeenCalled();
+  const link = find(current(), (n) => n.type === 'a' && labelled('Copy & open Messages')(n));
+  expect(link?.props?.href).toBe(`sms:${contacts.sms}`);
+  const preventDefault = vi.fn();
+  (link?.props?.onClick as (event: { preventDefault: () => void }) => void)({ preventDefault });
+  expect(preventDefault).not.toHaveBeenCalled();
+  expect(copy).toHaveBeenCalledExactlyOnceWith('Hello Sam');
 });
 
 it('keeps the edited email subject when another channel is marked sent', async () => {

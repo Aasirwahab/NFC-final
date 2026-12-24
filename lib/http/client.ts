@@ -17,6 +17,7 @@ export class ApiError extends Error {
     readonly status: number,
     message: string,
     readonly code?: string,
+    readonly data?: unknown,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -152,7 +153,7 @@ async function apiFailure(response: Response, fallback: string) {
     parsed && typeof parsed === 'object' && 'error' in parsed && typeof parsed.error === 'string'
       ? parsed.error
       : undefined;
-  return new ApiError(response.status, failureMessage(parsed, fallback), code);
+  return new ApiError(response.status, failureMessage(parsed, fallback), code, parsed);
 }
 
 /** A read that has not answered in this long is not going to: polls must not hang forever. */

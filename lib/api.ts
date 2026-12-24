@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { repMayUseApp } from '@/lib/auth/approval';
 import { usesSingleApiAuth } from '@/lib/auth/single-auth-routes';
 import { getRep, type RepIdentity } from '@/lib/db/server';
+import { reportRepRouteCrash } from '@/lib/crash-report';
 
 /**
  * Shared route-handler plumbing.
@@ -44,15 +45,7 @@ export function withRep<Args extends unknown[]>(
     try {
       return await handler(rep, request, ...args);
     } catch (error) {
-      // Never leak an internal message to a client. The log keeps the detail.
-      console.error(
-        JSON.stringify({
-          event: 'route_error',
-          path: new URL(request.url).pathname,
-          userId: rep.userId,
-          error: error instanceof Error ? error.message : String(error),
-        }),
-      );
+      void reportRepRouteCrash(error, request);
       return fail('internal_error', 500);
     }
   }

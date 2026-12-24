@@ -19,10 +19,13 @@ import type { RepIdentity } from '@/lib/db/server';
 import { requestTiming, timed } from '@/lib/telemetry/server';
 import { OFFLINE_OWNER_HEADER } from '@/lib/offline/contract';
 
-const offlineSave = z.object({
+const revisionedSave = z.object({
   expected_revision: z.int().min(0).max(2_147_483_646),
   save_id: z.uuid(),
 });
+
+const EDIT_FIELDS =
+  'details_revision, prospect_name, prospect_company, prospect_email, prospect_phone, prospect_website, linkedin_url, niche, problems, custom_problems, memorable_info';
 
 async function missingSession(db: ReturnType<typeof serviceClient>, id: string, owner: string) {
   // Fast lookups can miss a session before the write RPC is reached. Check the
@@ -97,12 +100,20 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
 
   timer?.step('validate');
   const body = await readJson(request);
-  const envelope = z.object({ offline: z.unknown().optional() }).safeParse(body);
+  const envelope = z
+    .object({ offline: z.unknown().optional(), edit: revisionedSave.optional() })
+    .safeParse(body);
   const metadata = envelope.data?.offline;
-  const offline = owner !== null ? offlineSave.safeParse(metadata).data : undefined;
-  if ((owner !== null && !offline) || (owner === null && metadata !== undefined)) {
+  const edit = envelope.data?.edit;
+  const offline = owner !== null ? revisionedSave.safeParse(metadata).data : undefined;
+  if (
+    !envelope.success ||
+    (owner !== null && (!offline || edit)) ||
+    (owner === null && metadata !== undefined)
+  ) {
     return fail('invalid_request', owner === null ? 400 : 422);
   }
+  const operation = offline ?? edit;
   const parsed = sessionDetailsSchema.safeParse(body);
   let details = parsed.success ? parsed.data : null;
   const db = serviceClient();
@@ -151,7 +162,7 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
 
     // Replays and conflicts go straight to the locked RPC without spending
     // another enrichment allowance. The RPC still validates the live revision.
-    if (!offline) {
+    if (!operation) {
       // Read the job and the rep's session in one query. An identical retry of
       // a paid revision needs no write, so it cannot race an edit into a free revision.
       const { data: existing, error: existingError } = await db
@@ -184,9 +195,9 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
       }
     }
     if (
-      !offline ||
-      (live.details_revision === offline.expected_revision &&
-        (offline.expected_revision !== 0 || !live.details_completed_at))
+      !operation ||
+      (live.details_revision === operation.expected_revision &&
+        (edit || operation.expected_revision !== 0 || !live.details_completed_at))
     ) {
       // A denial still saves the details and lets the page fall back to its template.
       timer?.step('budget');
@@ -204,11 +215,12 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
   const saveDetails = () =>
     db.rpc(
       'save_session_details',
-      offline
+      operation
         ? {
             ...detailsArgs,
-            p_expected_revision: offline.expected_revision,
-            p_offline_save_id: offline.save_id,
+            p_expected_revision: operation.expected_revision,
+            p_offline_save_id: operation.save_id,
+            ...(edit ? { p_online_edit: true } : {}),
           }
         : detailsArgs,
     );
@@ -220,7 +232,20 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
 
   if (error) {
     if (error.code === 'P5A01') return fail('lead_deleted', 410);
-    if (error.code === 'P5A03') return fail('lead_changed', 409);
+    if (error.code === 'P5A03') {
+      if (!edit) return fail('lead_changed', 409);
+      const { data: current, error: readError } = await db
+        .from('sessions')
+        .select(EDIT_FIELDS)
+        .eq('id', id)
+        .eq('user_id', rep.userId)
+        .eq('status', 'active')
+        .is('erasure_requested_at', null)
+        .maybeSingle();
+      if (readError) throw new Error('Could not read the current edit');
+      if (!current) return missingSession(db, id, rep.userId);
+      return fail('lead_changed', 409, { current });
+    }
     if (error.code === 'P0001' && error.message === 'details_missing') {
       return fail('invalid_request', offline ? 422 : 400, {
         issues: [{ path: 'custom_problems', message: CONVERSATION_REQUIRED }],

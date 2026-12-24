@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
 }));
 vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
+  useEffectEvent: (fn: unknown) => fn,
   useEffect: () => undefined,
   useLayoutEffect: () => undefined,
   useContext: () => 'follow',
@@ -131,7 +132,7 @@ it('customises the suggested body and subject, then saves them as the rep’s ow
   expect(m.send).not.toHaveBeenCalled();
   expect(data.get('followup-own:s:email')).toContain('Following up from the expo');
 
-  m.send.mockResolvedValueOnce({ version: 'own-9' }).mockResolvedValueOnce({ contacts });
+  m.send.mockResolvedValueOnce({ version: 'own-9' }).mockResolvedValueOnce({ contacts, ask: null });
   tap(composer(), 'Get Email ready');
   await tick();
   expect(m.send.mock.calls[0]![2]).toEqual({
@@ -140,7 +141,11 @@ it('customises the suggested body and subject, then saves them as the rep’s ow
     body: 'Hello Sam, edited by me',
     subject: 'Following up from the expo',
   });
-  expect(m.send.mock.calls[1]![2]).toEqual({ action: 'handoff', versionId: 'own-9' });
+  expect(m.send.mock.calls[1]![2]).toEqual({
+    action: 'handoff',
+    versionId: 'own-9',
+    expectedAsk: null,
+  });
   // Ready, not sent: the rep still has to tap to open their own app.
   expect(m.send).toHaveBeenCalledTimes(2);
   const open = find(composer(), (n) => n.type === 'button' && n.props?.children === 'Open email');
@@ -151,7 +156,7 @@ it('keeps saved words when switching channel and back', async () => {
   data.set('followup-own:s:whatsapp', JSON.stringify({ body: 'WhatsApp words', subject: '' }));
   tap(composer({ initialChannel: 'sms' }), 'My own words');
   enter(textarea(composer({ initialChannel: 'sms' })), 'SMS words');
-  m.send.mockResolvedValueOnce({ version: 'own-1' }).mockResolvedValueOnce({ contacts });
+  m.send.mockResolvedValueOnce({ version: 'own-1' }).mockResolvedValueOnce({ contacts, ask: null });
   tap(composer({ initialChannel: 'sms' }), 'Get Text ready');
   await tick();
   // Saved on the server, so the tab copy was cleared: a switch must not lose it.

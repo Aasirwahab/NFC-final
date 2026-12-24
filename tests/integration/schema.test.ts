@@ -305,6 +305,7 @@ describe('migrations', () => {
       'record_chat_turn',
       'answer_chat_question',
       'record_booking',
+      'record_booking',
       'confirm_prospect_website',
       'requeue_enrichment',
       'queue_event_digests',
@@ -324,6 +325,20 @@ describe('migrations', () => {
     );
     expect(rows.filter((r) => !r.ok).map((r) => r.fn)).toEqual([]);
     expect(rows.map((r) => r.fn).sort()).toEqual(rpcs.sort());
+    const overload = 'public.record_booking(text,text,uuid,timestamptz,text,text,text,text)';
+    const grants = await db.query(
+      `select has_function_privilege('service_role', $1::regprocedure, 'execute') as service,
+              has_function_privilege('anon', $1::regprocedure, 'execute') as anon,
+              has_function_privilege('authenticated', $1::regprocedure, 'execute') as authenticated,
+              exists (
+                select 1 from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) acl
+                 where p.oid = $1::regprocedure and acl.grantee = 0 and acl.privilege_type = 'EXECUTE'
+              ) as public`,
+      [overload],
+    );
+    expect(grants.rows).toEqual([
+      { service: true, anon: false, authenticated: false, public: false },
+    ]);
   });
 
   it('evaluate auth.uid() once per query in every policy (Supabase lint 0003)', async () => {

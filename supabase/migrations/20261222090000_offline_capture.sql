@@ -213,7 +213,9 @@ as $fn$
   select public.create_rep_lead(p_session_id, p_rep_id, null);
 $fn$;
 
-CREATE OR REPLACE FUNCTION public.save_session_details(p_session_id uuid, p_user_id uuid, p_details jsonb, p_enqueue boolean, p_expected_revision integer, p_offline_save_id uuid)
+drop function if exists public.save_session_details(uuid, uuid, jsonb, boolean, integer, uuid);
+
+CREATE OR REPLACE FUNCTION public.save_session_details(p_session_id uuid, p_user_id uuid, p_details jsonb, p_enqueue boolean, p_expected_revision integer, p_offline_save_id uuid, p_online_edit boolean default false)
  RETURNS sessions
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -239,7 +241,7 @@ begin
     raise exception 'session_not_found' using errcode = 'P0002';
   end if;
 
-  -- Offline updates carry the last acknowledged server revision, beginning at zero.
+  -- Revisioned saves carry the last acknowledged server revision.
   -- An identical operation may have committed even if its response was lost.
   if p_expected_revision is not null then
     if v_session.offline_save_id = p_offline_save_id
@@ -247,7 +249,7 @@ begin
       return v_session;
     end if;
     if v_session.details_revision <> p_expected_revision
-       or (p_expected_revision = 0 and v_session.details_completed_at is not null) then
+       or (not coalesce(p_online_edit, false) and p_expected_revision = 0 and v_session.details_completed_at is not null) then
       raise exception 'lead_changed' using errcode = 'P5A03';
     end if;
   end if;
@@ -323,8 +325,8 @@ begin
 
   return v_session;
 end $function$;
-revoke execute on function public.save_session_details(uuid, uuid, jsonb, boolean, integer, uuid) from public, anon, authenticated;
-grant execute on function public.save_session_details(uuid, uuid, jsonb, boolean, integer, uuid) to service_role;
+revoke execute on function public.save_session_details(uuid, uuid, jsonb, boolean, integer, uuid, boolean) from public, anon, authenticated;
+grant execute on function public.save_session_details(uuid, uuid, jsonb, boolean, integer, uuid, boolean) to service_role;
 
 create or replace function public.save_session_details(
   p_session_id uuid, p_user_id uuid, p_details jsonb, p_enqueue boolean default true
@@ -500,6 +502,8 @@ as $fn$
           and not exists (
             select 1 from public.bookings b
              where b.session_id = s.id and b.status in ('confirmed', 'rescheduled')
+             and (b.provider <> 'manual'
+                  or greatest(b.starts_at, b.created_at) >= p_now - make_interval(months => p_months))
           )
         )
   );

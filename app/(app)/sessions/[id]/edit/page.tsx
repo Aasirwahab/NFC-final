@@ -39,7 +39,6 @@ import { draftForChannel } from '@/lib/followup/draft';
 import { requestChannels, type RequestChannel } from '@/lib/domain/prospect-requests-view';
 import { MarkBooked } from './mark-booked';
 import { formatInZone } from '@/lib/booking/upcoming';
-import { parseBookingUrl } from '@/lib/booking/link';
 import { isUuid } from '@/lib/domain/ids';
 import {
   boardDateContext,
@@ -157,6 +156,7 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
       .select('id, provider, starts_at, created_at')
       .eq('session_id', id)
       .in('status', ['confirmed', 'rescheduled'])
+      .order('provider')
       .order('created_at')
       .limit(1),
     // Also supply the next actionable name after a confirmed send.
@@ -182,10 +182,7 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
     : session.registered_by === 'manual'
       ? 'Linked'
       : `Linked ${relativeTime(session.registered_at, now)}`;
-  // Cal.com tells us about its own bookings. Anyone else (or no link) marks a lead booked by hand.
   const activeBooking = bookings?.[0] ?? null;
-  const linkKind = parseBookingUrl(profile?.booking_url)?.kind;
-  const showBooking = linkKind !== 'cal' || activeBooking?.provider === 'manual';
   const booked = activeBooking
     ? {
         id: activeBooking.id,
@@ -275,8 +272,9 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
     firstUsable(order, (c) => !!targets[c].href && !targets[c].search) ??
     (fallback === 'call' && !targets.call.href ? (order[0] ?? null) : fallback);
   const composerOrder = order.map(toComposerChannel).filter((c): c is ComposerChannel => !!c);
+  const canContact = session.status === 'active' && session.followup_outcome !== 'dropped';
   const reach =
-    composerState && composerContactsFor ? (
+    session.status === 'active' && composerState && composerContactsFor ? (
       <Composer
         key={id}
         sessionId={id}
@@ -325,16 +323,16 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
         closed={
           session.followup_outcome === 'replied'
             ? 'replied'
-            : session.followup_outcome === 'dropped'
+            : !canContact
               ? 'dropped'
               : activeBooking
                 ? 'booked'
                 : null
         }
-        request={ask ? { id: ask.id } : null}
+        request={ask ? { id: ask.id, channel: ask.channel, contact: ask.contact } : null}
         timeZone={timezone}
       />
-    ) : session.details_completed_at ? (
+    ) : canContact && session.details_completed_at ? (
       <ReachBy
         key={id}
         sessionId={id}
@@ -414,7 +412,9 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
       photo={facts?.usedForPitch ? facts.facts.photoUrl : null}
       live={steps[1]?.reached}
       pitch={resolved ? shownPitch(resolved) : session.rep_pitch || session.generated_pitch}
-      requests={<ProspectRequestInbox initial={requests} sessionId={id} showAbove={1} />}
+      requests={
+        canContact && <ProspectRequestInbox initial={requests} sessionId={id} showAbove={1} />
+      }
       activity={<PageActivity session={session} userId={rep.userId} timezone={timezone} />}
       folds={
         <>
@@ -449,7 +449,7 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
         </>
       }
       lead={lead}
-      booking={showBooking ? <MarkBooked sessionId={id} booked={booked} /> : null}
+      booking={<MarkBooked sessionId={id} booked={booked} />}
       hot={hot}
       initialTab={initialTab}
       recoverySearch={recovery === 'linkedin' || recovery === 'searched'}

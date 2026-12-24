@@ -61,6 +61,7 @@ vi.mock('@/lib/http/client', { spy: true });
 const photo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'fictional.jpg', {
   type: 'image/jpeg',
 });
+const savedEdit = (revision = 1) => ({ session: { details_revision: revision } });
 
 function draw<T>(component: () => T): T {
   let result!: T;
@@ -446,11 +447,41 @@ function liveForm(
   }
   const unmount = () => effects.forEach(({ cleanup }) => cleanup?.());
   const scanner = () => nodes().find(({ props }) => typeof props.onScan === 'function')!.props;
-  return { nodes, click, edit, scan, doc, write, focus, unmount, scanner };
+  const refresh = (next: Partial<Row<'sessions'>>) => {
+    Object.assign(extra, next);
+    nodes();
+  };
+  return { nodes, click, edit, scan, doc, write, focus, unmount, scanner, refresh };
 }
 
+it.each([false, true])('handles refreshed Details with unsaved edits: %s', async (dirty) => {
+  vi.mocked(apiSend).mockResolvedValue(savedEdit(4));
+  const rep = liveForm({
+    details_completed_at: '2026-12-10T09:00:00Z',
+    details_revision: 2,
+    prospect_email: 'old@example.test',
+  });
+  rep.nodes();
+  if (dirty) rep.edit('email', 'typed@example.test');
+  rep.refresh({ details_revision: 3, prospect_email: 'other-device@example.test' });
+  rep.edit('company', 'New Company');
+  rep.click('Save');
+  await Promise.resolve();
+  expect(apiSend).toHaveBeenCalledWith(
+    expect.any(String),
+    'PATCH',
+    expect.objectContaining({
+      prospect_company: 'New Company',
+      prospect_email: dirty ? 'typed@example.test' : 'other-device@example.test',
+      edit: { expected_revision: dirty ? 2 : 3, save_id: expect.any(String) },
+    }),
+    expect.any(Object),
+  );
+  rep.unmount();
+});
+
 it('asks once per save attempt and keeps the no-contact message after further edits', async () => {
-  vi.mocked(apiSend).mockResolvedValue({});
+  vi.mocked(apiSend).mockResolvedValue(savedEdit());
   const rep = liveForm({ prospect_name: 'Ada Example', prospect_website: 'ada.example' });
   rep.click('Save');
   expect(
@@ -477,15 +508,16 @@ it.each([
   { prospect_submitted_email: 'ada@example.com' },
   { prospect_submitted_phone: '+44 7700 900123' },
 ])('saves without prompting when the prospect supplied a channel', (submitted) => {
-  vi.mocked(apiSend).mockResolvedValue({});
+  vi.mocked(apiSend).mockResolvedValue(savedEdit());
   liveForm({ prospect_name: 'Ada Example', ...submitted }).click('Save');
   expect(apiSend).toHaveBeenCalledTimes(1);
 });
 
 it('saves a reconciled contact QR and sends newer typing only after the first PATCH answers', async () => {
-  const first = Promise.withResolvers<object>();
-  vi.mocked(apiSend).mockReturnValueOnce(first.promise).mockResolvedValue({});
+  const first = Promise.withResolvers<ReturnType<typeof savedEdit>>();
+  vi.mocked(apiSend).mockReturnValueOnce(first.promise).mockResolvedValue(savedEdit(9));
   const rep = liveForm({
+    details_revision: 7,
     prospect_name: 'Ada Example',
     memorable_info: 'Fictional note',
   });
@@ -508,6 +540,7 @@ it('saves a reconciled contact QR and sends newer typing only after the first PA
     '/api/sessions/fictional-scan',
     'PATCH',
     {
+      edit: { expected_revision: 7, save_id: expect.any(String) },
       prospect_name: 'Ada Example',
       prospect_company: 'Example Co',
       prospect_email: 'ada@example.com',
@@ -528,16 +561,25 @@ it('saves a reconciled contact QR and sends newer typing only after the first PA
     'Updated Example Co',
   );
   expect(apiSend).toHaveBeenCalledTimes(1);
-  first.resolve({});
+  first.resolve(savedEdit(8));
   await first.promise;
   expect(scanner().linkedinSaved).toBe(true);
   expect(apiSend).toHaveBeenNthCalledWith(
     2,
     '/api/sessions/fictional-scan',
     'PATCH',
-    expect.objectContaining({ prospect_company: 'Updated Example Co', linkedin_url: profile }),
+    expect.objectContaining({
+      prospect_company: 'Updated Example Co',
+      linkedin_url: profile,
+      edit: { expected_revision: 8, save_id: expect.any(String) },
+    }),
     expect.any(Object),
   );
+  expect(vi.mocked(apiSend).mock.calls[1]![2]).not.toMatchObject({
+    edit: {
+      save_id: (vi.mocked(apiSend).mock.calls[0]![2] as { edit: { save_id: string } }).edit.save_id,
+    },
+  });
 });
 
 it('asks about a different link from a second quick scan without automatically saving it', async () => {
@@ -550,7 +592,7 @@ it('asks about a different link from a second quick scan without automatically s
   expect(
     rep.nodes().some(({ props }) => String(props['aria-label']).includes('Keep my linkedin')),
   ).toBe(true);
-  first.resolve({});
+  first.resolve(savedEdit());
   await first.promise;
   rep.nodes();
   expect(apiSend).toHaveBeenCalledTimes(1);
@@ -638,7 +680,7 @@ it('warns immediately if the phone refuses access to drafts', () => {
 
 it('queues the new details from a second scan of the same link during the first save', async () => {
   const first = Promise.withResolvers<object>();
-  vi.mocked(apiSend).mockReturnValueOnce(first.promise).mockResolvedValue({});
+  vi.mocked(apiSend).mockReturnValueOnce(first.promise).mockResolvedValue(savedEdit());
   const rep = liveForm();
   await rep.scan({ kind: 'linkedin', url: profile });
   await rep.scan({
@@ -647,7 +689,7 @@ it('queues the new details from a second scan of the same link during the first 
     linkedin: profile,
   });
   expect(apiSend).toHaveBeenCalledTimes(1);
-  first.resolve({});
+  first.resolve(savedEdit());
   await first.promise;
   rep.nodes();
   expect(apiSend).toHaveBeenNthCalledWith(
@@ -663,12 +705,12 @@ it.each(['linkedin', 'quick-note'])(
   'does not chain after editing %s during a QR save',
   async (id) => {
     const first = Promise.withResolvers<object>();
-    vi.mocked(apiSend).mockReturnValueOnce(first.promise).mockResolvedValue({});
+    vi.mocked(apiSend).mockReturnValueOnce(first.promise).mockResolvedValue(savedEdit());
     const rep = liveForm();
     await rep.scan({ kind: 'linkedin', url: profile });
     rep.edit(id, id === 'linkedin' ? otherProfile : 'Fictional topic');
     rep.nodes();
-    first.resolve({});
+    first.resolve(savedEdit());
     await first.promise;
     expect(rep.nodes().some(({ props }) => String(props.children).includes('not saved yet'))).toBe(
       true,
@@ -705,21 +747,21 @@ it('keeps a short QR link for the rep to check without uploading or saving', asy
 });
 
 it('clears the draft written during an automatic save after the server answers', async () => {
-  const first = Promise.withResolvers<object>();
+  const first = Promise.withResolvers<ReturnType<typeof savedEdit>>();
   vi.mocked(apiSend).mockReturnValueOnce(first.promise);
   const rep = liveForm();
   await rep.scan({ kind: 'linkedin', url: profile });
   vi.advanceTimersByTime(400);
   const key = 'insignar:draft:fictional-scan';
   expect(window.localStorage.getItem(key)).toContain(profile);
-  first.resolve({});
+  first.resolve(savedEdit());
   await first.promise;
   rep.nodes();
   expect(window.localStorage.getItem(key)).toBeNull();
 });
 
 it('does not repeat the no-contact question when retrying an approved save', async () => {
-  vi.mocked(apiSend).mockRejectedValueOnce(new NetworkError(false)).mockResolvedValue({});
+  vi.mocked(apiSend).mockRejectedValueOnce(new NetworkError(false)).mockResolvedValue(savedEdit());
   const rep = liveForm({ prospect_name: 'Ada Example' });
   rep.click('Save');
   rep.click('Save anyway');
@@ -751,7 +793,7 @@ it('asks for a name before automatically saving a QR link', async () => {
 });
 
 it.each([true, false])('checks eligibility again on reconnect (topic added: %s)', async (topic) => {
-  vi.mocked(apiSend).mockRejectedValueOnce(new NetworkError(false)).mockResolvedValue({});
+  vi.mocked(apiSend).mockRejectedValueOnce(new NetworkError(false)).mockResolvedValue(savedEdit());
   const rep = liveForm();
   await rep.scan({ kind: 'linkedin', url: profile });
   expect(rep.scanner().linkedinNotice).toBe('No signal. LinkedIn is on this phone.');
@@ -832,7 +874,7 @@ it('shows the short link host in the check link', async () => {
 });
 
 it('warns if clearing the draft fails after a successful save', async () => {
-  vi.mocked(apiSend).mockResolvedValue({});
+  vi.mocked(apiSend).mockResolvedValue(savedEdit());
   const rep = liveForm({ prospect_email: 'ada@example.com' });
   rep.nodes();
   vi.spyOn(window.localStorage, 'removeItem').mockImplementation(() => {
@@ -881,7 +923,7 @@ it('saves in place without changing the address', async () => {
   const rep = liveForm({ prospect_email: 'qa@example.org' });
   const history = { pushState: vi.fn(), replaceState: vi.fn() };
   Object.assign(window, { history });
-  vi.mocked(apiSend).mockResolvedValueOnce({});
+  vi.mocked(apiSend).mockResolvedValueOnce(savedEdit());
   rep.click('Save');
   await Promise.resolve();
   expect(advanceRun).toHaveBeenCalledWith('fictional-scan', 'Ada Example');

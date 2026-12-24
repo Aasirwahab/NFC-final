@@ -87,3 +87,15 @@ it('records each search provider and reason even when email is unavailable', asy
     'serper:http_402',
   ]);
 });
+
+it('groups crash repeats by class, route and release', async () => {
+  const crash = { class: 'TypeError', route: '/c/[code]', release: 'abcdef123456', count: 1 };
+  await alert('browser_crash', crash);
+  await alert('browser_crash', crash);
+  await alert('browser_crash', { ...crash, route: '/sessions/[id]/edit' });
+  expect(m.rpc.mock.calls.map(([, fields]) => fields.p_key)).toEqual([
+    'TypeError:abcdef123456:/c/[code]',
+    'TypeError:abcdef123456:/c/[code]',
+    'TypeError:abcdef123456:/sessions/[id]/edit',
+  ]);
+});
