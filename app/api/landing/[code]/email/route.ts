@@ -10,8 +10,8 @@ import { isValidCode, normaliseCode } from '@/lib/domain/codes';
 import { emailConfigured, sendEmail } from '@/lib/email/mailer';
 import { offerEmail } from '@/lib/email/offer-email';
 import { checkRateLimit, clientIp } from '@/lib/security/rate-limit';
-import { noStore, spendContactBucket } from '@/lib/landing/contact';
-import { pageContact } from '@/lib/landing/page-contact';
+import { noStore, spendContactBucket, queueContactAlert } from '@/lib/landing/contact';
+import { pageContact, startCardAlert } from '@/lib/landing/page-contact';
 import { OFFER_CONSENT_VERSION, CALLBACK_CONSENT_VERSION } from '@/lib/landing/capture-view';
 
 export const dynamic = 'force-dynamic';
@@ -89,7 +89,7 @@ export async function POST(request: Request, context: { params: Promise<{ code: 
     db,
     jar,
     { code, userId, sessionId, screen: Boolean(resolved.screenQr) },
-    { contact: email, consentVersion },
+    { contact: email, consentVersion, deferAlert: copy },
   );
   if (error || !data) return fail('unavailable', 503);
   if (data.status === 'gone') return miss();
@@ -105,27 +105,35 @@ export async function POST(request: Request, context: { params: Promise<{ code: 
     });
     sent = result === 'sent';
   } catch {
-    // The contact is already saved. Never ask for a second submission.
+    // The contact is already saved.
   }
+  let recorded = false;
+  const attached = sessionId && data.status === 'saved';
   try {
-    if (sessionId && data.status === 'saved') {
+    if (attached) {
+      if (!data.consent_at) throw new Error('Missing submission time');
       const { error } = await db.from('session_events').insert({
         session_id: sessionId,
         type: sent ? 'page_emailed' : 'page_email_failed',
+        meta: { consent_at: data.consent_at },
       });
       if (error) throw error;
-    } else if (!sent && data.id) {
-      const { error } = await db
-        .from('card_leads')
-        .update({ note: 'Copy not sent. Please email the visitor.' })
-        .eq('id', data.id)
-        .eq('user_id', userId)
-        .select('id')
-        .maybeSingle();
-      if (error) throw error;
+      recorded = true;
+    } else {
+      const result = await db.rpc('finish_card_copy', {
+        p_code: code,
+        p_user_id: userId,
+        p_id: data.id ?? null,
+        p_email: email,
+        p_sent: sent,
+      });
+      if (result.error || !result.data) throw new Error('Copy outcome missing');
+      recorded = true;
+      startCardAlert();
     }
   } catch {
     console.error('Could not record offer delivery outcome');
   }
-  return json({ sent }, noStore);
+  if (attached) await queueContactAlert(sessionId, userId);
+  return json(sent ? { sent } : { sent, recorded }, noStore);
 }

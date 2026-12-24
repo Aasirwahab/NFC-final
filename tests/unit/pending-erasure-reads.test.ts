@@ -114,3 +114,32 @@ it('collapses multi-channel drafts to one legacy channel per lead when the compo
     { sessionId: 's2', channel: 'email', text: 'Email' },
   ]);
 });
+
+import { productionNotifyCardLeadDeps } from '@/lib/notify/card-lead-deps';
+import { contactAlertEmail } from '@/lib/email/contact-alert';
+it('still alerts a separate contact during source removal', async () => {
+  state.rows.card_leads = {
+    user_id: 'u1',
+    sessions: null,
+    source: pending,
+    email: 'visitor@example.com',
+  };
+  expect(await productionNotifyCardLeadDeps().load('l')).toMatchObject({
+    email: 'visitor@example.com',
+  });
+});
+it('includes the failed copy for this submission in both alert formats', async () => {
+  const consent = '2026-12-24T12:00:00Z';
+  state.rows.sessions = {
+    ...pending,
+    erasure_requested_at: null,
+    prospect_submitted_email: 'visitor@example.com',
+    prospect_consent_at: consent,
+  };
+  state.rows.session_events = { id: 'failure', type: 'page_email_failed' };
+  const data = await productionNotifyContactDeps().load('s1', 'contact');
+  const mail = contactAlertEmail({ ...data!, sessionUrl: 'https://x' });
+  for (const part of [mail.text, mail.html])
+    expect(part).toContain('Copy not sent. Please email the visitor.');
+  expect(state.calls).toContainEqual(['session_events', 'eq', 'meta->>consent_at', consent]);
+});

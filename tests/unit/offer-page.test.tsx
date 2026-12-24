@@ -88,7 +88,8 @@ import { OfferPage } from '@/app/c/[code]/offer-page';
 import { emailReceipt } from '@/app/c/[code]/offer-actions';
 vi.mock('@/app/c/[code]/visit-mark', () => ({ VisitMark: () => <span>visit marker</span> }));
 it('confirms a saved address without promising delivery already happened', () => {
-  expect(emailReceipt('Alex', false)).toBe('Alex has your email and will send it.');
+  expect(emailReceipt('Alex', false)).toBe('Please try again later.');
+  expect(emailReceipt('Alex', false, true)).toBe('Alex has your email and will send it.');
 });
 it('skips visit recording on sessionless portfolios', () => {
   expect(

@@ -1,6 +1,9 @@
 -- BEGIN ROLLBACK
+-- drop function public.finish_card_copy(text, uuid, uuid, text, boolean);
 -- drop function public.save_page_contact(text, uuid, uuid, text, text, text, boolean, text, text, boolean, text, text, text, jsonb);
--- alter table public.card_leads drop column source_session_id;
+-- update public.card_leads set note = left(note, -length(' Copy not sent. Please email the visitor.')) where length(note) > 300;
+-- alter table public.card_leads drop constraint card_leads_note_check, drop column copy_failed, drop column source_session_id;
+-- alter table public.card_leads add constraint card_leads_note_check check (note is null or length(note) <= 300);
 -- drop index public.playbook_one_default;
 -- alter table public.playbook_entries drop column headline, drop column price, drop column is_default;
 -- END ROLLBACK
@@ -13,9 +16,15 @@ alter table public.playbook_entries
   add column is_default boolean not null default false;
 create unique index playbook_one_default on public.playbook_entries(user_id) where is_default;
 
--- Separate visitors never count as the session's contact. Erase them with the
--- source lead, or independently by their existing visitor_token_hash.
-alter table public.card_leads add column source_session_id uuid references public.sessions(id) on delete cascade;
+-- Source is attribution only. A separate contact retains its own visitor proof.
+alter table public.card_leads add column source_session_id uuid references public.sessions(id) on delete set null;
+-- Keep the full 300-character visitor note plus the system warning.
+alter table public.card_leads
+  add column copy_failed boolean not null default false,
+  drop constraint card_leads_note_check,
+  add constraint card_leads_note_check check (length(note) <= 300 or
+    (copy_failed and note like '% Copy not sent. Please email the visitor.'
+      and length(note) <= 300 + length(' Copy not sent. Please email the visitor.')));
 create index card_leads_source_session on public.card_leads(source_session_id);
 
 -- Keep proof, ownership and erasure checks under the same locks as the write.
@@ -44,7 +53,6 @@ begin
     if not found then return '{"status":"gone"}'; end if;
     proven := public.prospect_contact_claim(s.id, p_user_id, p_answer_token_hash,
       p_visit_token_hash, p_requester_token_hash, p_screen) in ('owner', 'open')
-      or p_screen
       or exists (select 1 from public.prospect_requests where session_id = s.id
         and requester_token_hash = p_requester_token_hash and status = 'open');
   end if;
@@ -60,7 +68,7 @@ begin
     outcome := public.save_prospect_contact(s.id, p_user_id, p_answer_token_hash,
       p_visit_token_hash, p_requester_token_hash, p_screen, p_contact_value, null, '[]',
       p_consent_version, 'prospect_page', null);
-    if outcome <> 'details_needed' then return jsonb_build_object('status', outcome); end if;
+    if outcome <> 'details_needed' then return jsonb_build_object('status', outcome, 'consent_at', now()); end if;
   end if;
 
   -- A standalone card lead needs an email. Other channels continue via the share form.
@@ -79,3 +87,35 @@ begin
 end $fn$;
 revoke execute on function public.save_page_contact(text, uuid, uuid, text, text, text, boolean, text, text, boolean, text, text, text, jsonb) from public, anon, authenticated;
 grant execute on function public.save_page_contact(text, uuid, uuid, text, text, text, boolean, text, text, boolean, text, text, text, jsonb) to service_role;
+
+-- A duplicate has no insert id. Resolve it within the same owner and card.
+-- Commit the failure note and its alert together so even a cron worker sees both.
+create function public.finish_card_copy(
+  p_code text, p_user_id uuid, p_id uuid, p_email text, p_sent boolean
+) returns boolean language plpgsql security invoker set search_path = public, pg_temp
+as $fn$
+declare
+  card uuid;
+  lead public.card_leads;
+  warning constant text := 'Copy not sent. Please email the visitor.';
+begin
+  select id into card from public.cards where code = p_code and user_id = p_user_id;
+  if not found then return false; end if;
+  perform public.lock_card(card);
+  select l.* into lead from public.card_leads l join public.cards c on c.id = l.card_id
+   where c.id = card and c.code = p_code and c.user_id = p_user_id and l.user_id = p_user_id
+     and l.email = lower(p_email) and (p_id is null or l.id = p_id)
+   for update of l;
+  if not found then return false; end if;
+  if not p_sent then
+    if lead.copy_failed then return true; end if;
+    update public.card_leads set note = concat_ws(' ', nullif(note,''), warning),
+      copy_failed = true, notified_at = null where id = lead.id;
+  elsif p_id is null then
+    return true;
+  end if;
+  insert into public.jobs(type, user_id, lead_id) values ('notify_card_lead', p_user_id, lead.id);
+  return true;
+end $fn$;
+revoke execute on function public.finish_card_copy(text, uuid, uuid, text, boolean) from public, anon, authenticated;
+grant execute on function public.finish_card_copy(text, uuid, uuid, text, boolean) to service_role;
