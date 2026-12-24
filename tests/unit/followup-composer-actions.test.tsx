@@ -307,3 +307,47 @@ it('names the next person only after a confirmed handoff succeeds', async () => 
   await tick();
   expect(JSON.stringify(current())).toMatch(/Sent\. Next:.*下一位/);
 });
+
+it.each([true, false])(
+  'checks the nameless LinkedIn recipient before opening in one tap (%s)',
+  async (matched) => {
+    const draft = 'Hi, good to meet you.';
+    const saved = { ...contacts, email: null, whatsapp: null, sms: null };
+    const popup = { opener: {}, close: vi.fn(), location: { replace: vi.fn() } };
+    const open = vi.fn(() => popup);
+    const copy = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('window', { open });
+    vi.stubGlobal('navigator', { clipboard: { writeText: copy } });
+    m.send
+      .mockResolvedValueOnce({
+        contacts: matched ? saved : { ...saved, linkedin: null },
+        ask: null,
+      })
+      .mockResolvedValueOnce({ id: 'h' });
+    const lead = {
+      first: 'They',
+      directLinkedin: true,
+      initialChannel: 'linkedin' as const,
+      contacts: saved,
+      ai: { ...ai, linkedin: { ...ai.linkedin, body: draft } },
+    };
+    button(render(lead), 'Copy & open LinkedIn')!();
+    expect(open).toHaveBeenCalledExactlyOnceWith('', '_blank');
+    expect(copy).toHaveBeenCalledExactlyOnceWith(draft);
+    expect(popup.location.replace).not.toHaveBeenCalled();
+    await tick();
+    if (matched) {
+      expect(popup.location.replace).toHaveBeenCalledExactlyOnceWith(contacts.linkedin);
+      expect(m.send.mock.calls[1]?.[2]).toMatchObject({
+        action: 'event',
+        kind: 'handed_off',
+        versionId: 'v1',
+      });
+      expect(JSON.stringify(render(lead))).toContain('Did you send it');
+    } else {
+      expect(popup.location.replace).not.toHaveBeenCalled();
+      expect(popup.close).toHaveBeenCalledOnce();
+      expect(m.send).toHaveBeenCalledTimes(1);
+    }
+  },
+);

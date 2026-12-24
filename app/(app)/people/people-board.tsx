@@ -1,4 +1,5 @@
-import type { NeedItem } from '@/lib/autopilot/view';
+import { manualFollowupLabel } from '@/lib/autopilot/copy';
+import type { NeedItem, SendItem } from '@/lib/autopilot/view';
 import { emailHref, phoneHref } from '@/lib/landing/contact-links';
 import { linkedinProfileHref } from '@/lib/domain/linkedin';
 import { ScreenHeader } from '../screen-header';
@@ -37,8 +38,8 @@ export function peopleLeads(
     reviewBeforeLive: boolean;
     phoneOff?: boolean;
     now: Date;
-    planned?: { sessionId: string; dueAt: number | null }[];
-    needs?: Pick<NeedItem, 'sessionId' | 'reason' | 'kind'>[];
+    planned?: Pick<SendItem, 'sessionId' | 'dueAt' | 'checking'>[];
+    needs?: Pick<NeedItem, 'sessionId' | 'reason' | 'kind' | 'manualChannel'>[];
   },
 ): PeopleLead[] {
   const dateContext = boardDateContext(now, timezone);
@@ -50,11 +51,9 @@ export function peopleLeads(
     phoneOff,
     now,
   };
-  const scheduled = new Map(planned.map(({ sessionId, dueAt }) => [sessionId, dueAt]));
+  const scheduled = new Map(planned.map((item) => [item.sessionId, item]));
   const held = new Map(
-    needs
-      .filter(({ kind }) => kind === 'first')
-      .map(({ sessionId, reason }) => [sessionId, reason]),
+    needs.filter(({ kind }) => kind === 'first').map((item) => [item.sessionId, item]),
   );
   return newestLeadsFirst(
     sessions.map((session) => {
@@ -68,15 +67,20 @@ export function peopleLeads(
       );
       if (!phoneOff && hasPhone) channels.push('Phone');
       const request = session.openRequest;
-      const dueAt = scheduled.get(session.id);
+      const { dueAt, checking } = scheduled.get(session.id) ?? {};
       const goes =
-        dueAt != null && !request && !lead.state.booked && !session.followup_outcome
-          ? `Going out ${new Intl.DateTimeFormat('en-GB', { timeZone: timezone, weekday: 'short', day: 'numeric', month: 'short' }).format(Math.max(dueAt, now.getTime())).replace(',', '')}`
+        !request && !lead.state.booked && !session.followup_outcome
+          ? checking
+            ? 'Checking'
+            : dueAt != null
+              ? `Going out ${new Intl.DateTimeFormat('en-GB', { timeZone: timezone, weekday: 'short', day: 'numeric', month: 'short' }).format(Math.max(dueAt, now.getTime())).replace(',', '')}`
+              : null
           : null;
       const outcome = session.followup_outcome;
-      const reason = held.get(session.id);
-      const autopilotAction =
-        reason === 'needs_approval'
+      const { reason, manualChannel } = held.get(session.id) ?? {};
+      const autopilotAction = manualChannel
+        ? manualFollowupLabel[manualChannel]
+        : reason === 'needs_approval'
           ? 'Ready to send'
           : reason === 'no_email' && !session.prospect_submitted_email
             ? 'Add contact'
@@ -115,15 +119,17 @@ export function peopleLeads(
                   ? ['Met', 'No follow-up planned']
                   : lead.state.sent
                     ? ['Sent', 'Await reply']
-                    : !session.prospect_name?.trim()
-                      ? ['Unidentified', 'Confirm name']
-                      : !channels.length && !hasPhone
-                        ? ['Contact needed', 'Add contact details']
-                        : !lead.state.complete
-                          ? ['Captured', 'Add meeting notes']
-                          : lead.state.held
-                            ? ['Review', 'Check prospect page']
-                            : ['Ready', 'Write follow-up'];
+                    : manualChannel
+                      ? ['Ready', manualFollowupLabel[manualChannel]]
+                      : !session.prospect_name?.trim()
+                        ? ['Unidentified', 'Confirm name']
+                        : !channels.length && !hasPhone
+                          ? ['Contact needed', 'Add contact details']
+                          : !lead.state.complete
+                            ? ['Captured', 'Add meeting notes']
+                            : lead.state.held
+                              ? ['Review', 'Check prospect page']
+                              : ['Ready', 'Write follow-up'];
       const lastActivity = Math.max(
         lead.registeredAt,
         ...[

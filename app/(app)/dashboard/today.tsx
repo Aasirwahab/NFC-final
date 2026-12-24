@@ -1,4 +1,4 @@
-import { needCopy } from '@/lib/autopilot/copy';
+import { manualFollowupLabel, needCopy } from '@/lib/autopilot/copy';
 import type { NeedItem } from '@/lib/autopilot/view';
 import type { BatchItem } from '@/lib/autopilot/batch';
 import { BatchReview } from '../autopilot/batch-review';
@@ -41,7 +41,7 @@ function rowFor(
   lead: Lead,
   reason: QueueReason | undefined,
   reminder: DueFollowup | undefined,
-  autopilotReason?: string,
+  autopilotNeed?: Pick<NeedItem, 'reason' | 'manualChannel'>,
 ) {
   const { session, ask, now } = lead.cardProps;
   const age = relativeTime(session.registered_at, now).replace(/ ago$/, '');
@@ -83,9 +83,12 @@ function rowFor(
     row.description = 'No way to reach them';
     row.end = 'Add';
     row.action = label;
-  } else if (reason === 'needs' && autopilotReason) {
-    row.description = needCopy(autopilotReason, lead.id).text;
-    row.action = 'Open follow-up';
+  } else if (reason === 'needs' && autopilotNeed) {
+    const { reason, manualChannel } = autopilotNeed;
+    row.description = manualChannel
+      ? manualFollowupLabel[manualChannel]
+      : needCopy(reason, lead.id).text;
+    row.action = manualChannel ? 'Open' : 'Open follow-up';
   } else if (reason === 'needs') {
     row.href = tabHref(lead.id, 'details');
     row.description =
@@ -136,7 +139,7 @@ export function Today({
   rep?: { name?: string | null; photoUrl?: string | null };
   followups?: FollowupItem[];
   autopilotPlanned?: string[];
-  autopilotNeeds?: Pick<NeedItem, 'sessionId' | 'kind' | 'reason'>[];
+  autopilotNeeds?: Pick<NeedItem, 'sessionId' | 'kind' | 'reason' | 'manualChannel'>[];
   batch?: BatchItem[];
   autopilot?: ReactNode;
 }) {
@@ -195,7 +198,7 @@ export function Today({
         ({ sessionId, reason }) =>
           reason !== 'mailbox' && byId.has(sessionId) && !planned.has(sessionId),
       )
-      .map(({ sessionId, reason }) => [sessionId, reason]),
+      .map((item) => [item.sessionId, item]),
   );
   const queue = todayQueue({
     callback: leads

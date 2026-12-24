@@ -159,7 +159,14 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
               ? autopilotRead.value.needs
               : undefined
           }
-          autopilotPlanned={autopilotPlans.ok ? autopilotPlans.value : sessions.map(({ id }) => id)}
+          autopilotPlanned={[
+            ...(autopilotPlans.ok ? autopilotPlans.value : sessions.map(({ id }) => id)),
+            ...(autopilotRead.ok
+              ? (autopilotRead.value?.upcoming ?? [])
+                  .filter(({ checking }) => checking)
+                  .map(({ sessionId }) => sessionId)
+              : []),
+          ]}
           firstRun={firstRun}
         />
         {bookings.length ? (

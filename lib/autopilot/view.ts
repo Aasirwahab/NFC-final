@@ -3,6 +3,10 @@ import { readMany, readOne } from '@/lib/db/read';
 import { serviceClient } from '@/lib/db/service';
 import { leadLabel } from '@/lib/domain/lead-label';
 import { getConnection, type Connection } from '@/lib/mailbox';
+import { confirmedLinkedin } from '@/lib/followup/context';
+import { phoneHref, whatsappHref } from '@/lib/landing/contact-links';
+import { suggestedDomain } from './address';
+import type { ManualChannel } from './copy';
 import { LATE_MS } from './schedule';
 import type { SendKind } from './types';
 
@@ -20,8 +24,9 @@ export type SendItem = {
   limitDeferred?: boolean;
   sendNow?: boolean;
   sending?: boolean;
+  checking?: boolean;
 };
-export type NeedItem = SendItem & { reason: string };
+export type NeedItem = SendItem & { reason: string; manualChannel?: ManualChannel };
 
 export type AutopilotSettings = {
   enabled: boolean;
@@ -47,11 +52,24 @@ type Row = {
     prospect_name: string | null;
     prospect_company: string | null;
     linkedin_url?: string | null;
+    prospect_email?: string | null;
+    prospect_phone?: string | null;
+    prospect_submitted_phone?: string | null;
   };
 };
 
 /** Waiting for a machine, or for the rep's own switch: nothing to ask the rep. */
-const QUIET = new Set(['checking', 'paused', 'rep_hold']);
+const QUIET = new Set(['paused', 'rep_hold']);
+
+function checking(row: Pick<Row, 'state' | 'reason' | 'to_email'>, savedEmail?: string | null) {
+  if (row.state !== 'held') return false;
+  if (row.reason === 'checking') return true;
+  // A typo fix saves the new address before the queued plan can replace the old row.
+  const domain = row.reason === 'check_email' && suggestedDomain(row.to_email);
+  return Boolean(
+    domain && row.to_email && savedEmail === row.to_email.replace(/@[^@]+$/, '@' + domain),
+  );
+}
 
 /** Pure: what goes out, and what needs the rep. A planned one hours late needs them too. */
 export function sortSends(rows: Row[], now: number): { upcoming: SendItem[]; needs: NeedItem[] } {
@@ -72,13 +90,19 @@ export function sortSends(rows: Row[], now: number): { upcoming: SendItem[]; nee
       ...(row.send_now_version === row.version ? { sendNow: true } : {}),
       ...(row.state === 'sending' ? { sending: true } : {}),
     };
-    if (row.state === 'sending' && item.sendNow) upcoming.push(item);
+    if (checking(row, row.sessions.prospect_email)) upcoming.push({ ...item, checking: true });
+    else if (row.state === 'sending' && item.sendNow) upcoming.push(item);
     else if (row.state === 'planned' && dueAt !== null && now - dueAt <= LATE_MS)
       upcoming.push(item);
     else if (row.state === 'planned') needs.push({ ...item, reason: 'late' });
     else if (row.reason && !QUIET.has(row.reason)) needs.push({ ...item, reason: row.reason });
   }
-  upcoming.sort((a, b) => a.dueAt! - b.dueAt! || a.name.localeCompare(b.name));
+  upcoming.sort(
+    (a, b) =>
+      Number(Boolean(a.checking)) - Number(Boolean(b.checking)) ||
+      (a.dueAt ?? 0) - (b.dueAt ?? 0) ||
+      a.name.localeCompare(b.name),
+  );
   return { upcoming, needs };
 }
 
@@ -103,7 +127,7 @@ export async function getAutopilotSettings(userId: string): Promise<AutopilotSet
 }
 
 const SEND_FIELDS =
-  'session_id, kind, state, reason, due_at, limit_deferred, send_now_version, version, subject, body, to_email, sessions!inner(prospect_name, prospect_company, linkedin_url)';
+  'session_id, kind, state, reason, due_at, limit_deferred, send_now_version, version, subject, body, to_email, sessions!inner(prospect_name, prospect_company, linkedin_url, prospect_email, prospect_phone, prospect_submitted_phone)';
 
 export async function listSends(userId: string, now: number) {
   const rows = readMany(
@@ -122,7 +146,36 @@ export async function listSends(userId: string, now: number) {
       .limit(500)
       .returns<Row[]>(),
   );
-  return sortSends(rows, now);
+  const sends = sortSends(rows, now);
+  const byId = new Map(
+    rows.filter(({ kind }) => kind === 'first').map((row) => [row.session_id, row.sessions]),
+  );
+  const candidates = sends.needs.filter(
+    ({ kind, reason }) => kind === 'first' && reason === 'no_email',
+  );
+  for (let start = 0; start < candidates.length; start += 12) {
+    await Promise.all(
+      candidates.slice(start, start + 12).map(async (item) => {
+        const session = byId.get(item.sessionId)!;
+        const linkedin = await confirmedLinkedin({
+          id: item.sessionId,
+          linkedin_url: session.linkedin_url ?? null,
+          prospect_name: session.prospect_name,
+        });
+        const phone =
+          (phoneHref(session.prospect_phone) ? session.prospect_phone : null) ??
+          session.prospect_submitted_phone;
+        item.manualChannel = linkedin
+          ? 'linkedin'
+          : whatsappHref(phone)
+            ? 'whatsapp'
+            : phoneHref(phone)
+              ? 'text'
+              : undefined;
+      }),
+    );
+  }
+  return sends;
 }
 
 export async function plannedAutopilotSessions(userId: string, now: number): Promise<string[]> {
@@ -245,11 +298,15 @@ export function reallyGoing(
   settings: Pick<AutopilotSettings, 'enabled' | 'paused'>,
   connection: Pick<Connection, 'status'> | null,
 ): { upcoming: SendItem[]; needs: NeedItem[] } {
-  if (!settings.enabled || settings.paused) return { upcoming: [], needs };
+  const checking = upcoming.filter((item) => item.checking);
+  if (!settings.enabled || settings.paused) return { upcoming: checking, needs };
   if (connection?.status === 'connected') return { upcoming, needs };
   return {
-    upcoming: [],
-    needs: [...upcoming.map((item) => ({ ...item, reason: 'mailbox' })), ...needs],
+    upcoming: checking,
+    needs: [
+      ...upcoming.filter((item) => !item.checking).map((item) => ({ ...item, reason: 'mailbox' })),
+      ...needs,
+    ],
   };
 }
 
@@ -268,7 +325,11 @@ export type LeadSend = {
 };
 
 /** The latest message of one lead. */
-export async function leadSend(userId: string, sessionId: string): Promise<LeadSend | null> {
+export async function leadSend(
+  userId: string,
+  sessionId: string,
+  savedEmail?: string | null,
+): Promise<LeadSend | null> {
   const rows = readMany(
     'autopilot lead read',
     await serviceClient()
@@ -287,7 +348,12 @@ export async function leadSend(userId: string, sessionId: string): Promise<LeadS
     ? {
         kind: row.kind as SendKind,
         state: row.state,
-        reason: sent?.reason === 'bounced' ? 'bounced' : row.reason,
+        reason:
+          sent?.reason === 'bounced'
+            ? 'bounced'
+            : checking(row, savedEmail)
+              ? 'checking'
+              : row.reason,
         dueAt: row.due_at ? Date.parse(row.due_at) : null,
         sentAt: row.sent_at ? Date.parse(row.sent_at) : null,
         version: row.version,

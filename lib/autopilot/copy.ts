@@ -21,13 +21,32 @@ export type NeedCopy = { text: string } & (
   { button: string; action: RepAction } | { button: string; href: string }
 );
 
-export function needCopy(reason: string, sessionId: string, email: string | null = null): NeedCopy {
+export type ManualChannel = 'linkedin' | 'whatsapp' | 'text';
+
+export const manualFollowupLabel: Record<ManualChannel, string> = {
+  linkedin: 'Send on LinkedIn',
+  whatsapp: 'Send on WhatsApp',
+  text: 'Send a text',
+};
+
+export function needCopy(
+  reason: string,
+  sessionId: string,
+  email: string | null = null,
+  manualChannel?: ManualChannel,
+): NeedCopy {
   const details = tabHref(sessionId, 'details');
   switch (reason) {
     case 'no_topic':
       return { text: 'No topic yet', button: 'Add topic', href: details };
     case 'no_email':
-      return { text: 'No email', button: 'Add email', href: details };
+      return manualChannel
+        ? {
+            text: manualChannel === 'linkedin' ? 'LinkedIn only' : 'Phone only',
+            button: 'Open',
+            href: tabHref(sessionId, 'follow'),
+          }
+        : { text: 'No email', button: 'Add email', href: details };
     case 'check_email': {
       const domain = suggestedDomain(email);
       return domain

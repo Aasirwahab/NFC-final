@@ -1,3 +1,5 @@
+import { after } from 'next/server';
+import { kickWorkers } from '@/lib/jobs/kick';
 import { z } from 'zod';
 import { fail, json, readJson, withRep } from '@/lib/api';
 import { BATCH_LIMIT } from '@/lib/autopilot/batch';
@@ -56,6 +58,7 @@ const act = withRep(async (rep, request) => {
   const parsed = schema.safeParse(await readJson(request));
   if (!parsed.success) return fail('invalid_request', 400);
   if (parsed.data.action === 'send_all_now') {
+    after(() => kickWorkers().catch(() => console.error('autopilot worker kick deferred')));
     let skipped = 0;
     let failed = 0;
     for (const row of parsed.data.rows) {
@@ -72,7 +75,22 @@ const act = withRep(async (rep, request) => {
     return json({ skipped, failed });
   }
   const result = await repAction(rep.userId, parsed.data);
-  if (result === 'ok') return json({ ok: true });
+  if (result === 'ok') {
+    if (
+      [
+        'approve',
+        'clear',
+        'correct_email',
+        'edit',
+        'no_reply',
+        'release',
+        'retry',
+        'send_now',
+      ].includes(parsed.data.action)
+    )
+      after(() => kickWorkers().catch(() => console.error('autopilot worker kick deferred')));
+    return json({ ok: true });
+  }
   return fail(result, result === 'gone' ? 404 : 409);
 });
 

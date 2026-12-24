@@ -22,7 +22,7 @@ import {
 import { EMAIL_SUBJECT_MAX } from '@/lib/followup/composer';
 import { CONNECTION_NOTE_MAX } from '@/lib/followup/draft';
 import type { ReachTarget } from '@/lib/rep/reach';
-import { emailEntryHref } from './composer';
+import { emailEntryHref } from '@/lib/domain/lead-tabs';
 import { ASK_CHANGED, useContactCheck } from './contact-check';
 
 /** The rep's edits to the drafts, per lead: kept in this tab until marked sent. */

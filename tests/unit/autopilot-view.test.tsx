@@ -5,24 +5,52 @@ const testData = vi.hoisted(() => ({
   secret: 'local-test-secret-made-up-1234567890',
   optOutReason: null as string | null,
   optOut: vi.fn(),
+  sends: [] as unknown[],
+  profile: null as unknown,
 }));
-vi.mock('@/lib/env', () => ({ env: { AUTOPILOT_SECRET_KEY: testData.secret } }));
+vi.mock('@/lib/env', () => ({
+  env: {
+    AUTOPILOT_SECRET_KEY: testData.secret,
+    PERSON_ENRICH_ENABLED: true,
+    APIFY_TOKEN: 'unused-test-token',
+  },
+}));
 vi.mock('@/lib/autopilot/service', () => ({ optOut: testData.optOut }));
 vi.mock('@/lib/db/rep', () => ({ getProfile: async () => ({ full_name: 'Sam Example' }) }));
 vi.mock('@/lib/db/service', () => ({
   serviceClient: () => ({
-    from: () => ({
-      select: () => ({
-        eq: () => ({
+    from: (table: string) => {
+      if (table === 'autopilot_sends') {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          or: () => chain,
+          is: () => chain,
+          order: () => chain,
+          limit: () => chain,
+          returns: async () => ({ data: testData.sends, error: null }),
+        };
+        return chain;
+      }
+      if (table === 'lead_profile')
+        return {
+          select: () => ({
+            eq: () => ({ maybeSingle: async () => ({ data: testData.profile, error: null }) }),
+          }),
+        };
+      return {
+        select: () => ({
           eq: () => ({
-            maybeSingle: async () => ({
-              data: testData.optOutReason ? { reason: testData.optOutReason } : null,
-              error: null,
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: testData.optOutReason ? { reason: testData.optOutReason } : null,
+                error: null,
+              }),
             }),
           }),
         }),
-      }),
-    }),
+      };
+    },
   }),
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
@@ -40,7 +68,13 @@ import { AutopilotStatus } from '@/app/(app)/autopilot/status';
 import { AutopilotToday } from '@/app/(app)/autopilot/today-row';
 import { clock, minuteOf, needCopy, whenLabel } from '@/lib/autopilot/copy';
 import { HOLD_REASONS } from '@/lib/autopilot/types';
-import { countResults, reallyGoing, sortSends, type AutopilotView } from '@/lib/autopilot/view';
+import {
+  countResults,
+  listSends,
+  reallyGoing,
+  sortSends,
+  type AutopilotView,
+} from '@/lib/autopilot/view';
 
 const NOW = Date.parse('2027-01-11T20:00:00Z');
 const NINE = '2027-01-12T09:00:00Z';
@@ -91,7 +125,8 @@ describe('sorting', () => {
       ],
       NOW,
     );
-    expect(upcoming).toHaveLength(1);
+    expect(upcoming).toHaveLength(2);
+    expect(upcoming[1]).toMatchObject({ checking: true });
     expect(needs.map((n) => n.reason)).toEqual(['late', 'no_topic', 'unsure']);
   });
 
@@ -454,4 +489,94 @@ it('shows a single sender warning with a Copy button', () => {
   );
   expect(html.match(/Your email may land in spam/g)).toHaveLength(1);
   expect(html).toContain('>Copy</button>');
+});
+
+it('shows checking rows in Going out with no send actions, even with a signed-out mailbox', () => {
+  const sends = sortSends(
+    [
+      row({ state: 'held', reason: 'checking', due_at: null }),
+      row({
+        state: 'held',
+        reason: 'check_email',
+        due_at: null,
+        to_email: 'tom@gmial.com',
+        sessions: {
+          prospect_name: 'Tom Smith',
+          prospect_company: null,
+          prospect_email: 'tom@gmail.com',
+        },
+      }),
+    ],
+    NOW,
+  );
+  const view = {
+    settings: { ...on, sendMinute: 540, approvedCount: 3 },
+    connection: null,
+    results: null,
+    ...reallyGoing(sends, on, null),
+  };
+  expect(view.upcoming).toHaveLength(2);
+  expect(view.needs).toEqual([]);
+  const html = renderToStaticMarkup(<AutopilotLists view={view} now={NOW} timeZone="UTC" />);
+  expect(html).toMatch(/Going out.*>Checking<.*>Checking</);
+  expect(html).not.toMatch(/Needs you|Nothing waiting to go|Send now|Send all|<button/);
+  expect(goingOut(view.upcoming, NOW, 'UTC')).toBe('Checking');
+});
+
+it('projects manual channels only for a first email hold with a usable contact', async () => {
+  const url = 'https://www.linkedin.com/in/made-up-qr-lead';
+  const held = { state: 'held', reason: 'no_email', to_email: null };
+  testData.profile = { status: 'done', profile_name: 'Someone Else', url };
+  testData.sends = [
+    row({ ...held, session_id: 'qr', sessions: { prospect_name: null, linkedin_url: url } }),
+    row({
+      ...held,
+      session_id: 'mismatch',
+      sessions: { prospect_name: 'Tom Smith', linkedin_url: url },
+    }),
+    row({
+      ...held,
+      session_id: 'phone',
+      sessions: { prospect_name: null, prospect_phone: '+447700900123' },
+    }),
+    row({
+      ...held,
+      session_id: 'nudge',
+      kind: 'nudge',
+      sessions: { prospect_name: null, linkedin_url: url },
+    }),
+  ];
+  const { needs } = await listSends('fake-rep', NOW);
+  expect(needs.map(({ sessionId, manualChannel }) => [sessionId, manualChannel])).toEqual([
+    ['qr', 'linkedin'],
+    ['mismatch', undefined],
+    ['phone', 'whatsapp'],
+    ['nudge', undefined],
+  ]);
+});
+
+it('takes a LinkedIn-only row directly to Follow up', () => {
+  const { upcoming, needs } = sortSends(
+    [
+      row({
+        session_id: 'qr',
+        state: 'held',
+        reason: 'no_email',
+        to_email: null,
+      }),
+    ],
+    NOW,
+  );
+  const view = {
+    settings: { ...on, sendMinute: 540, approvedCount: 3 },
+    connection: null,
+    results: null,
+    upcoming,
+    needs: needs.map((need) => ({ ...need, manualChannel: 'linkedin' as const })),
+  };
+  const html = renderToStaticMarkup(<AutopilotLists view={view} now={NOW} timeZone="UTC" />);
+  expect(html).toMatch(
+    /Needs you.*>LinkedIn only<.*href="\/sessions\/qr\/edit\?tab=follow"[^>]*>Open</,
+  );
+  expect(html).not.toContain('Add email');
 });

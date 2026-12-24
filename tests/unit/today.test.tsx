@@ -876,3 +876,31 @@ it('shows the actual Autopilot state in People', () => {
   expect(html).toContain('Without a card');
   expect(html).not.toContain('Card-free');
 });
+
+it.each([
+  ['linkedin', 'Send on LinkedIn', { linkedin_url: 'https://www.linkedin.com/in/made-up-qr-lead' }],
+  ['whatsapp', 'Send on WhatsApp', { prospect_phone: '+447700900123' }],
+] as const)(
+  'shows how to follow up with a nameless %s lead on Today, Next up and People',
+  (manualChannel, label, contact) => {
+    const lead = session('qr', { prospect_name: null, prospect_company: null, ...contact });
+    const needs = [
+      { sessionId: lead.id, kind: 'first', reason: 'no_email', manualChannel },
+    ] as const;
+    const props = { sessions: [lead], events: [], timezone: 'UTC', reviewBeforeLive: false, now };
+    const next = renderToStaticMarkup(<Today {...props} autopilotNeeds={[...needs]} />);
+    expect(next).toMatch(new RegExp(`Next up.*${label}.*>Open<`));
+    expect(next).toContain('href="/sessions/qr/edit?tab=follow"');
+    const todayList = renderToStaticMarkup(
+      <Today
+        {...props}
+        sessions={[lead, session('reply', { openRequest: asked('call') })]}
+        autopilotNeeds={[...needs]}
+      />,
+    );
+    expect(todayList).toContain(label);
+    const people = renderToStaticMarkup(<People {...props} needs={[...needs]} />);
+    expect(people).toContain(label);
+    expect(next + todayList + people).not.toMatch(/>Add name<|>Add contact<|>No email</);
+  },
+);
