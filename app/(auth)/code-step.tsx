@@ -3,6 +3,7 @@
 import { useActionState, useState } from 'react';
 import { useFormStatus } from 'react-dom';
 import { Button } from '@/components/ui/button';
+import styles from '@/app/trust.module.css';
 import { Field, Input } from '@/components/ui/field';
 import type { AuthFormState } from '@/lib/schemas/auth';
 
@@ -11,7 +12,7 @@ export type AuthAction = (previous: AuthFormState, formData: FormData) => Promis
 export function Submit({ label }: { label: string }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" size="block" disabled={pending}>
+    <Button type="submit" size="block" className={styles.primary} disabled={pending}>
       {pending ? 'One moment…' : label}
     </Button>
   );

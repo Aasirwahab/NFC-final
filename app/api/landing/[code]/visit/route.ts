@@ -31,7 +31,7 @@ import { sameOrigin } from '@/lib/security/origin';
  */
 export const dynamic = 'force-dynamic';
 
-export const VISIT_WINDOW_MS = 72 * 60 * 60 * 1000;
+const VISIT_WINDOW_MS = 72 * 60 * 60 * 1000;
 
 export async function POST(request: Request, context: { params: Promise<{ code: string }> }) {
   if (!sameOrigin(request)) return fail('forbidden', 403);

@@ -8,7 +8,13 @@ import { forgetScan } from '@/lib/browser/scan-backup';
  * Sign out, and first clear capture drafts kept on this phone: they can hold
  * prospect details and private notes, and must not outlive the session.
  */
-export function SignOutButton({ action }: { action: () => Promise<void> }) {
+export function SignOutButton({
+  action,
+  buttonClassName,
+}: {
+  action: () => Promise<void>;
+  buttonClassName?: string;
+}) {
   const [state, setState] = useState<'ready' | 'offline' | 'busy' | 'retry'>('ready');
   return (
     <form
@@ -44,7 +50,11 @@ export function SignOutButton({ action }: { action: () => Promise<void> }) {
       <button
         type="submit"
         disabled={state === 'busy'}
-        className="text-ink-3 [@media(hover:hover)_and_(pointer:fine)]:hover:text-ink-2 min-h-11 text-[13px] underline underline-offset-2"
+        className={
+          state === 'ready' && buttonClassName
+            ? buttonClassName
+            : 'text-ink-3 [@media(hover:hover)_and_(pointer:fine)]:hover:text-ink-2 min-h-11 text-[13px] underline underline-offset-2'
+        }
       >
         {state === 'ready'
           ? 'Sign out'

@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { TrustCard } from '@/app/trust-card';
+import styles from '@/app/trust.module.css';
 import { updatePasswordAction } from '../actions';
 import { AuthForm } from '../auth-form';
 import { createAuthClient } from '@/lib/db/server';
@@ -14,28 +16,16 @@ export default async function UpdatePasswordPage() {
 
   if (!user) {
     return (
-      <div className="border-line bg-surface shadow-card rounded-xl border p-6">
-        <h1 className="font-display text-ink mb-1 text-2xl font-semibold tracking-tight">
-          Your reset has expired
-        </h1>
-        <p className="text-ink-2 mb-4 text-sm">A reset code works once, for a short time.</p>
-        <Link
-          href="/forgot-password"
-          className="text-accent inline-flex min-h-11 items-center font-medium underline underline-offset-2"
-        >
+      <TrustCard title="Your reset has expired" description="Ask for a fresh code to try again.">
+        <Link href="/forgot-password" className={styles.primary}>
           Send a new code
         </Link>
-      </div>
+      </TrustCard>
     );
   }
 
   return (
-    <div className="border-line bg-surface shadow-card rounded-xl border p-6">
-      <h1 className="font-display text-ink mb-1 text-2xl font-semibold tracking-tight">
-        Choose a new password
-      </h1>
-      <p className="text-ink-2 mb-6 text-sm">At least 10 characters.</p>
-
+    <TrustCard title="Choose a new password" description="Use at least 10 characters.">
       <AuthForm
         action={updatePasswordAction}
         submitLabel="Save password"
@@ -56,6 +46,6 @@ export default async function UpdatePasswordPage() {
           },
         ]}
       />
-    </div>
+    </TrustCard>
   );
 }

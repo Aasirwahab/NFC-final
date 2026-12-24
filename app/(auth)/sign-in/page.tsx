@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { TrustCard } from '@/app/trust-card';
 import { signInAction } from '../actions';
 import { AuthForm } from '../auth-form';
 
@@ -8,10 +9,7 @@ export default async function SignInPage({ searchParams }: PageProps<'/sign-in'>
   const { next } = await searchParams;
 
   return (
-    <div className="border-line bg-surface shadow-card rounded-xl border p-6">
-      <h1 className="font-display text-ink mb-1 text-2xl font-semibold tracking-tight">Sign in</h1>
-      <p className="text-ink-2 mb-6 text-sm">Your cards are waiting.</p>
-
+    <TrustCard title="Sign in">
       <AuthForm
         action={signInAction}
         submitLabel="Sign in"
@@ -34,7 +32,7 @@ export default async function SignInPage({ searchParams }: PageProps<'/sign-in'>
         ]}
       />
 
-      <p className="mt-4 text-center text-sm">
+      <p className="text-center text-sm">
         <Link
           href="/forgot-password"
           className="text-ink-2 inline-flex min-h-11 items-center font-medium underline underline-offset-2"
@@ -43,12 +41,12 @@ export default async function SignInPage({ searchParams }: PageProps<'/sign-in'>
         </Link>
       </p>
 
-      <p className="text-ink-2 mt-2 text-center text-sm">
+      <p className="text-ink-2 text-center text-sm">
         No account?{' '}
         <Link href="/sign-up" className="text-accent font-medium underline underline-offset-2">
           Create one
         </Link>
       </p>
-    </div>
+    </TrustCard>
   );
 }
