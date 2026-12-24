@@ -1,6 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["hnd1"],
+  "git": {
+    "deploymentEnabled": {
+      "zaid/release-2": false
+    }
+  },
   "crons": [
     {
       "path": "/api/cron/jobs",
