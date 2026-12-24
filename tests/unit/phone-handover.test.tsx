@@ -17,6 +17,7 @@ const m = vi.hoisted(() => ({
 vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
   useEffect: () => {},
+  useLayoutEffect: () => {},
   useRef: (current: unknown) => (m.slots[m.index++] ??= { current }),
   useState: (value: unknown) => {
     const index = m.index++;

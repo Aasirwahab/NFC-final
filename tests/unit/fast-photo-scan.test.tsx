@@ -10,7 +10,9 @@ import {
 } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
-import { offlineStore, OfflineStorageError } from '@/lib/offline/store';
+import { createOfflineStore, offlineStore, OfflineStorageError } from '@/lib/offline/store';
+import { runSync, SyncFailure } from '@/lib/offline/sync';
+import { OfflineIdb } from '../helpers/offline-idb';
 import { DetailsForm } from '@/app/(app)/sessions/[id]/edit/details-form';
 import { AudioMemo } from '@/app/(app)/sessions/[id]/edit/audio-memo';
 import { VoiceRecap } from '@/app/(app)/sessions/[id]/edit/voice-recap';
@@ -30,7 +32,7 @@ import type { QrResult } from '@/lib/capture/qr';
 import type { ScanFields } from '@/lib/capture/reconcile';
 import type { LinkedInProfile } from '@/lib/lookup/linkedin-profile';
 import type { Row } from '@/lib/db/types';
-import { ApiError, apiSend, apiUpload, NetworkError } from '@/lib/http/client';
+import { ApiError, apiGet, apiSend, apiUpload, NetworkError } from '@/lib/http/client';
 
 vi.mock('react', { spy: true });
 const account = vi.hoisted(() => ({
@@ -39,11 +41,12 @@ const account = vi.hoisted(() => ({
   restart: vi.fn(),
 }));
 const advanceRun = vi.hoisted(() => vi.fn());
+const recordRun = vi.hoisted(() => vi.fn());
 vi.mock('@/app/(app)/sessions/[id]/edit/run', () => ({
   useRun: () => ({
     owner: account.owner,
     next: advanceRun,
-    record: vi.fn(),
+    record: recordRun,
     refresh: router.refresh,
     picture: account.picture,
     restart: account.restart,
@@ -147,6 +150,7 @@ function editName(fields: ReturnType<typeof elements>) {
 
 afterEach(() => {
   account.picture = undefined;
+  account.owner = '';
   vi.resetAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -325,7 +329,7 @@ it.each([false, true])(
     await answer.promise;
     expect(name.mock.calls).toEqual([['Typed Example'], ['']]);
     if (superseded) expect(company).not.toHaveBeenCalled();
-    else expect(company).toHaveBeenCalledWith('Lookup Company');
+    else expect(company.mock.lastCall?.[0]('')).toBe('Lookup Company');
   },
 );
 
@@ -334,7 +338,14 @@ const otherProfile = 'https://www.linkedin.com/in/jo-example';
 
 function liveForm(
   extra: Partial<Row<'sessions'>> = {},
-  { online = true, full = false, denied = false, lookup = false, speechEnabled = false } = {},
+  {
+    online = true,
+    full = false,
+    denied = false,
+    lookup = false,
+    speechEnabled = false,
+    scanEnabled = true,
+  } = {},
 ) {
   vi.useFakeTimers();
   const store = new Map<string, string>();
@@ -427,6 +438,7 @@ function liveForm(
   const current = () =>
     form(true, { prospect_name: 'Ada Example', ...extra }, lookup, render, {
       speechEnabled,
+      scanEnabled,
       niches: speechEnabled
         ? [{ name: 'Events', problems: ['Needs a demo', 'Needs samples'] }]
         : [],
@@ -451,13 +463,210 @@ function liveForm(
     nodes();
   }
   const unmount = () => effects.forEach(({ cleanup }) => cleanup?.());
+  const hide = () => {
+    unmount();
+    effects.length = 0;
+  };
   const scanner = () => nodes().find(({ props }) => typeof props.onScan === 'function')!.props;
   const refresh = (next: Partial<Row<'sessions'>>) => {
     Object.assign(extra, next);
     nodes();
   };
-  return { nodes, click, edit, scan, doc, write, focus, unmount, scanner, refresh };
+  return { nodes, click, edit, scan, doc, write, focus, hide, unmount, scanner, refresh };
 }
+
+it.each(['Keep mine', 'Use saved'])('resolves a stale unfinished save with %s', async (choice) => {
+  account.owner = 'example-owner';
+  const current = { details_revision: 3, prospect_company: 'Other Device', linkedin_url: profile };
+  vi.mocked(apiSend)
+    .mockRejectedValueOnce(new ApiError(409, 'lead_changed', 'lead_changed', { current }))
+    .mockRejectedValueOnce(
+      new ApiError(409, 'lead_changed', 'lead_changed', {
+        current: { ...current, details_revision: 4, prospect_company: 'Changed Again' },
+      }),
+    )
+    .mockResolvedValue({ revision: 5 });
+  const rep = liveForm({ details_revision: 2, linkedin_url: profile });
+  rep.edit('company', 'My Typing');
+  rep.click('Save');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(vi.mocked(apiSend).mock.lastCall?.[2]).toMatchObject({
+    offline: { expected_revision: 2 },
+  });
+  expect(rep.nodes().find(({ props }) => props.id === 'company')?.props.value).toBe('My Typing');
+  rep.click(choice);
+  await vi.advanceTimersByTimeAsync(0);
+  if (choice === 'Use saved') {
+    expect(apiSend).toHaveBeenCalledOnce();
+    expect(rep.nodes().find(({ props }) => props.id === 'company')?.props.value).toBe(
+      'Other Device',
+    );
+  } else {
+    expect(vi.mocked(apiSend).mock.lastCall?.[2]).toMatchObject({
+      offline: { expected_revision: 3 },
+      prospect_company: 'My Typing',
+    });
+    rep.click('Keep mine');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.mocked(apiSend).mock.lastCall?.[2]).toMatchObject({
+      offline: { expected_revision: 4 },
+      prospect_company: 'My Typing',
+    });
+  }
+});
+
+it.each(['Keep mine', 'Use saved'])(
+  'resolves a stale Details phone copy with %s',
+  async (choice) => {
+    account.owner = 'example-owner';
+    const idb = new OfflineIdb();
+    const store = createOfflineStore(() => idb.factory);
+    const put = vi.spyOn(offlineStore, 'putDraft').mockImplementation(store.putDraft);
+    const accept = vi.spyOn(offlineStore, 'acceptSaved').mockImplementation(store.acceptSaved);
+    const rep = liveForm(
+      { details_revision: 2, linkedin_url: profile, registered_at: '2026-12-24T10:00:00Z' },
+      { online: false },
+    );
+    vi.useRealTimers();
+    try {
+      const read = () => store.get(account.owner, 'fictional-scan');
+      rep.edit('company', 'My First Draft');
+      rep.click('Save');
+      await vi.waitFor(async () => expect((await read())?.serverRevision).toBe(2));
+      await runSync({
+        store,
+        transport: {
+          account: async () => account.owner,
+          create: async () => {},
+          save: async () => {
+            throw new SyncFailure(409, 'lead_changed');
+          },
+        },
+      });
+      vi.mocked(apiGet).mockResolvedValue({
+        current: { details_revision: 3, linkedin_url: profile, prospect_company: 'Other Device' },
+      });
+      rep.edit('company', 'My Latest Typing');
+      rep.click('Save');
+      await vi.waitFor(() =>
+        expect(rep.nodes().some(({ props }) => props.children === choice)).toBe(true),
+      );
+      expect((await read())?.fields.prospect_company).toBe('My Latest Typing');
+      rep.click(choice);
+      if (choice === 'Keep mine') {
+        await vi.waitFor(async () =>
+          expect(await read()).toMatchObject({
+            serverRevision: 3,
+            state: 'waiting',
+            pending: undefined,
+            fields: { prospect_company: 'My Latest Typing' },
+          }),
+        );
+      } else {
+        await vi.waitFor(async () => expect(await read()).toBeUndefined());
+        expect(rep.nodes().find(({ props }) => props.id === 'company')?.props.value).toBe(
+          'Other Device',
+        );
+      }
+      expect(apiSend).not.toHaveBeenCalled();
+    } finally {
+      rep.unmount();
+      put.mockRestore();
+      accept.mockRestore();
+    }
+  },
+);
+
+it('keeps the conflict revision when confirming a save after clearing contact', async () => {
+  account.owner = 'example-owner';
+  vi.mocked(apiSend)
+    .mockRejectedValueOnce(
+      new ApiError(409, 'lead_changed', 'lead_changed', {
+        current: { details_revision: 3, linkedin_url: otherProfile },
+      }),
+    )
+    .mockResolvedValue({ revision: 4 });
+  const rep = liveForm({ details_revision: 2, linkedin_url: profile });
+  rep.edit('company', 'My Typing');
+  rep.click('Save');
+  await vi.advanceTimersByTimeAsync(0);
+  rep.edit('linkedin', '');
+  rep.click('Keep mine');
+  rep.click('Save anyway');
+  expect(vi.mocked(apiSend).mock.lastCall?.[2]).toMatchObject({
+    offline: { expected_revision: 3 },
+    linkedin_url: '',
+    prospect_company: 'My Typing',
+  });
+});
+
+it('does not repeat a QR save that completed while the capture form was hidden', async () => {
+  account.owner = 'example-owner';
+  const first = Promise.withResolvers<object>();
+  vi.mocked(apiSend).mockReturnValueOnce(first.promise).mockResolvedValue({ revision: 2 });
+  const rep = liveForm({ prospect_name: '' });
+  await rep.scan({ kind: 'linkedin', url: profile });
+  expect(apiSend).toHaveBeenCalledOnce();
+  rep.hide();
+  first.resolve({ revision: 1 });
+  await vi.advanceTimersByTimeAsync(0);
+  rep.nodes();
+  expect(apiSend).toHaveBeenCalledOnce();
+  expect(rep.scanner().linkedinNotice).toBe('LinkedIn saved');
+  expect(recordRun).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the saved LinkedIn when choosing Keep mine after clearing it and scanning another QR', async () => {
+  const rep = liveForm({ linkedin_url: profile, details_revision: 1 });
+  rep.edit('linkedin', '');
+  await rep.scan({ kind: 'linkedin', url: otherProfile });
+  rep.click('Keep mine');
+  expect(rep.nodes().find(({ props }) => props.id === 'linkedin')?.props.value).toBe(profile);
+});
+
+it('saves the replacement QR after Retake during the previous QR save', async () => {
+  account.owner = 'example-owner';
+  const first = Promise.withResolvers<object>();
+  vi.mocked(apiSend).mockReturnValueOnce(first.promise).mockResolvedValue({ revision: 2 });
+  const rep = liveForm({ prospect_name: '' });
+  await rep.scan({ kind: 'linkedin', url: profile });
+  rep.click('Who');
+  (rep.scanner().onRetake as () => void)();
+  expect(rep.scanner().active).toBe(false);
+  first.resolve({ revision: 1 });
+  await vi.advanceTimersByTimeAsync(0);
+  await rep.scan({ kind: 'linkedin', url: otherProfile });
+  expect(apiSend).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(apiSend).mock.lastCall?.[2]).toMatchObject({
+    linkedin_url: otherProfile,
+    offline: { expected_revision: 1 },
+  });
+  expect(rep.nodes().some(({ props }) => props.children === 'Keep mine')).toBe(false);
+});
+
+it('keeps company typing queued before a pasted LinkedIn lookup resolves', async () => {
+  const lookup = Promise.withResolvers<{ profile: LinkedInProfile }>();
+  vi.mocked(apiSend).mockReturnValueOnce(lookup.promise);
+  const rep = liveForm({ prospect_name: '' }, { lookup: true });
+  const input = rep.nodes().find(({ props }) => props.id === 'linkedin')!;
+  (input.props.onPaste as (e: unknown) => void)({
+    clipboardData: { getData: () => profile },
+    preventDefault: vi.fn(),
+  });
+  rep.edit('linkedin', profile);
+  expect(apiSend).toHaveBeenCalledWith(
+    '/api/lookup/linkedin-profile',
+    'POST',
+    { url: profile },
+    expect.anything(),
+  );
+  rep.edit('company', 'Rep Company');
+  lookup.resolve({
+    profile: { name: 'Found Example', company: 'Found Company', headline: null, title: null },
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(rep.nodes().find(({ props }) => props.id === 'company')?.props.value).toBe('Rep Company');
+});
 
 it.each([false, true])('handles refreshed Details with unsaved edits: %s', async (dirty) => {
   vi.mocked(apiSend).mockResolvedValue(savedEdit(4));
@@ -640,7 +849,7 @@ it.each(['offline', 'invalid', 'failed'] as const)(
     expect(rep.scanner().linkedinNotice).toBe(
       {
         offline: 'No signal. LinkedIn is on this phone.',
-        invalid: 'LinkedIn on this phone. Add their name, then Save.',
+        invalid: 'LinkedIn on this phone. Tap Save.',
         failed: 'LinkedIn on this phone. Tap Save.',
       }[reason],
     );
@@ -815,11 +1024,85 @@ it('does not PATCH an unchanged profile already on the server', async () => {
   expect(apiSend).not.toHaveBeenCalled();
 });
 
-it('asks for a name before automatically saving a QR link', async () => {
+it('saves a nameless LinkedIn QR with paid features off and lets Topics add an email', async () => {
+  vi.mocked(apiSend).mockResolvedValue(savedEdit());
+  const rep = liveForm({ prospect_name: '' }, { scanEnabled: false });
+  await rep.scan({ kind: 'linkedin', url: profile });
+  expect(apiSend).toHaveBeenCalledExactlyOnceWith(
+    '/api/sessions/fictional-scan',
+    'PATCH',
+    expect.objectContaining({ prospect_name: '', linkedin_url: profile }),
+    expect.any(Object),
+  );
+  expect(
+    rep
+      .nodes()
+      .some(({ props }) => props['aria-current'] === 'step' && props.children === 'Topics'),
+  ).toBe(true);
+  expect(rep.scanner().linkedinNotice).toBe('LinkedIn saved');
+  expect(
+    rep.nodes().find(({ props }) => props.title === 'How can you reach them?')?.props.open,
+  ).toBe(false);
+  rep.click('Add contact');
+  expect(
+    rep.nodes().find(({ props }) => props.title === 'How can you reach them?')?.props.open,
+  ).toBe(true);
+  rep.click('Add phone or email');
+  rep.edit('email', 'attendee@example.test');
+  rep.click('Next person');
+  await Promise.resolve();
+  expect(apiSend).toHaveBeenLastCalledWith(
+    '/api/sessions/fictional-scan',
+    'PATCH',
+    expect.objectContaining({
+      prospect_email: 'attendee@example.test',
+      linkedin_url: profile,
+      edit: expect.objectContaining({ expected_revision: 1 }),
+    }),
+    expect.any(Object),
+  );
+});
+
+it.each(['', 'Rep Example'])(
+  'fills only an empty name after a slow LinkedIn lookup (%s)',
+  async (name) => {
+    const lookup = Promise.withResolvers<{ profile: LinkedInProfile }>();
+    vi.mocked(apiSend).mockImplementation(async (path) =>
+      path.includes('/lookup/') ? lookup.promise : savedEdit(),
+    );
+    const rep = liveForm({ prospect_name: '' }, { lookup: true, scanEnabled: false });
+    await rep.scan({ kind: 'linkedin', url: profile });
+    expect(rep.scanner().linkedinNotice).toBe('LinkedIn saved');
+    if (name) rep.edit('name', name);
+    rep.nodes();
+    lookup.resolve({
+      profile: { name: 'Found Example', headline: null, company: null, title: null },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rep.nodes().find(({ props }) => props.id === 'name')?.props.value).toBe(
+      name || 'Found Example',
+    );
+  },
+);
+
+it('keeps the saved profile on Retake and returns to Topics on the same QR', async () => {
+  vi.mocked(apiSend).mockResolvedValue(savedEdit());
   const rep = liveForm({ prospect_name: '' });
   await rep.scan({ kind: 'linkedin', url: profile });
-  expect(apiSend).not.toHaveBeenCalled();
-  expect(rep.scanner().linkedinNotice).toBe('LinkedIn on this phone. Add their name, then Save.');
+  rep.click('Who');
+  (rep.scanner().onRetake as () => void)();
+  await rep.scan({ kind: 'linkedin', url: otherProfile });
+  expect(
+    rep.nodes().some(({ props }) => props['aria-label'] === 'Keep my linkedin: ' + profile),
+  ).toBe(true);
+  await rep.scan({ kind: 'linkedin', url: profile });
+  expect(
+    rep
+      .nodes()
+      .some(({ props }) => props['aria-current'] === 'step' && props.children === 'Topics'),
+  ).toBe(true);
+  expect(rep.scanner().linkedinNotice).toBe('LinkedIn saved');
+  expect(apiSend).toHaveBeenCalledOnce();
 });
 
 it.each([true, false])('checks eligibility again on reconnect (topic added: %s)', async (topic) => {

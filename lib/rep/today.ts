@@ -96,7 +96,7 @@ export type DueFollowup = {
  */
 export function dueFollowups(
   reminders: DueReminder[],
-  leads: { id: string; prospect_name: string | null; prospect_company?: string | null }[],
+  leads: ({ id: string } & Parameters<typeof leadLabel>[0])[],
   now: number,
 ): DueFollowup[] {
   const names = new Map(leads.map((lead) => [lead.id, leadLabel(lead)]));

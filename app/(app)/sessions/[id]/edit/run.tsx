@@ -184,6 +184,8 @@ export function CaptureRun({
           return;
         const joinedId = ack?.joinedTo ?? draft.joinedTo;
         record(draft.id, name, null, reachable || !!joinedId, joinedId);
+        // Without a server form loader, Undo can still edit the acknowledged phone draft.
+        if (!load && !joinedId && ack?.revision === draft.revision) lastDraft.current = draft;
       } catch {}
     }
     void update();
@@ -192,7 +194,7 @@ export function CaptureRun({
       active = false;
       clearInterval(timer);
     };
-  }, [notice, owner, record]);
+  }, [notice, owner, record, load]);
   // Server refreshes can supply a new action identity. Only a new route may restore a run.
   const loader = useRef(load);
   useEffect(() => {
@@ -204,7 +206,8 @@ export function CaptureRun({
     working.current = true;
     setBusy(true);
     try {
-      const saved = fromSummary || lastDraft.current?.joinedTo ? null : lastDraft.current;
+      const last = lastDraft.current;
+      const saved = !fromSummary && last?.id === person.id && !last.joinedTo ? last : null;
       const draft = person.phone ? await offlineStore.get(owner, person.id) : undefined;
       if (!draft && !saved && !loader.current) {
         // The standalone offline shell has no Next router.

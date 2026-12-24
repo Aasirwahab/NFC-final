@@ -1,5 +1,7 @@
 'use client';
 
+import { leadLabel } from '@/lib/domain/lead-label';
+
 import { usePhone } from '../phone-shell';
 import { draftStatus } from '@/lib/capture/phone-save';
 import Link from 'next/link';
@@ -69,7 +71,7 @@ export function PhoneDrafts({ leads, inline = false }: { leads: DraftLead[]; inl
           const content = (
             <span className={styles.todayIdentity}>
               <strong>
-                <bdi>{d.fields.prospect_name || d.fields.prospect_company || 'No name yet'}</bdi>
+                <bdi>{leadLabel(d.fields)}</bdi>
               </strong>
               <span>{draftStatus(d, phone?.signIn)}</span>
             </span>

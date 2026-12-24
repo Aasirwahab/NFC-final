@@ -1,8 +1,28 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { Pitch } from '@/app/c/[code]/prospect-note';
+import { Pitch, ProspectIntro } from '@/app/c/[code]/prospect-note';
+import { greetingName } from '@/lib/landing/meta';
+import { leadLabel } from '@/lib/domain/lead-label';
 
 const render = (text: string) => renderToStaticMarkup(<Pitch text={text} signer="Maya Okafor" />);
+
+it('keeps the prospect page neutral when only the rep-facing LinkedIn label is known', () => {
+  const lead = {
+    prospect_name: null,
+    linkedin_url: 'https://www.linkedin.com/in/example-badge-413',
+  };
+  const html = renderToStaticMarkup(
+    <ProspectIntro
+      context="Example Event"
+      prospectFirst={greetingName(lead.prospect_name)}
+      lead={null}
+      tagline={null}
+      companyLine=""
+    />,
+  );
+  expect(html).toContain('About our conversation');
+  expect(html).not.toContain(leadLabel(lead));
+});
 
 it('keeps a concise note visible and avoids a redundant disclosure', () => {
   const html = render('A handoff takes time.\n\nCan we talk?');

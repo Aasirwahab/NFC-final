@@ -9,7 +9,7 @@ vi.mock('@/lib/enrich/person/flag', () => ({ personEnrichOn: () => false }));
 vi.mock('@/lib/env', () => ({ env: { TIMINGS_ENABLED: false } }));
 
 import { POST } from '@/app/api/sessions/route';
-import { PATCH } from '@/app/api/sessions/[id]/route';
+import { GET as readSession, PATCH } from '@/app/api/sessions/[id]/route';
 import { GET } from '@/app/api/sessions/offline-account/route';
 import { OFFLINE_OWNER_HEADER, OFFLINE_RETRY_MS } from '@/lib/offline/contract';
 
@@ -39,6 +39,34 @@ it('takes owner from the server and serves it without caching', async () => {
 it('rejects an account switch before either write', async () => {
   expect((await POST(request('POST', { session_id: id }, 'other'))).status).toBe(401);
   expect((await PATCH(request('PATCH', { offline }, 'other'), context)).status).toBe(401);
+  expect(m.rpc).not.toHaveBeenCalled();
+});
+
+it('only reads current details for the signed-in owner and disables caching', async () => {
+  const current = { details_revision: 3, prospect_company: 'Saved Example' };
+  const query = {
+    select: () => query,
+    eq: vi.fn(() => query),
+    is: vi.fn(() => query),
+    maybeSingle: async () => ({ data: current, error: null }),
+  };
+  m.from.mockReturnValue(query);
+  const get = (owner: string) =>
+    readSession(
+      new Request('http://localhost/api/sessions/' + id, {
+        headers: { [OFFLINE_OWNER_HEADER]: owner },
+      }),
+      context,
+    );
+  expect((await get('other')).status).toBe(401);
+  expect(m.from).not.toHaveBeenCalled();
+  const response = await get('rep');
+  expect(response.headers.get('Cache-Control')).toBe('no-store');
+  expect(await response.json()).toEqual({ current });
+  expect(query.eq).toHaveBeenCalledWith('id', id);
+  expect(query.eq).toHaveBeenCalledWith('user_id', 'rep');
+  expect(query.eq).toHaveBeenCalledWith('status', 'active');
+  expect(query.is).toHaveBeenCalledWith('erasure_requested_at', null);
   expect(m.rpc).not.toHaveBeenCalled();
 });
 
@@ -86,14 +114,11 @@ it.each([
   expect(await response.json()).toEqual({ error });
 });
 
-it.each([
-  ['P5A01', 410, 'lead_deleted'],
-  ['P5A03', 409, 'lead_changed'],
-])('maps the save rejection %s to a public code', async (code, status, error) => {
-  m.rpc.mockResolvedValue({ data: null, error: { code, message: 'internal detail' } });
+it('maps a removed lead on save to a public code', async () => {
+  m.rpc.mockResolvedValue({ data: null, error: { code: 'P5A01', message: 'internal detail' } });
   const response = await PATCH(request('PATCH', { offline }), context);
-  expect(response.status).toBe(status);
-  expect(await response.json()).toEqual({ error });
+  expect(response.status).toBe(410);
+  expect(await response.json()).toEqual({ error: 'lead_deleted' });
 });
 
 it.each([
@@ -126,37 +151,42 @@ it.each([
   },
 );
 
-it('returns the rep’s current fields on a stale online edit', async () => {
-  const current = { details_revision: 2, prospect_name: 'Newer' };
-  const query = {
-    select: () => query,
-    eq: () => query,
-    is: () => query,
-    maybeSingle: async () => ({ data: current, error: null }),
-  };
-  m.from.mockReturnValue(query);
-  m.rpc.mockImplementation(async (_name, args) =>
-    args.p_expected_revision === 1
-      ? { data: null, error: { code: 'P5A03' } }
-      : { data: { id }, error: null },
-  );
-  const response = await PATCH(
-    new Request('http://localhost/api/sessions/' + id, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        edit: { ...offline, expected_revision: 1 },
-        custom_problems: 'Topic',
+it.each(['edit', 'offline'] as const)(
+  'returns the rep’s current fields on a stale %s save',
+  async (kind) => {
+    const current = { details_revision: 2, prospect_name: 'Newer' };
+    const query = {
+      select: () => query,
+      eq: vi.fn(() => query),
+      is: () => query,
+      maybeSingle: async () => ({ data: current, error: null }),
+    };
+    m.from.mockReturnValue(query);
+    m.rpc.mockImplementation(async (_name, args) =>
+      args.p_expected_revision === 1
+        ? { data: null, error: { code: 'P5A03' } }
+        : { data: { id }, error: null },
+    );
+    const response = await PATCH(
+      new Request('http://localhost/api/sessions/' + id, {
+        method: 'PATCH',
+        headers: kind === 'offline' ? { [OFFLINE_OWNER_HEADER]: 'rep' } : {},
+        body: JSON.stringify({
+          [kind]: { ...offline, expected_revision: 1 },
+          custom_problems: 'Topic',
+        }),
       }),
-    }),
-    context,
-  );
-  expect(response.status).toBe(409);
-  expect(await response.json()).toEqual({ error: 'lead_changed', current });
-  expect(m.rpc).toHaveBeenCalledWith(
-    'save_session_details',
-    expect.objectContaining({
-      p_expected_revision: 1,
-      p_offline_save_id: token,
-    }),
-  );
-});
+      context,
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'lead_changed', current });
+    expect(query.eq).toHaveBeenCalledWith('user_id', 'rep');
+    expect(m.rpc).toHaveBeenCalledWith(
+      'save_session_details',
+      expect.objectContaining({
+        p_expected_revision: 1,
+        p_offline_save_id: token,
+      }),
+    );
+  },
+);

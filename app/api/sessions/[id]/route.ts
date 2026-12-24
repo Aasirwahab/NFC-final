@@ -82,6 +82,29 @@ function queueProfileAfterResponse(userId: string, sessionId: string, linkedinUr
 
 type PatchContext = { params: Promise<{ id: string }> };
 
+async function currentDetails(db: ReturnType<typeof serviceClient>, id: string, owner: string) {
+  const { data, error } = await db
+    .from('sessions')
+    .select(EDIT_FIELDS)
+    .eq('id', id)
+    .eq('user_id', owner)
+    .eq('status', 'active')
+    .is('erasure_requested_at', null)
+    .maybeSingle();
+  if (error) throw new Error('Could not read the current edit');
+  return data;
+}
+
+export const GET = withRep(async (rep, request, { params }: PatchContext) => {
+  const { id } = await params;
+  if (!isUuid(id)) return fail('invalid_request', 400);
+  if (request.headers.get(OFFLINE_OWNER_HEADER) !== rep.userId) return fail('sign_in', 401);
+  const db = serviceClient();
+  const current = await currentDetails(db, id, rep.userId);
+  if (!current) return missingSession(db, id, rep.userId);
+  return json({ current }, { headers: { 'Cache-Control': 'no-store' } });
+});
+
 /**
  * PATCH /api/sessions/[id] — add or edit details (spec §15.2).
  *
@@ -278,16 +301,8 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
     if (error.code === 'P5A05') return fail('capture_match_changed', 409);
     if (error.code === 'P5A01') return fail('lead_deleted', 410);
     if (error.code === 'P5A03') {
-      if (!edit) return fail('lead_changed', 409);
-      const { data: current, error: readError } = await db
-        .from('sessions')
-        .select(EDIT_FIELDS)
-        .eq('id', id)
-        .eq('user_id', rep.userId)
-        .eq('status', 'active')
-        .is('erasure_requested_at', null)
-        .maybeSingle();
-      if (readError) throw new Error('Could not read the current edit');
+      if (!operation) return fail('lead_changed', 409);
+      const current = await currentDetails(db, id, rep.userId);
       if (!current) return missingSession(db, id, rep.userId);
       return fail('lead_changed', 409, { current });
     }
