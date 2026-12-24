@@ -9,3 +9,6 @@ export const PAGE_SWITCHES = {
   feedback: false,
 };
 export type PageSwitches = typeof PAGE_SWITCHES;
+
+/** Restore the old note and portfolio together. */
+export const LEGACY_PAGE = false;

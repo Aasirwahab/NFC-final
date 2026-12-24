@@ -19,7 +19,7 @@ import { decideStaffTap } from '@/lib/ops/staff-tap';
 import { verifyCardTap } from '@/lib/ops/verify';
 import { OwnerCard } from './owner-card';
 import { ProspectView } from './prospect-view';
-import { RepView } from './rep-view';
+import { RepView } from './rep-entry';
 import { Programmed, StaffTapBanner } from './programmed';
 import { OtherBrowser } from './other-browser';
 import { Unavailable } from './unavailable';
@@ -101,7 +101,7 @@ export default async function CardPage({ params, searchParams }: PageProps<'/c/[
             return (
               <>
                 <StaffTapBanner code={code} again={tap === 'already_verified'} />
-                <OwnerCard resolved={preview} />
+                <OwnerCard resolved={preview} preview />
               </>
             );
           }

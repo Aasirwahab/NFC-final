@@ -1,3 +1,4 @@
+import { pageContact } from '@/lib/landing/page-contact';
 import { z } from 'zod';
 import { fail, json, readJson } from '@/lib/api';
 import {
@@ -60,16 +61,16 @@ async function handle(request: Request, context: Context, action: 'read' | 'writ
     const limited = await spendContactBucket(code);
     if (limited) return limited;
     const token = tokenHash ? null : contactToken();
-    const { data: saved, error } = await db.rpc('replace_prospect_request', {
-      p_session_id: session.id,
-      p_kind: parsed.data.kind,
-      p_channel: parsed.data.channel,
-      p_contact_value: parsed.data.contact,
-      p_best_time: parsed.data.bestTime ?? null,
-      p_consent_version: REQUEST_CONSENT_VERSION,
-      p_requester_token_hash: tokenHash ?? contactTokenHash(token!)!,
-      p_answer_token_hash: answerHash,
-    });
+    const { data: saved, error } = await pageContact(
+      db,
+      cookieStore,
+      { code, userId: session.user_id, sessionId: session.id, screen: Boolean(resolved.screenQr) },
+      {
+        ...parsed.data,
+        consentVersion: REQUEST_CONSENT_VERSION,
+        requestHash: tokenHash ?? contactTokenHash(token!)!,
+      },
+    );
     // The rep switched this channel off between the check above and the write.
     if (error?.message === 'channel_not_offered') return fail('channel_not_offered', 400);
     if (error?.code === 'P0001' || error?.code === 'P0002') {
@@ -79,6 +80,9 @@ async function handle(request: Request, context: Context, action: 'read' | 'writ
       return fail(code, 409);
     }
     if (error || !saved) return fail('unavailable', 503);
+    if (saved.status === 'separate') return json({ separate: true }, noStore);
+    if (saved.status === 'details_needed') return fail('details_needed', 409);
+    if (!saved.id) return fail('request_changed', 409);
     // Also renews a request cookie issued at the old, narrower path (answers/request).
     setProspectCookie(
       cookieStore,

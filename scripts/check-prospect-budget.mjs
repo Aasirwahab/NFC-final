@@ -24,15 +24,33 @@ await import(
   pathToFileURL(join(NEXT, 'server/app/c/[code]/page_client-reference-manifest.js')).href
 );
 const manifest = globalThis.__RSC_MANIFEST?.[ROUTE];
-if (!manifest?.entryJSFiles) {
+// Webpack lists the chunk group on each client reference instead of entryJSFiles.
+// Its manifest also contains references from unrelated layouts. Count only groups
+// for this page, its boundaries and the root layout, including their shared chunks.
+function webpackEntries(modules) {
+  const groups = Object.values(modules ?? {}).map(({ chunks }) =>
+    (chunks ?? [])
+      .filter((file) => typeof file === 'string' && file.endsWith('.js'))
+      .map(decodeURIComponent),
+  );
+  const prefix = 'static/chunks/app/c/[code]/';
+  if (!groups.some((files) => files.some((file) => file.startsWith(prefix + 'page-')))) return null;
+  return groups
+    .filter((files) =>
+      files.some((file) => file.startsWith('static/chunks/app/layout-') || file.startsWith(prefix)),
+    )
+    .flat();
+}
+
+const entries = manifest?.entryJSFiles
+  ? Object.values(manifest.entryJSFiles).flat()
+  : webpackEntries(manifest?.clientModules);
+if (!entries?.length) {
   console.error(`prospect budget: no client manifest for ${ROUTE}; build layout changed?`);
   process.exit(1);
 }
 const build = JSON.parse(readFileSync(join(NEXT, 'build-manifest.json'), 'utf8'));
-const files = new Set([
-  ...(build.rootMainFiles ?? []),
-  ...Object.values(manifest.entryJSFiles).flat(),
-]);
+const files = new Set([...(build.rootMainFiles ?? []), ...entries]);
 
 let total = 0;
 const sizes = [];

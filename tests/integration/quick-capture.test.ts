@@ -35,8 +35,13 @@ vi.mock('@/lib/auth/staff', () => ({ getStaff: async () => null }));
 vi.mock('@/lib/db/server', () => ({ getRep: async () => null }));
 vi.mock('@/lib/alert', () => ({ alert: () => undefined }));
 vi.mock('@/lib/jobs/kick', () => ({ kickWorkers: async () => undefined }));
-vi.mock('@/lib/email/mailer', () => ({ emailConfigured: () => true }));
-vi.mock('@/lib/db/landing', () => ({ resolveGate: async () => s.gate }));
+const configured = vi.hoisted(() => vi.fn(() => true));
+const send = vi.hoisted(() => vi.fn(async () => 'sent'));
+vi.mock('@/lib/email/mailer', () => ({ emailConfigured: configured, sendEmail: send }));
+vi.mock('@/lib/db/landing', () => ({
+  resolveGate: async () => s.gate,
+  resolveCode: async () => s.gate,
+}));
 vi.mock('@/lib/security/rate-limit', () => ({
   clientIp: () => '127.0.0.1',
   checkRateLimit: async (name: string) => {
@@ -73,6 +78,10 @@ vi.mock('@/lib/db/service', () => {
         let columns = '*';
         let change = '';
         const q = {
+          delete() {
+            change = `delete from public.${table}`;
+            return q;
+          },
           update(row: Row) {
             const sets = Object.entries(row).map(([key, value]) => {
               values.push(bind(value));
@@ -81,12 +90,21 @@ vi.mock('@/lib/db/service', () => {
             change = `update public.${table} set ${sets}`;
             return q;
           },
-          select: (list: string) => ((columns = list), q),
+          select(list: string) {
+            columns = list;
+            if (change.startsWith('delete'))
+              return run(
+                `${change} where ${where.join(' and ')} returning ${columns}`,
+                values,
+              ).then(({ rows, error }) => ({ data: rows, error }));
+            return q;
+          },
           eq: (key: string, value: unknown) => {
             values.push(value);
             where.push(`${key} = $${values.length}`);
             return q;
           },
+          gte: async () => ({ count: 0, error: null }),
           is: (key: string) => (where.push(`${key} is null`), q),
           async maybeSingle() {
             const { rows, error } = await run(
@@ -112,6 +130,11 @@ vi.mock('@/lib/db/service', () => {
   };
 });
 
+import { POST as remove } from '@/app/api/landing/[code]/remove/route';
+import { POST as emailOffer } from '@/app/api/landing/[code]/email/route';
+import { POST as requestReply } from '@/app/api/landing/[code]/answers/request/route';
+import { OFFER_CONSENT_VERSION } from '@/lib/landing/capture-view';
+import { REQUEST_CONSENT_VERSION } from '@/lib/domain/prospect-requests';
 import { createTestDb, seedFixture } from './harness';
 import { GET as readForm, POST as form } from '@/app/api/landing/[code]/answers/route';
 import { PATCH, POST } from '@/app/api/landing/[code]/answers/quick/route';
@@ -565,6 +588,7 @@ describe('5. limits', () => {
 
 describe('the migration', () => {
   const functions = [
+    'save_page_contact',
     'session_has_contact',
     'merge_prospect_answers',
     'prospect_contact_claim',
@@ -582,31 +606,222 @@ describe('the migration', () => {
       [...functions].sort().map((proname) => ({ proname, rolname: 'service_role' })),
     );
   });
-  it('rolls back to exactly what was there, and applies again', async () => {
-    const sql = readFileSync(`supabase/migrations/${MIGRATION}`, 'utf8');
-    const rollback = sql
-      .slice(sql.indexOf('-- BEGIN ROLLBACK'), sql.indexOf('-- END ROLLBACK'))
-      .split('\n')
-      .slice(1)
-      .map((line) => line.replace(/^-- ?/, ''))
-      .join('\n');
-    const before = await createTestDb(MIGRATION);
-    const definitions = async () =>
-      (
-        await before.query<{ def: string }>(
-          `select pg_get_functiondef(p.oid) || coalesce(p.proacl::text, '') as def from pg_proc p
+  it.each([MIGRATION, '20261224130000_page_offer.sql'])(
+    '%s rolls back to exactly what was there, and applies again',
+    async (migration) => {
+      const sql = readFileSync(`supabase/migrations/${migration}`, 'utf8');
+      const rollback = sql
+        .slice(sql.indexOf('-- BEGIN ROLLBACK'), sql.indexOf('-- END ROLLBACK'))
+        .split('\n')
+        .slice(1)
+        .map((line) => line.replace(/^-- ?/, ''))
+        .join('\n');
+      const before = await createTestDb(migration);
+      const definitions = async () =>
+        (
+          await before.query<{ def: string }>(
+            `select pg_get_functiondef(p.oid) || coalesce(p.proacl::text, '') as def from pg_proc p
             where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' order by 1`,
+          )
+        ).rows;
+      try {
+        const original = await definitions();
+        await before.exec(sql);
+        expect(await definitions()).not.toEqual(original);
+        await before.exec(rollback);
+        expect(await definitions()).toEqual(original);
+        await before.exec(sql);
+      } finally {
+        await before.close();
+      }
+    },
+  );
+});
+
+describe('offer copies and requests', () => {
+  const address = 'visitor@example.com';
+  const copy = () => {
+    onPersonalPage({
+      offer: {
+        headline: 'Faster lunch',
+        price: '£49',
+        steps: ['Print'],
+        example: 'https://example.com/order',
+      },
+    });
+    return call(emailOffer, 'POST', {
+      email: address,
+      consent: true,
+      consentVersion: OFFER_CONSENT_VERSION,
+    });
+  };
+  const ask = () =>
+    call(requestReply, 'POST', {
+      contact: address,
+      kind: 'details',
+      channel: 'email',
+      consent: true,
+      consentVersion: REQUEST_CONSENT_VERSION,
+    });
+  it.each([
+    ['copy', copy],
+    ['ask', ask],
+  ] as const)(
+    'separates forwarded %s without changing or claiming the original lead',
+    async (_, submit) => {
+      await set({ prospect_visit_token_hash: sha(FIRST), prospect_email: 'original@example.com' });
+      s.jar = { prospect_visit: OTHER };
+      expect(await submit()).toMatchObject({ status: 200 });
+      expect(await shared()).toMatchObject([{ email: address, session_id: null }]);
+      expect(await lead()).toMatchObject({
+        prospect_email: 'original@example.com',
+        prospect_submitted_email: null,
+        prospect_answer_token_hash: null,
+      });
+      expect(
+        (
+          await s.db.query('select * from public.prospect_requests where session_id=$1', [
+            sessionId,
+          ])
+        ).rows,
+      ).toHaveLength(0);
+      expect(s.jar.prospect_answers).toBeTruthy();
+    },
+  );
+  it('checks configuration and rate limits before capture', async () => {
+    configured.mockReturnValueOnce(false);
+    expect(await copy()).toMatchObject({ status: 503 });
+    s.denied = 'offerPerCard';
+    expect(await copy()).toMatchObject({ status: 429 });
+    expect(await agreed()).toEqual([]);
+    expect(await shared()).toEqual([]);
+  });
+  it('erases the separate visitor by cookie without erasing the original', async () => {
+    await set({ prospect_visit_token_hash: sha(FIRST) });
+    await copy();
+    expect(await shared()).toHaveLength(1);
+    const response = await remove(
+      new Request('https://x.example/api', {
+        method: 'POST',
+        headers: { 'sec-fetch-site': 'same-origin' },
+      }),
+      { params: Promise.resolve({ code }) },
+    );
+    expect(await response.json()).toMatchObject({ removed: true, scope: 'lead' });
+    expect(await shared()).toHaveLength(0);
+    expect(await lead()).toMatchObject({ id: sessionId });
+  });
+  it('stores the copy request before a visit has landed', async () => {
+    expect(await copy()).toEqual({ status: 200, sent: true });
+    expect(await lead()).toMatchObject({ prospect_submitted_email: address });
+  });
+  it('opens a request without stored proof on a blank lead', async () => {
+    expect(await ask()).toMatchObject({ request: { status: 'open' } });
+  });
+  it.each([copy, ask])(
+    'protects filled leads without proof and erases separate contacts with them',
+    async (submit) => {
+      await set({ prospect_email: 'original@example.com' });
+      await submit();
+      expect(await shared()).toMatchObject([{ email: address, session_id: null }]);
+      await s.db.query('select public.delete_session($1,$2)', [sessionId, userId]);
+      expect(await shared()).toHaveLength(0);
+    },
+  );
+  it.each(['throw', 'skipped'])('keeps the lead and records copy failure on %s', async (mode) => {
+    await set({ prospect_visit_token_hash: sha(FIRST) });
+    s.jar = { prospect_visit: FIRST };
+    if (mode === 'throw') send.mockRejectedValueOnce(new Error('offline'));
+    else send.mockResolvedValueOnce('skipped');
+    expect(await copy()).toEqual({ status: 200, sent: false });
+    expect(await lead()).toMatchObject({ prospect_submitted_email: address });
+    expect(
+      (
+        await s.db.query(
+          "select type from public.session_events where session_id=$1 and type like 'page_email%'",
+          [sessionId],
         )
-      ).rows;
-    try {
-      const original = await definitions();
-      await before.exec(sql);
-      expect(await definitions()).not.toEqual(original);
-      await before.exec(rollback);
-      expect(await definitions()).toEqual(original);
-      await before.exec(sql);
-    } finally {
-      await before.close();
-    }
+      ).rows,
+    ).toEqual([{ type: 'page_email_failed' }]);
+  });
+  it('records a failed separate copy on that contact', async () => {
+    await set({ prospect_email: 'original@example.com' });
+    send.mockResolvedValueOnce('skipped');
+    expect(await copy()).toEqual({ status: 200, sent: false });
+    expect(
+      (
+        await s.db.query('select note from public.card_leads where visitor_token_hash=$1', [
+          sha(s.jar.prospect_answers!),
+        ])
+      ).rows,
+    ).toEqual([{ note: 'Copy not sent. Please email the visitor.' }]);
+  });
+  it('accepts the onboarding price column', async () => {
+    await s.db.query(
+      "insert into public.playbook_entries(user_id,problem,headline,price) values ($1,'Lunch','Fast','£49')",
+      [userId],
+    );
+  });
+  it('sends the public offer and records versioned consent with browser proof', async () => {
+    await set({ prospect_visit_token_hash: sha(FIRST) });
+    s.jar = { prospect_visit: FIRST };
+    expect(await copy()).toEqual({ status: 200, sent: true });
+    expect(await lead()).toMatchObject({ prospect_submitted_email: address });
+    expect(await agreed()).toMatchObject([{ consent_version: OFFER_CONSENT_VERSION }]);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: address,
+        text: expect.stringMatching(/£49[\s\S]*Print[\s\S]*example.com\/order/),
+      }),
+    );
+  });
+  it('still accepts the original visitor request', async () => {
+    await set({ prospect_visit_token_hash: sha(FIRST) });
+    s.jar = { prospect_visit: FIRST };
+    expect(await ask()).toMatchObject({ status: 200, request: { status: 'open' } });
+    expect(await shared()).toHaveLength(0);
+  });
+  it('rechecks erasure before saving or sending', async () => {
+    send.mockClear();
+    s.beforeRpc.save_page_contact = () => set({ erasure_requested_at: new Date().toISOString() });
+    expect(await copy()).toMatchObject({ status: 404 });
+    expect(send).not.toHaveBeenCalled();
+  });
+  it('keeps the phone fallback separate on a visit mismatch', async () => {
+    await set({ prospect_visit_token_hash: sha(FIRST) });
+    const result = await call(requestReply, 'POST', {
+      contact: '+447700900123',
+      kind: 'details',
+      channel: 'whatsapp',
+      consent: true,
+      consentVersion: REQUEST_CONSENT_VERSION,
+    });
+    expect(result).toMatchObject({ status: 409, error: 'details_needed' });
+    const response = await share(
+      new Request('https://x.example/share?separate=1', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name: 'New Visitor',
+          email: address,
+          phone: '+447700900123',
+          consent: true,
+        }),
+      }),
+      { params: Promise.resolve({ code }) },
+    );
+    expect(response.status).toBe(200);
+    expect(await shared()).toMatchObject([
+      { name: 'New Visitor', email: address, session_id: null },
+    ]);
+  });
+  it('allows just one default per rep', async () => {
+    const insert = (problem: string) =>
+      s.db.query(
+        'insert into public.playbook_entries(user_id,problem,is_default) values ($1,$2,true)',
+        [userId, problem],
+      );
+    await insert('Lunch');
+    await expect(insert('Dinner')).rejects.toMatchObject({ code: '23505' });
   });
 });

@@ -45,6 +45,7 @@ export const LIMITS = {
   /** POST /api/chat */
   chat: { tokens: 10, window: '1 m' },
   /** POST /api/landing/[code]/email */
+  offerPerCard: { tokens: 3, window: '24 h' },
   landingEmail: { tokens: 3, window: '1 h' },
   /** Public contact and request operations, keyed independently by IP and card. */
   prospectAnswers: { tokens: 30, window: '1 m' },

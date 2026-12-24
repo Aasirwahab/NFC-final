@@ -1,5 +1,8 @@
+import { cookies } from 'next/headers';
+import { pageContact } from '@/lib/landing/page-contact';
+import { serviceClient } from '@/lib/db/service';
 import { fail, json } from '@/lib/api';
-import { normaliseCardLead } from '@/lib/domain/card-lead';
+import { normaliseCardLead, CARD_LEAD_CONSENT_VERSION } from '@/lib/domain/card-lead';
 import { readBytesCapped } from '@/lib/http/body';
 import {
   cardLeadAccess,
@@ -37,6 +40,26 @@ export async function POST(request: Request, context: { params: Promise<{ code: 
 
   const resolved = await cardLeadAccess((await context.params).code);
   if (resolved instanceof Response) return resolved;
+
+  // A forwarded non-email request needed this fuller form. Even an empty
+  // session without a visit token must stay separate from the new contact.
+  if (new URL(request.url).searchParams.get('separate') === '1' && !resolved.screenQr) {
+    const prospect = resolved.audience === 'prospect';
+    const { data, error } = await pageContact(
+      serviceClient(),
+      await cookies(),
+      {
+        code: resolved.code,
+        userId: prospect ? resolved.session.user_id : resolved.ownerId,
+        sessionId: prospect ? resolved.session.id : resolved.sessionId,
+        screen: false,
+      },
+      { contact: lead.email, consentVersion: CARD_LEAD_CONSENT_VERSION, separate: lead },
+    );
+    if (data?.status === 'gone') return fail('not_found', 404);
+    if (error || data?.status !== 'separate') return fail('unavailable', 503);
+    return json({ saved: true }, noStore);
+  }
 
   let saved;
   if (resolved.audience === 'prospect' && resolved.screenQr) {

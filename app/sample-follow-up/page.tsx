@@ -2,9 +2,10 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import { prospectFonts } from '@/app/c/[code]/fonts';
-import { Header, NotePanel, Pitch, ProspectIntro } from '@/app/c/[code]/prospect-note';
+import { OfferPage } from '@/app/c/[code]/offer-page';
+import { example } from './example';
 import styles from '@/app/ui-slice.module.css';
-import { BOOK_MEETING_LABEL } from '@/lib/landing/cta';
+
 import {
   sampleConversation,
   sampleEvent,
@@ -17,23 +18,25 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-const maya = { fullName: 'Maya Okafor', title: null, photoUrl: null };
-const note = [...sampleNote, '— Maya'].join('\n\n');
 const recipientPath = '/sample-follow-up';
 
 export default async function SampleFollowUpPage({ searchParams }: PageProps<'/sample-follow-up'>) {
-  const { step } = await searchParams;
+  const { step, moment } = await searchParams;
   const stepIndex = sampleSteps.findIndex(({ id }) => id === step);
   const current = sampleSteps[stepIndex];
   const next = sampleSteps[stepIndex + 1];
 
   return (
     <div
-      className={`${styles.surface} ${styles.publicPage} ${styles.prospectPage} ${prospectFonts}`}
+      className={
+        current
+          ? `${styles.surface} ${styles.publicPage} ${styles.prospectPage} ${prospectFonts}`
+          : `${prospectFonts} mx-auto max-w-[430px] bg-white`
+      }
     >
       <nav
         aria-label="Sample page navigation"
-        className="text-ink-3 border-line flex min-h-11 flex-wrap items-center justify-between gap-x-4 border-b text-sm"
+        className="text-ink-3 border-line flex min-h-11 flex-wrap items-center justify-between gap-x-4 border-b px-3 text-sm"
       >
         <a href="/#recipient" className="text-ink underline underline-offset-4">
           Back to INSIGNAR
@@ -114,35 +117,30 @@ export default async function SampleFollowUpPage({ searchParams }: PageProps<'/s
             className="text-ink mt-4 inline-flex min-h-11 items-center font-medium underline underline-offset-4"
             href={next ? `${recipientPath}?step=${next.id}` : recipientPath}
           >
-            {next ? `Continue to ${next.label.toLowerCase()}` : 'Open Daniel’s page'}
+            {next ? `Continue to ${next.label.toLowerCase()}` : 'Open sample page'}
           </Link>
         </main>
       ) : (
         <>
-          <Header rep={maya} business={{ companyName: 'Fieldwork' }} />
-          <main>
-            <ProspectIntro
-              context={sampleEvent}
-              prospectFirst="Daniel"
-              lead="Your onboarding handoffs"
-              tagline={null}
-              companyLine="Northwind"
-            />
-            <button
-              type="button"
-              className={styles.primaryAction}
-              aria-describedby="sample-booking"
-              disabled
-            >
-              {BOOK_MEETING_LABEL}
-            </button>
-            <p id="sample-booking" className="text-ink-2 pt-2 pb-4 text-center text-sm">
-              Booking is disabled in this sample.
-            </p>
-            <NotePanel first="Maya" caption="From our chat">
-              <Pitch text={note} signer={maya.fullName} />
-            </NotePanel>
-          </main>
+          <nav className="flex justify-around text-sm" aria-label="Sample screens">
+            {(['stand', 'saved', 'later'] as const).map((id, i) => (
+              <a key={id} className="py-3 underline" href={`/sample-follow-up?moment=${id}`}>
+                {['At the stand', 'After Save', 'Later'][i]}
+              </a>
+            ))}
+          </nav>
+          <OfferPage
+            key={String(moment)}
+            resolved={example}
+            preview
+            sample={{
+              moment: moment === 'stand' || moment === 'saved' ? moment : 'later',
+              exampleLabel: 'See a diner order at lunch',
+              stepsTitle: 'How an order reaches you',
+              tilePrice: 'from £49 a month',
+              benefit: 'Your team keeps serving tables.',
+            }}
+          />
         </>
       )}
     </div>

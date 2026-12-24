@@ -44,3 +44,6 @@ export function preferenceChannels(kind: ContactKind, offered: readonly Followup
 }
 
 export const PREFERENCE_LABEL = 'Best way to reach me';
+
+export const OFFER_CONSENT_VERSION = 'offer-copy-2026-12-24';
+export const CALLBACK_CONSENT_VERSION = 'offer-reply-2026-12-24';

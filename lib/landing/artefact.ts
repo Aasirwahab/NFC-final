@@ -40,7 +40,10 @@ const NOT_SALES =
   /\b(?:investors?|investing|investment|fundrais\w*|hiring|recruit\w*|vacanc(?:y|ies)|careers?|job (?:search|offer|opening|hunt)|new (?:job|role))\b/i;
 const NOT_SALES_LABEL = /^\s*(?:personal|friend|family|social|job)\s*:/i;
 
-function wrongForSales({ topics, typedConversation }: ArtefactInput): boolean {
+export function wrongForSales({
+  topics,
+  typedConversation,
+}: Pick<ArtefactInput, 'topics' | 'typedConversation'>): boolean {
   const intent = conversation(typedConversation)?.intent;
   if (intent === 'investor' || intent === 'networking' || intent === 'introduction') return true;
   return (

@@ -296,7 +296,11 @@ describe('the email route', () => {
       new Request('https://x.test', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: 'tom@example.com' }),
+        body: JSON.stringify({
+          email: 'tom@example.com',
+          consent: true,
+          consentVersion: 'offer-copy-2026-12-24',
+        }),
       }),
       ctx,
     );
@@ -305,6 +309,7 @@ describe('the email route', () => {
     sessions: ok(SESSION),
     profiles: ok({ full_name: 'Zaid', review_before_live: false, contact_email: 'z@x.test' }),
     events: ok({ name: 'Expo' }),
+    playbook_entries: ok([{ problem: 'Delivery', headline: 'Faster delivery', is_default: true }]),
   };
 
   it('503, not a bypass, when the daily count read fails', async () => {

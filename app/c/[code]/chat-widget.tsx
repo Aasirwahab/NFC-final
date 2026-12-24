@@ -1,4 +1,5 @@
 'use client';
+import { askLabel } from './prospect-note';
 
 import { useEffect, useRef, useState } from 'react';
 import { MessageCircle, Send, X } from 'lucide-react';
@@ -26,6 +27,7 @@ export function ChatWidget({
   enabled,
   preview = false,
   actions = [],
+  compact = false,
 }: {
   code: string;
   repFirstName: string;
@@ -34,6 +36,7 @@ export function ChatWidget({
   enabled: boolean;
   preview?: boolean;
   actions?: PageAction[];
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   // With the kill switch off, the panel opens on the static answer (§18.2) rather
@@ -212,11 +215,21 @@ export function ChatWidget({
           aria-expanded={open}
           onClick={() => setOpen(true)}
         >
-          <span>
-            <b>Ask {repFirstName}&rsquo;s assistant</b>
-            <small>Questions first?</small>
-          </span>
-          <MessageCircle className="h-5 w-5" aria-hidden="true" />
+          {compact ? (
+            <>
+              <MessageCircle aria-hidden="true" />
+              {askLabel(repFirstName)}
+            </>
+          ) : (
+            <>
+              {' '}
+              <span>
+                <b>Ask {repFirstName}&rsquo;s assistant</b>
+                <small>Questions first?</small>
+              </span>
+              <MessageCircle className="h-5 w-5" aria-hidden="true" />
+            </>
+          )}
         </button>
       ) : null}
     </>

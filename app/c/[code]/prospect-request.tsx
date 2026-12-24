@@ -1,5 +1,6 @@
 'use client';
 
+import { ShareDetails } from './share-details';
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, apiGet, apiSend } from '@/lib/http/client';
 import { pollRequests } from '@/lib/browser/request-poll';
@@ -65,6 +66,7 @@ export function ProspectRequest({
   const [bestTime, setBestTime] = useState<BestTime | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [separate, setSeparate] = useState<'done' | 'details' | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = request?.status === 'open' ? request : null;
   const pendingId = pending?.id;
@@ -137,7 +139,7 @@ export function ProspectRequest({
     setBusy(true);
     setError('');
     try {
-      const status = await apiSend<RequestStatus>(path, 'POST', {
+      const status = await apiSend<RequestStatus & { separate?: boolean }>(path, 'POST', {
         kind,
         channel,
         contact,
@@ -145,8 +147,16 @@ export function ProspectRequest({
         consent,
         consentVersion: REQUEST_CONSENT_VERSION,
       });
+      if (status.separate) {
+        setSeparate('done');
+        return;
+      }
       setRequest(status.request);
     } catch (caught) {
+      if (caught instanceof ApiError && caught.message === 'details_needed') {
+        setSeparate('details');
+        return;
+      }
       setError(
         caught instanceof ApiError && caught.status === 409
           ? caught.message === 'consent_changed'
@@ -185,6 +195,20 @@ export function ProspectRequest({
       setBusy(false);
     }
   }
+  if (separate === 'done') return <p role="status">Your request went to {first}.</p>;
+  if (separate === 'details')
+    return (
+      <ShareDetails
+        separate
+        code={code}
+        first={first}
+        start={
+          channel === 'linkedin'
+            ? { kind: 'phone', contact: '', note: contact }
+            : { kind: 'phone', contact }
+        }
+      />
+    );
   // Closed conversations can still have a request to withdraw. Keep the
   // proof-scoped read above, without mounting an empty dock or a new form.
   const receipt = (

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button } from '@/components/ui/button';
+import css from './offer.module.css';
 import { pollDelay } from '@/lib/browser/poll-delay';
 import { apiGet } from '@/lib/http/client';
 import { isTyping } from '@/lib/landing/focus-action';
@@ -69,8 +69,8 @@ export function HeldWatcher({
   }, [code, router, waitingFor]);
 
   return available ? (
-    <Button type="button" className="mt-4" onClick={() => router.refresh()}>
+    <button type="button" className={css.b} onClick={() => router.refresh()}>
       Open your page
-    </Button>
+    </button>
   ) : null;
 }

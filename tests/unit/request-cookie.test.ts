@@ -134,7 +134,7 @@ it('saves the visitor’s regional number in E.164 for the selected channel', as
   const body = { kind: 'details', channel: 'whatsapp', contact: '050 123 4567', consent: true };
   expect((await post(body, 'application/json', 'ar-AE, en;q=0.8')).status).toBe(200);
   expect(rpc).toHaveBeenCalledWith(
-    'replace_prospect_request',
+    'save_page_contact',
     expect.objectContaining({ p_channel: 'whatsapp', p_contact_value: '+971501234567' }),
   );
 });
@@ -294,7 +294,7 @@ it('accepts Call once the rep has Phone on, and a LinkedIn link when LinkedIn is
     ).status,
   ).toBe(200);
   expect(rpc).toHaveBeenLastCalledWith(
-    'replace_prospect_request',
+    'save_page_contact',
     expect.objectContaining({
       p_channel: 'linkedin',
       p_contact_value: 'https://www.linkedin.com/in/tom-hargreaves',

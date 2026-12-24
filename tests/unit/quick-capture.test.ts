@@ -61,6 +61,10 @@ describe('small rules', () => {
     // An email address does not say where someone is on LinkedIn.
     expect(preferenceChannels('email', ['linkedin', 'whatsapp', 'email'])).toEqual(['email']);
   });
+  it('recognises a Phone Card submission by consent even without a retained address', async () => {
+    s.row.prospect_consent_at = '2026-12-24';
+    expect(await hasContact('s1')).toBe(true);
+  });
   it('tells the page yes or no, never the contact', async () => {
     expect(await hasContact('s1')).toBe(false);
     s.shared = [{ id: 'l1' }];

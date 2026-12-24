@@ -91,7 +91,7 @@ export function firstName(fullName: string): string {
   return fullName.trim().split(/\s+/)[0] || fullName;
 }
 
-function initials(fullName: string): string {
+export function initials(fullName: string): string {
   const parts = fullName.trim().split(/\s+/).filter(Boolean);
   const first = parts[0]?.[0] ?? '?';
   const last = parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? '') : '';
@@ -200,4 +200,8 @@ export function Pitch({ text, signer }: { text: string; signer: string }) {
       ) : null}
     </div>
   );
+}
+
+export function askLabel(first: string) {
+  return Array.from(first).length > 12 ? 'Ask' : `Ask ${first}`;
 }

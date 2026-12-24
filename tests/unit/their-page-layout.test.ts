@@ -7,8 +7,8 @@ vi.mock('@/lib/env', () => ({ env: { CHAT_ENABLED: true } }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh() {}, push() {} }) }));
 vi.mock('@/lib/email/mailer', () => ({ emailConfigured: () => true }));
 
-import { OwnerCard } from '@/app/c/[code]/owner-card';
-import { ProspectView } from '@/app/c/[code]/prospect-view';
+import { OwnerCard } from '@/app/c/[code]/legacy-owner';
+import { ProspectView } from '@/app/c/[code]/legacy-prospect';
 import styles from '@/app/ui-slice.module.css';
 import type { ProspectResolved } from '@/lib/db/landing';
 import { parseContactForm } from '@/lib/domain/contact-form';

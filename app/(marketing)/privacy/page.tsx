@@ -164,7 +164,7 @@ export default function PrivacyPage() {
       </Section>
 
       <Section title="Your rights">
-        <p>
+        <p id="remove-details">
           The quickest way to delete it: open your card page and press{' '}
           <strong>Remove my details</strong> at the bottom. It hides your page at once and
           permanently deletes the record after seven days (we tell the person who gave you the card,

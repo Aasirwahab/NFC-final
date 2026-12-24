@@ -156,7 +156,7 @@ export async function hasContact(sessionId: string): Promise<boolean> {
       db
         .from('sessions')
         .select(
-          'prospect_email, prospect_phone, prospect_submitted_email, prospect_submitted_phone',
+          'prospect_email, prospect_phone, prospect_submitted_email, prospect_submitted_phone, prospect_consent_at',
         )
         .eq('id', sessionId)
         .maybeSingle(),
@@ -164,6 +164,7 @@ export async function hasContact(sessionId: string): Promise<boolean> {
     ]);
     const s = session.data;
     return Boolean(
+      s?.prospect_consent_at ||
       s?.prospect_email?.trim() ||
       s?.prospect_phone?.trim() ||
       s?.prospect_submitted_email ||

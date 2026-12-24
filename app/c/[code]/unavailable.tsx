@@ -28,13 +28,16 @@ export function Unavailable() {
         </div>
       </main>
       <footer className={styles.footer}>
-        <div className="flex gap-4">
+        <div className="flex flex-wrap gap-4">
           <Link href="/how-it-works" className="underline underline-offset-2">
             How it works
           </Link>
           <Link href="/privacy" className="underline underline-offset-2">
             Privacy
           </Link>
+          <a href="/privacy#remove-details" className="underline underline-offset-2">
+            Remove my details
+          </a>
         </div>
       </footer>
     </div>

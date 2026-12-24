@@ -16,9 +16,11 @@ export function ShareDetails({
   code,
   first,
   start,
+  separate = false,
 }: {
   code: string;
   first: string;
+  separate?: boolean;
   /** Carried over from the one-field capture when this card needs the fuller form. */
   start?: {
     kind: 'email' | 'phone';
@@ -61,15 +63,19 @@ export function ShareDetails({
     setBusy(true);
     setError('');
     try {
-      await apiSend(`/api/landing/${encodeURIComponent(code)}/share`, 'POST', {
-        name: value('name'),
-        email: value('email'),
-        phone: value('phone') || undefined,
-        company: value('company') || undefined,
-        note: value('note') || undefined,
-        consent: true,
-        hp: value('hp') || undefined,
-      });
+      await apiSend(
+        `/api/landing/${encodeURIComponent(code)}/share${separate ? '?separate=1' : ''}`,
+        'POST',
+        {
+          name: value('name'),
+          email: value('email'),
+          phone: value('phone') || undefined,
+          company: value('company') || undefined,
+          note: value('note') || undefined,
+          consent: true,
+          hp: value('hp') || undefined,
+        },
+      );
       setDone(true);
       setOpen(false);
     } catch (caught) {
