@@ -7,6 +7,8 @@ import type { SiteDrafts } from './site-draft';
 
 export type Facts = Record<string, string>;
 export const slots = [1, 2, 3];
+// The reader can return six services. Keep the agent contract and the three steps per offer.
+export const topicSlots = [1, 2, 3, 4, 5, 6];
 export const limits: Record<string, number> = {
   name: 120,
   role: 120,
@@ -16,16 +18,19 @@ export const limits: Record<string, number> = {
   one_line: 200,
   proof: 3000,
 };
-for (const i of slots)
-  Object.assign(limits, {
+export const reviewLimits = { ...limits };
+for (const i of topicSlots) {
+  const fields = {
     ['topic' + i]: 200,
     ['headline' + i]: 100,
     ['price' + i]: 100,
     ['example_link' + i]: 300,
-    ['question' + i]: 200,
-    ['answer' + i]: 400,
+    ...(slots.includes(i) ? { ['question' + i]: 200, ['answer' + i]: 400 } : {}),
     ...Object.fromEntries(slots.map((j) => ['step' + i + '_' + j, 200])),
-  });
+  };
+  Object.assign(reviewLimits, fields);
+  if (slots.includes(i)) Object.assign(limits, fields);
+}
 
 export const promptText = `Set me up for INSIGNAR. Only facts I told you. Unknowns blank. Never invent prices, links or customers. No private or health data or third-party people. Plain text only. Keep English keys, use my language for values. One key: value per line. Repeat numbered keys for 2 and 3, matching offers to topics. Reply only with this block:
 INSIGNAR_SETUP
@@ -59,10 +64,14 @@ export function workDomain(email: string) {
 }
 
 export function checkFacts(input: Record<string, unknown>, review = false) {
+  return validate(input, review ? reviewLimits : limits, review);
+}
+
+function validate(input: Record<string, unknown>, allowed: Record<string, number>, review = false) {
   const accepted: Facts = {},
     refused: Facts = Object.create(null);
   for (const [key, raw] of Object.entries(input)) {
-    const max = review && key === 'contact' ? 254 : Object.hasOwn(limits, key) ? limits[key] : 0;
+    const max = review && key === 'contact' ? 254 : Object.hasOwn(allowed, key) ? allowed[key] : 0;
     const value = typeof raw === 'string' ? raw.trim() : '';
     if (!max) refused[key] = 'Unknown field';
     else if (
@@ -127,7 +136,7 @@ export function websiteFacts(d?: SiteDrafts | null) {
   const topics = [
     ...new Set([...(d.offers ?? []).map((o) => o.topic), ...(d.services?.split('\n') ?? [])]),
   ];
-  for (const i of slots) {
+  for (const i of topicSlots) {
     const topic = topics[i - 1],
       offer = d.offers?.find((o) => o.topic === topic);
     if (topic) facts['topic' + i] = topic;
@@ -137,10 +146,10 @@ export function websiteFacts(d?: SiteDrafts | null) {
         ['price' + i]: offer.price,
         ['example_link' + i]: offer.example,
       });
-    if (faq[i * 2 - 1])
+    if (slots.includes(i) && faq[i * 2 - 1])
       Object.assign(facts, { ['question' + i]: faq[i * 2 - 2], ['answer' + i]: faq[i * 2 - 1] });
   }
-  return checkFacts(facts).accepted;
+  return validate(facts, reviewLimits).accepted;
 }
 
 export function mergeDrafts(saved: Facts, site: Facts, ai: Facts, typed: Facts) {
@@ -169,7 +178,8 @@ export type Progress = {
   site?: string;
   boxUrl?: string;
   boxContact?: string;
-  started?: number;
+  off?: number[];
+  paste?: boolean;
 };
 export function resume(raw: string | null): Progress | null {
   try {

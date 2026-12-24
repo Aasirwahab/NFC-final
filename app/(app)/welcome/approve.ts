@@ -4,7 +4,7 @@ import { requireRep } from '@/lib/db/server';
 import { serviceClient } from '@/lib/db/service';
 import { getProfile } from '@/lib/db/rep';
 import { env } from '@/lib/env';
-import { checkFacts, slots, type Facts } from '@/lib/rep/setup-ai';
+import { checkFacts, slots, topicSlots, type Facts } from '@/lib/rep/setup-ai';
 import { setupContact } from '@/lib/rep/setup-contact';
 import { checkPhoto, ownPhotoPath } from '@/lib/profile/photo';
 import { hasOffer, readOfferForm, type OfferFields } from '@/lib/rep/offer-fields';
@@ -89,7 +89,7 @@ export async function approveSetup(
     .filter(Boolean);
   if (pairs.length) batch.faq = pairs.join('\n\n');
   const cards: OfferFields[] = [];
-  for (const i of slots) {
+  for (const i of topicSlots) {
     const card = {
       topic: v['topic' + i] || '',
       headline: v['headline' + i] || '',

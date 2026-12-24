@@ -128,3 +128,26 @@ describe('keeping website drafts from Portfolio', () => {
     });
   });
 });
+
+it('keeps the fifth reviewed topic and its offer together in the approval batch', async () => {
+  const query = {
+    select: () => query,
+    eq: () => query,
+    order: () => query,
+    overrideTypes: () => ({ data: [], error: null }),
+    data: [],
+    error: null,
+  };
+  mocks.from.mockReturnValue(query);
+  const topics = ['Hiring', 'Rota gaps', 'Training', '培训', 'التوظيف'];
+  const changes = {
+    ...Object.fromEntries(topics.map((t, i) => ['topic' + (i + 1), t])),
+    headline5: 'New starter',
+    step5_1: 'First call',
+  };
+  expect(await approveSetup('rep', changes, '')).toBeNull();
+  expect(mocks.rpc.mock.calls[0]![1].p_data).toMatchObject({
+    topics,
+    cards: [{ topic: topics[4], headline: 'New starter', steps: ['First call'] }],
+  });
+});

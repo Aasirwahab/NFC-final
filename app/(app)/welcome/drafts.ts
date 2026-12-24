@@ -53,6 +53,7 @@ export async function readDraft(owner: string) {
     stage: data?.welcome_stage,
     practice: setup?.practice,
     step: setup?.step,
+    until: env.SETUP_AGENT_ENABLED ? data?.agent_until : null,
     active: Boolean(
       env.SETUP_AGENT_ENABLED && data?.agent_until && Date.parse(data.agent_until) > Date.now(),
     ),

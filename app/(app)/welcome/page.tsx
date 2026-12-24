@@ -6,6 +6,7 @@ import { availableProviders, getConnection } from '@/lib/mailbox';
 import { workDomain } from '@/lib/rep/setup-ai';
 import { readDraft } from './drafts';
 import { SetupFlow } from './setup-flow';
+import { SampleMail, sampleFor } from './sample';
 import { Mailbox } from './mailbox';
 
 export const metadata = { title: 'Set up' };
@@ -21,7 +22,11 @@ export default async function WelcomePage({ searchParams }: PageProps<'/welcome'
     if (draft.stage === 'mail' && env.AUTOPILOT_ENABLED) {
       const providers = availableProviders();
       if (providers.length && (await getConnection(userId))?.status !== 'connected')
-        return <Mailbox providers={providers} failed={!!params.mailbox} />;
+        return (
+          <Mailbox providers={providers} failed={!!params.mailbox}>
+            <SampleMail sample={await sampleFor(userId)} mailbox />
+          </Mailbox>
+        );
     }
     redirect(
       draft.stage === 'follow-up' ? '/welcome/practice?step=follow-up' : '/welcome/practice',
