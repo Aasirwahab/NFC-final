@@ -66,6 +66,30 @@ const FUNCTIONS = `    {
         Args: { p_user_id: string; p_cards: Json; p_default: string | null; p_topics: string[] | null; p_remove?: string };
         Returns: undefined;
       };
+      save_captured_details: {
+        Args: { p_session_id: string; p_user_id: string; p_details: Json; p_enqueue: boolean; p_expected_revision: number; p_save_id: string; p_join?: string };
+        Returns: Json;
+      };
+      enqueue_email_finder: {
+        Args: { p_session_id: string; p_user_id: string; p_revision: number; p_name: string; p_website: string; p_name_key: string; p_domain: string; p_require_profile?: boolean };
+        Returns: boolean;
+      };
+      email_finder_suppressed: {
+        Args: { p_user_id: string; p_name_key: string; p_domain: string };
+        Returns: boolean;
+      };
+      reserve_email_finder: {
+        Args: { p_session_id: string; p_user_id: string; p_job_id: string; p_attempt: number };
+        Returns: string | null;
+      };
+      finish_email_finder: {
+        Args: { p_session_id: string; p_user_id: string; p_job_id: string; p_attempt: number; p_email: string | null; p_checked_at: string | null };
+        Returns: boolean;
+      };
+      review_found_email: {
+        Args: { p_session_id: string; p_user_id: string; p_job_id: string; p_use: boolean };
+        Returns: boolean;
+      };
       create_rep_lead: {
         Args: { p_session_id: string; p_rep_id: string; p_captured_at?: string };
         Returns: string;

@@ -201,6 +201,31 @@ const SEEDS: Seed[] = [
       `insert into public.autopilot_events (session_id, user_id, kind) values (${q(x.s)}, ${q(x.u)}, 'replied')`,
     childOfSession: true,
   },
+  {
+    table: 'lead_email_finder',
+    sql: (x) =>
+      `insert into public.lead_email_finder (session_id, user_id, status, email)
+       values (${q(x.s)}, ${q(x.u)}, 'found', 'lead${x.n}@example.com')`,
+    childOfSession: true,
+  },
+  {
+    table: 'joined_lead_captures',
+    sql: (x) =>
+      `insert into public.joined_lead_captures (source_id, session_id, save_id, captured_at, details)
+       values (gen_random_uuid(), ${q(x.s)}, gen_random_uuid(), now(), '{"prospect_name":"Example"}')`,
+    childOfSession: true,
+  },
+  {
+    table: 'email_finder_budget',
+    sql: (x) =>
+      `insert into public.email_finder_budget (user_id, day, calls) values (${q(x.u)}, current_date, 1)`,
+  },
+  {
+    table: 'email_finder_suppressions',
+    sql: (x) =>
+      `insert into public.email_finder_suppressions (user_id, identity_hash)
+       values (${q(x.u)}, encode(sha256(convert_to('fixture-${x.n}', 'UTF8')), 'hex'))`,
+  },
   // Global, staff-only tables: no owner column, no policy; the API roles must see nothing.
   {
     table: 'early_access_requests',

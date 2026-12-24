@@ -4,7 +4,7 @@
  * Run `npm run db:types` after changing anything in supabase/migrations/.
  * CI fails if this file is out of date with the migrations.
  *
- * Generated from 39 tables by scripts/gen-types.ts.
+ * Generated from 43 tables by scripts/gen-types.ts.
  */
 
 export type Json = string | number | boolean | null | { [key: string]: Json } | Json[];
@@ -700,6 +700,55 @@ export type Database = {
         };
         Relationships: [];
       };
+      email_finder_budget: {
+        Row: {
+          user_id: string;
+          day: string;
+          calls: number;
+        };
+        Insert: {
+          user_id: string;
+          day: string;
+          calls: number;
+        };
+        Update: {
+          user_id?: string;
+          day?: string;
+          calls?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'email_finder_budget_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: true;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      email_finder_suppressions: {
+        Row: {
+          user_id: string;
+          identity_hash: string;
+        };
+        Insert: {
+          user_id: string;
+          identity_hash: string;
+        };
+        Update: {
+          user_id?: string;
+          identity_hash?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'email_finder_suppressions_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       erased_booking_uids: {
         Row: {
           uid_hash: string;
@@ -1066,6 +1115,48 @@ export type Database = {
           },
         ];
       };
+      joined_lead_captures: {
+        Row: {
+          source_id: string;
+          session_id: string;
+          save_id: string;
+          captured_at: string;
+          event_id: string | null;
+          details: Json;
+        };
+        Insert: {
+          source_id: string;
+          session_id: string;
+          save_id: string;
+          captured_at: string;
+          event_id?: string | null;
+          details: Json;
+        };
+        Update: {
+          source_id?: string;
+          session_id?: string;
+          save_id?: string;
+          captured_at?: string;
+          event_id?: string | null;
+          details?: Json;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'joined_lead_captures_event_id_fkey';
+            columns: ['event_id'];
+            isOneToOne: false;
+            referencedRelation: 'events';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'joined_lead_captures_session_id_fkey';
+            columns: ['session_id'];
+            isOneToOne: false;
+            referencedRelation: 'sessions';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       knowledge_base: {
         Row: {
           id: string;
@@ -1104,6 +1195,70 @@ export type Database = {
           },
         ];
       };
+      lead_email_finder: {
+        Row: {
+          session_id: string;
+          user_id: string;
+          job_id: string | null;
+          name_key: string | null;
+          domain: string | null;
+          status: string;
+          email: string | null;
+          provider: string | null;
+          checked_at: string | null;
+          budget_day: string | null;
+          requires_profile_confirmation: boolean;
+        };
+        Insert: {
+          session_id: string;
+          user_id: string;
+          job_id?: string | null;
+          name_key?: string | null;
+          domain?: string | null;
+          status: string;
+          email?: string | null;
+          provider?: string | null;
+          checked_at?: string | null;
+          budget_day?: string | null;
+          requires_profile_confirmation?: boolean;
+        };
+        Update: {
+          session_id?: string;
+          user_id?: string;
+          job_id?: string | null;
+          name_key?: string | null;
+          domain?: string | null;
+          status?: string;
+          email?: string | null;
+          provider?: string | null;
+          checked_at?: string | null;
+          budget_day?: string | null;
+          requires_profile_confirmation?: boolean;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'lead_email_finder_job_id_fkey';
+            columns: ['job_id'];
+            isOneToOne: false;
+            referencedRelation: 'jobs';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'lead_email_finder_session_id_fkey';
+            columns: ['session_id'];
+            isOneToOne: true;
+            referencedRelation: 'sessions';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'lead_email_finder_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       lead_profile: {
         Row: {
           id: string;
@@ -1119,6 +1274,7 @@ export type Database = {
           fetched_at: string | null;
           created_at: string;
           updated_at: string;
+          finder_confirmation: Json | null;
         };
         Insert: {
           id?: string;
@@ -1134,6 +1290,7 @@ export type Database = {
           fetched_at?: string | null;
           created_at?: string;
           updated_at?: string;
+          finder_confirmation?: Json | null;
         };
         Update: {
           id?: string;
@@ -1149,6 +1306,7 @@ export type Database = {
           fetched_at?: string | null;
           created_at?: string;
           updated_at?: string;
+          finder_confirmation?: Json | null;
         };
         Relationships: [
           {
@@ -1673,6 +1831,7 @@ export type Database = {
           erasure_requested_at: string | null;
           preferred_channel: string | null;
           offline_save_id: string | null;
+          capture_email_shared_at: string | null;
         };
         Insert: {
           id: string;
@@ -1729,6 +1888,7 @@ export type Database = {
           erasure_requested_at?: string | null;
           preferred_channel?: string | null;
           offline_save_id?: string | null;
+          capture_email_shared_at?: string | null;
         };
         Update: {
           id?: string;
@@ -1785,6 +1945,7 @@ export type Database = {
           erasure_requested_at?: string | null;
           preferred_channel?: string | null;
           offline_save_id?: string | null;
+          capture_email_shared_at?: string | null;
         };
         Relationships: [
           {
@@ -1993,6 +2154,54 @@ export type Database = {
           p_remove?: string;
         };
         Returns: undefined;
+      };
+      save_captured_details: {
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_details: Json;
+          p_enqueue: boolean;
+          p_expected_revision: number;
+          p_save_id: string;
+          p_join?: string;
+        };
+        Returns: Json;
+      };
+      enqueue_email_finder: {
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_revision: number;
+          p_name: string;
+          p_website: string;
+          p_name_key: string;
+          p_domain: string;
+          p_require_profile?: boolean;
+        };
+        Returns: boolean;
+      };
+      email_finder_suppressed: {
+        Args: { p_user_id: string; p_name_key: string; p_domain: string };
+        Returns: boolean;
+      };
+      reserve_email_finder: {
+        Args: { p_session_id: string; p_user_id: string; p_job_id: string; p_attempt: number };
+        Returns: string | null;
+      };
+      finish_email_finder: {
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_job_id: string;
+          p_attempt: number;
+          p_email: string | null;
+          p_checked_at: string | null;
+        };
+        Returns: boolean;
+      };
+      review_found_email: {
+        Args: { p_session_id: string; p_user_id: string; p_job_id: string; p_use: boolean };
+        Returns: boolean;
       };
       create_rep_lead: {
         Args: { p_session_id: string; p_rep_id: string; p_captured_at?: string };

@@ -218,3 +218,32 @@ it('opening a local draft ignores any old server run at the same id', async () =
   await vi.advanceTimersByTimeAsync(1);
   expect(loadAction).not.toHaveBeenCalled();
 });
+
+it('keeps a synced photo capture on the phone until the photos are cleared', async () => {
+  const { render } = setup();
+  const { offlineStore } = await import('@/lib/offline/store');
+  const draft = { owner: 'test', id: 'A', fields: {}, revision: 1, photos: [] };
+  const kept = {
+    ...draft,
+    lastError: 'photos_kept',
+    photos: [{ purpose: 'business_card', blob: new Blob() }],
+  };
+  const read = vi
+    .spyOn(offlineStore, 'get')
+    .mockResolvedValue(kept as Awaited<ReturnType<typeof offlineStore.get>>);
+  const ack = vi.spyOn(offlineStore, 'acknowledged').mockResolvedValue(undefined);
+  try {
+    render().value.record('A', 'First', draft);
+    render();
+    hooks.effects.forEach((f) => f());
+    await vi.advanceTimersByTimeAsync(1);
+    expect(render().value.notice).toMatchObject({ phone: true, photosKept: true });
+    hooks.effects.forEach((f) => f());
+    read.mockResolvedValue(undefined);
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(render().value.notice).toEqual({ id: 'A', name: 'First' });
+  } finally {
+    read.mockRestore();
+    ack.mockRestore();
+  }
+});

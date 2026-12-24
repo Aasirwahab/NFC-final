@@ -16,7 +16,9 @@ export function KeptPhotos({
   read: (photo: KeptPhoto) => Promise<boolean | undefined>;
 }) {
   const phone = usePhone();
-  const entry = phone?.drafts.find((d) => d.id === id && d.lastError === 'photos_kept');
+  const entry = phone?.drafts.find(
+    (d) => (d.joinedTo ?? d.id) === id && d.lastError === 'photos_kept',
+  );
   const [busy, wait] = useState(false),
     [error, show] = useState('');
   if (!entry || !phone) return null;
@@ -24,9 +26,9 @@ export function KeptPhotos({
     if (!entry || !phone) return;
     wait(true);
     try {
-      if (!(await offlineStore.remove(entry.owner, id, entry.revision)))
+      if (!(await offlineStore.remove(entry.owner, entry.id, entry.revision)))
         show('Draft changed. Reopen it before saving.');
-      else onUsed(undefined, entry.serverRevision);
+      else if (!entry.joinedTo) onUsed(undefined, entry.serverRevision);
       phone.refresh();
     } catch (e) {
       show(storageMessage(e));
@@ -50,9 +52,9 @@ export function KeptPhotos({
             wait(true);
             try {
               if (await read(photo)) {
-                if (!(await offlineStore.consumePhoto(entry.owner, id, entry.revision, i)))
+                if (!(await offlineStore.consumePhoto(entry.owner, entry.id, entry.revision, i)))
                   show('Draft changed. Reopen it before saving.');
-                else
+                else if (!entry.joinedTo)
                   onUsed(
                     entry.photos.length > 1 ? entry.revision + 1 : undefined,
                     entry.serverRevision,

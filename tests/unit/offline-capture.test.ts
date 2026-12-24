@@ -480,3 +480,25 @@ it('rechecks the lease after a stalled draft update before sending POST', async 
     clock.mockRestore();
   }
 });
+
+it('recovers 10 saved people and their photos in a fresh offline capture instance', async () => {
+  const idb = new OfflineIdb();
+  const store = createOfflineStore(() => idb.factory);
+  const capturedAt = Date.now();
+  const names = Array.from({ length: 10 }, (_, i) => 'Attendee ' + (i + 1));
+  for (const [index, name] of names.entries()) {
+    await store.putDraft({
+      id: crypto.randomUUID(),
+      owner: alice,
+      captured_at: new Date(capturedAt + index * 8000).toISOString(),
+      fields: { prospect_name: name, custom_problems: 'Synthetic conversation' },
+      photos: [{ purpose: 'business_card', blob: new Blob([name]) }],
+    });
+  }
+  const reopened = createOfflineStore(() => idb.factory);
+  const people = await reopened.listMine(alice);
+  expect(people.map(({ fields }) => fields.prospect_name).sort()).toEqual([...names].sort());
+  for (const person of people) {
+    expect(await person.photos[0]?.blob.text()).toBe(person.fields.prospect_name);
+  }
+});

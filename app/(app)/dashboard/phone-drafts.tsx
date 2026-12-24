@@ -78,7 +78,7 @@ export function PhoneDrafts({ leads, inline = false }: { leads: DraftLead[]; inl
             <Link
               prefetch={false}
               key={d.id}
-              href={'/sessions/' + d.id + '/edit'}
+              href={'/sessions/' + (d.joinedTo ?? d.id) + '/edit'}
               className={styles.todayRow}
             >
               {content}

@@ -88,6 +88,10 @@ export function draftStatus(d: Draft, signIn = false) {
   switch (d.lastError) {
     case 'lead_deleted':
       return 'This person was removed';
+    case 'duplicate_lead':
+      return 'Possible duplicate · review to join';
+    case 'capture_match_changed':
+      return 'Matching lead changed · review';
     case 'lead_conflict':
     case 'lead_changed':
       return 'Review this draft';

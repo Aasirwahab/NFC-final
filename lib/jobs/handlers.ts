@@ -6,6 +6,7 @@ import { productionEnrichDeps } from '@/lib/enrich/deps';
 import { createEnrichHandler } from '@/lib/enrich/pipeline';
 import { createProfileFetchHandler } from '@/lib/enrich/person/profile';
 import { productionProfileFetchDeps } from '@/lib/enrich/person/deps';
+import { emailFinderOn, productionEmailFinder } from '@/lib/enrich/email/store';
 import { emailConfigured } from '@/lib/email/mailer';
 import { env } from '@/lib/env';
 import { productionFollowupDeps } from '@/lib/followup/deps';
@@ -110,6 +111,15 @@ const autopilot: Handlers = env.AUTOPILOT_ENABLED
     }
   : {};
 
+const emailFinderHandlers: Handlers = emailFinderOn()
+  ? {
+      email_finder: async (context) => {
+        if (context.job.session_id && env.ANYMAIL_FINDER_API_KEY)
+          await productionEmailFinder(context.job, env.ANYMAIL_FINDER_API_KEY)(context);
+      },
+    }
+  : {};
+
 export const handlers: Handlers = enrichEnabled
   ? {
       enrich: (context) => createEnrichHandler(productionEnrichDeps())(context),
@@ -120,6 +130,7 @@ export const handlers: Handlers = enrichEnabled
       followup,
       profile_fetch: profileFetch,
       ...autopilot,
+      ...emailFinderHandlers,
     }
   : {
       notify_tap: notifyTap,
@@ -129,4 +140,5 @@ export const handlers: Handlers = enrichEnabled
       followup,
       profile_fetch: profileFetch,
       ...autopilot,
+      ...emailFinderHandlers,
     };

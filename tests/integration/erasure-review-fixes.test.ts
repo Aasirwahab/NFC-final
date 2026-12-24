@@ -585,6 +585,9 @@ describe('write guards', () => {
       'cards_guard_screen_issuance',
       'cards_guard_single_use',
       'cards_record_screen_issuance',
+      'clear_finder_profile_confirmation', // BEFORE trigger clears a field on NEW
+      'clear_stale_found_email', // AFTER trigger under the caller's session write
+      'clear_capture_email_consent', // BEFORE trigger updates only NEW under the session write
       'mark_permanent_session_removal', // AFTER trigger writes only an ID marker under the session row change
       'jobs_sync_enrichment', // trigger: mirrors a job's status into enrichment_status, no prospect data
       'queue_event_digests',
@@ -606,7 +609,7 @@ describe('write guards', () => {
         where n.nspname = 'public' and p.prokind = 'f'
           and p.proname !~ '^(try_)?lock_'
           and (p.prorettype = 'trigger'::regtype
-               or pg_get_functiondef(p.oid) ~* '(insert into|update|delete from)\\s+public\\.(sessions|cards|bookings|chat_messages|followup_drafts|card_leads|chat_unanswered|prospect_requests|prospect_removals)\\y')`,
+               or pg_get_functiondef(p.oid) ~* '(insert into|update|delete from)\\s+public\\.(sessions|cards|bookings|chat_messages|followup_drafts|card_leads|chat_unanswered|prospect_requests|prospect_removals|lead_email_finder|joined_lead_captures)\\y')`,
     );
     const checked: string[] = [];
     for (const { proname, def } of rows) {

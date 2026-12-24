@@ -11,9 +11,19 @@ import {
   type ReactNode,
 } from 'react';
 import { createPerson, startPerson } from '@/lib/capture/phone-save';
+import { hasContact } from '@/lib/capture/lead-validation';
 import { offlineStore, type Draft } from '@/lib/offline/store';
 import { PhonePerson } from './phone-person';
 import { CameraRun, type Picture } from './camera-run';
+import { RunSummary, type RunLead } from './run-summary';
+
+type RecordSave = (
+  id: string,
+  name: string,
+  draft?: Draft | null,
+  reachable?: boolean,
+  joinedId?: string,
+) => void;
 
 type Run = {
   owner: string;
@@ -22,9 +32,12 @@ type Run = {
   resume: () => void;
   restart: () => void;
   enable: (active: boolean) => void;
-  next: (id: string, name: string, draft?: Draft | null) => void;
+  next: RecordSave;
+  record: RecordSave;
+  count: number;
+  showSummary: () => void;
   undo: () => void;
-  notice: { id: string; name: string; phone?: boolean } | null;
+  notice: { id: string; name: string; phone?: boolean; photosKept?: boolean } | null;
   revisiting: boolean;
   refresh: () => void;
   busy: boolean;
@@ -71,6 +84,10 @@ export function CaptureRun({
   const [previous, revisit] = useState<ReactNode>(null);
   const lastDraft = useRef<Draft | null>(null);
   const previousId = useRef('');
+  const people = useRef<RunLead[]>([]);
+  const [savedPeople, setSavedPeople] = useState<RunLead[]>([]);
+  const count = savedPeople.length;
+  const [summary, setSummary] = useState(false);
   useEffect(() => {
     if (!notice) return;
     const timeout = setTimeout(() => notify(null), 6000);
@@ -88,31 +105,108 @@ export function CaptureRun({
     version.current++;
     try {
       sessionStorage.removeItem(key);
+      sessionStorage.removeItem(key + ':people');
     } catch {}
   }, [key]);
+  const record = useCallback<RecordSave>(
+    (id, name, draft, reachable, joinedId) => {
+      const target = joinedId ?? id;
+      const saved: RunLead = {
+        id: target,
+        name,
+        reachable:
+          reachable ??
+          hasContact({
+            phone: draft?.fields.prospect_phone ?? '',
+            email: draft?.fields.prospect_email ?? '',
+            linkedin: draft?.fields.linkedin_url ?? '',
+          }),
+        ...(draft ? { phone: true, revision: draft.revision } : {}),
+      };
+      const existing = people.current.some((person) => person.id === target);
+      people.current = existing
+        ? people.current
+            .filter((person) => person.id !== id || id === target)
+            .map((person) => (person.id === target ? saved : person))
+        : [...people.current.filter((person) => person.id !== id), saved];
+      setSavedPeople(people.current);
+      try {
+        sessionStorage.setItem(key + ':people', JSON.stringify(people.current));
+      } catch {}
+      lastDraft.current = draft ?? null;
+      notify(
+        draft
+          ? {
+              id: target,
+              name,
+              phone: true,
+              ...(draft.lastError === 'photos_kept' ? { photosKept: true } : {}),
+            }
+          : { id: target, name },
+      );
+    },
+    [key],
+  );
+  useEffect(() => {
+    if (!notice?.phone || !lastDraft.current) return;
+    const { id, name, photosKept } = notice;
+    const draft = lastDraft.current;
+    let active = true;
+    async function update() {
+      try {
+        const [ack, local] = await Promise.all([
+          offlineStore.acknowledged(owner, draft.id),
+          offlineStore.get(owner, draft.id),
+        ]);
+        if (!active) return;
+        const reachable = people.current.find((person) => person.id === id)?.reachable;
+        if (local?.lastError === 'photos_kept' && local.revision >= draft.revision) {
+          if (!photosKept || local.revision !== draft.revision)
+            record(draft.id, name, local, reachable || !!local.joinedTo, local.joinedTo);
+          return;
+        }
+        if (local?.photos.length || (ack?.revision !== draft.revision && !(photosKept && !local)))
+          return;
+        const joinedId = ack?.joinedTo ?? draft.joinedTo;
+        record(draft.id, name, null, reachable || !!joinedId, joinedId);
+      } catch {}
+    }
+    void update();
+    const timer = setInterval(update, 1500);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [notice, owner, record]);
   // Server refreshes can supply a new action identity. Only a new route may restore a run.
   const loader = useRef(load);
   useEffect(() => {
     loader.current = load;
   }, [load]);
-  async function undo() {
-    if (!notice || working.current) return;
+  async function openSaved(person: { id: string; phone?: boolean }, fromSummary = false) {
+    if (working.current) return;
     const token = ++version.current;
     working.current = true;
     setBusy(true);
     try {
-      const saved = lastDraft.current;
-      const draft = notice.phone ? await offlineStore.get(owner, notice.id) : undefined;
+      const saved = fromSummary || lastDraft.current?.joinedTo ? null : lastDraft.current;
+      const draft = person.phone ? await offlineStore.get(owner, person.id) : undefined;
+      if (!draft && !saved && !loader.current) {
+        // The standalone offline shell has no Next router.
+        window.location.assign(new URL('/sessions/' + person.id + '/edit', window.location.origin));
+        return;
+      }
       const form = draft ? (
         <PhonePerson key={draft.id} person={draft} draft={draft} />
       ) : saved ? (
         <PhonePerson key={saved.id} person={saved} synced={saved} />
       ) : (
-        await loader.current?.(notice.id)
+        await loader.current?.(person.id)
       );
       if (token !== version.current) return;
       if (!form) throw new Error('Unavailable');
-      previousId.current = notice.id;
+      previousId.current = person.id;
+      setSummary(false);
       revisit(form);
       notify(null);
       setError('');
@@ -122,6 +216,9 @@ export function CaptureRun({
       working.current = false;
       setBusy(false);
     }
+  }
+  function undo() {
+    if (notice) return openSaved(notice);
   }
   const refresh = useCallback(async () => {
     if (working.current) return;
@@ -139,24 +236,32 @@ export function CaptureRun({
     }
   }, []);
   const next = useCallback(
-    async (idSaved?: string, name?: string, draft?: Draft | null) => {
+    async (
+      idSaved?: string,
+      name?: string,
+      draft?: Draft | null,
+      reachable?: boolean,
+      joinedId?: string,
+    ) => {
       if (previousId.current) {
         if (previousId.current === idSaved) {
+          if (idSaved && name) record(idSaved, name, draft, reachable, joinedId);
           version.current++;
           previousId.current = '';
           revisit(null);
+          notify(null);
           setError('');
         }
         return;
       }
       if (idSaved && idSaved !== current.current) return;
       if (working.current) return;
+      if (idSaved && name) record(idSaved, name, draft, reachable, joinedId);
       working.current = true;
       setBusy(true);
       setError('');
       const token = ++version.current;
       try {
-        notify(null);
         const person = startPerson(owner, eventId);
         if (pending.current) person.id = pending.current;
         pending.current = person.id;
@@ -187,9 +292,6 @@ export function CaptureRun({
         if (token !== version.current) return;
         current.current = id;
         pending.current = '';
-        lastDraft.current = draft ?? null;
-        if (idSaved && name)
-          notify(draft ? { id: idSaved, name, phone: true } : { id: idSaved, name });
         setPerson(content);
       } catch {
         if (token === version.current) setError('Could not open the next person. Try again.');
@@ -198,7 +300,7 @@ export function CaptureRun({
         setBusy(false);
       }
     },
-    [key, owner, closePhone, eventId],
+    [key, owner, closePhone, eventId, record],
   );
   const [restoring, setRestoring] = useState(true);
   const [recover, setRecover] = useState(false);
@@ -209,6 +311,11 @@ export function CaptureRun({
     };
     const timer = setTimeout(async () => {
       try {
+        const history = sessionStorage.getItem(key + ':people');
+        if (history) {
+          people.current = JSON.parse(history) as RunLead[];
+          setSavedPeople(people.current);
+        }
         if (closePhone) return;
         const saved = sessionStorage.getItem(key);
         if (!saved) return;
@@ -234,7 +341,7 @@ export function CaptureRun({
     };
   }, [key, next, refresh, closePhone]);
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || summary) return;
     resumeTimer.current = reset;
     let timer: ReturnType<typeof setTimeout>;
     function reset() {
@@ -275,7 +382,7 @@ export function CaptureRun({
       document.removeEventListener('pointerdown', reset);
       document.removeEventListener('keydown', reset);
     };
-  }, [camera, enabled]);
+  }, [camera, enabled, summary]);
   return (
     <RunContext.Provider
       value={{
@@ -290,6 +397,9 @@ export function CaptureRun({
         },
         restart: () => camera.restart(),
         next,
+        record,
+        count,
+        showSummary: () => setSummary(true),
         notice,
         undo,
         revisiting: !!previous,
@@ -321,9 +431,25 @@ export function CaptureRun({
         </>
       ) : (
         <>
-          {previous}
+          {summary ? (
+            <RunSummary
+              people={savedPeople}
+              onEdit={(lead) => void openSaved(lead, true)}
+              onEnd={() => {
+                finish();
+                closePhone?.();
+              }}
+              endHref={closePhone ? undefined : '/dashboard'}
+              onBack={() => setSummary(false)}
+              error={error}
+            />
+          ) : (
+            previous
+          )}
           {/* Suspend effects and retain every in-progress field while correcting the saved person. */}
-          <Activity mode={previous ? 'hidden' : 'visible'}>{person ?? children}</Activity>
+          <Activity mode={previous || summary ? 'hidden' : 'visible'}>
+            {person ?? children}
+          </Activity>
         </>
       )}
     </RunContext.Provider>

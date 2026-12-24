@@ -1,4 +1,5 @@
 import 'server-only';
+import type { Row } from '@/lib/db/types';
 import { serviceClient } from '@/lib/db/service';
 import { env } from '@/lib/env';
 import { personEnrichOn } from './flag';
@@ -170,6 +171,12 @@ export type ConfirmOutcome = { confirmed: string } | 'not_found' | 'changed';
 export async function confirmLeadProfileName(
   userId: string,
   sessionId: string,
+  onConfirmed?: (
+    session: Pick<
+      Row<'sessions'>,
+      'id' | 'prospect_name' | 'prospect_website' | 'details_revision'
+    >,
+  ) => void,
 ): Promise<ConfirmOutcome> {
   const db = serviceClient();
   const [{ data: row, error }, { data: session, error: sError }] = await Promise.all([
@@ -181,7 +188,7 @@ export async function confirmLeadProfileName(
       .maybeSingle(),
     db
       .from('sessions')
-      .select('prospect_name, linkedin_url')
+      .select('prospect_name, prospect_website, linkedin_url')
       .eq('id', sessionId)
       .eq('user_id', userId)
       .eq('status', 'active')
@@ -191,7 +198,8 @@ export async function confirmLeadProfileName(
   if (error || sError) throw new Error(`profile confirm failed: ${(error ?? sError)?.code}`);
   const name = cleanProfileName(row?.profile_name);
   if (!row || !session || row.status !== 'done' || !name || name.length > 120) return 'not_found';
-  if (canonicalProfileUrl(session.linkedin_url) !== row.url) return 'not_found';
+  if (!session.linkedin_url || canonicalProfileUrl(session.linkedin_url) !== row.url)
+    return 'not_found';
   if (session.prospect_name === null) return 'not_found';
   if (profileNameMatch(session.prospect_name, name) !== 'close') return 'not_found';
   // Conditional write: only if the name is still what we read and the lead is still live.
@@ -201,11 +209,35 @@ export async function confirmLeadProfileName(
     .eq('id', sessionId)
     .eq('user_id', userId)
     .eq('prospect_name', session.prospect_name)
+    .eq('linkedin_url', session.linkedin_url)
     .eq('status', 'active')
     .is('erasure_requested_at', null)
-    .select('id');
+    .select('id, prospect_name, prospect_website, details_revision, linkedin_url');
   if (uError) throw new Error(`profile confirm failed: ${uError.code}`);
-  return updated?.length === 1 ? { confirmed: name } : 'changed';
+  const confirmed = updated?.[0];
+  if (!confirmed) return 'changed';
+  if (onConfirmed && confirmed.prospect_website === session.prospect_website && row.profile_name) {
+    const { data: saved, error: confirmationError } = await db
+      .from('lead_profile')
+      .update({
+        finder_confirmation: [
+          confirmed.prospect_name,
+          confirmed.prospect_website,
+          confirmed.linkedin_url,
+        ],
+      })
+      .eq('session_id', sessionId)
+      .eq('user_id', userId)
+      .eq('status', 'done')
+      .eq('url', row.url)
+      .eq('profile_name', row.profile_name)
+      .select('session_id')
+      .maybeSingle();
+    if (confirmationError) {
+      console.error(JSON.stringify({ event: 'email_finder_confirmation_failed', sessionId }));
+    } else if (saved) onConfirmed(confirmed);
+  }
+  return { confirmed: name };
 }
 
 /**

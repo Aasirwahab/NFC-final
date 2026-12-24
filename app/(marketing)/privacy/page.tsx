@@ -67,6 +67,9 @@ export default function PrivacyPage() {
           <li>The business problem you described in conversation.</li>
           <li>A short note the person you met wrote to remember the conversation by.</li>
           <li>Your LinkedIn profile or email address, if you shared one.</li>
+          <li>
+            A work email address, if a finder returned one that matches your name and company.
+          </li>
           <li>Publicly available information about your company, gathered from its website.</li>
           <li>
             A link to your public LinkedIn profile and your company website, if the person you met
@@ -110,6 +113,14 @@ export default function PrivacyPage() {
             message we write for them. If they choose &ldquo;Not them? Remove&rdquo;, the saved
             profile details for that lead are cleared.
           </li>
+          {/* Legal review before enabling the finder, including source notice and the provider's independent use. */}
+          <li>
+            <strong>A work email finder.</strong> If you did not share an email address, we may give
+            Anymail Finder your name and company website to look for a matching work email. A found
+            address comes from the finder&rsquo;s records and checks on your company&rsquo;s email
+            domain. We show it to the person you met so they can check it. They can remove it if it
+            is wrong.
+          </li>
           <li>
             <strong>Your company&rsquo;s own website</strong>, for facts about what it does.
           </li>
@@ -135,6 +146,10 @@ export default function PrivacyPage() {
           <li>Database and authentication</li>
           <li>A language model provider, which generates the message text</li>
           <li>A data provider that reads public LinkedIn profiles, only if your link was added</li>
+          <li>
+            Anymail Finder, when we look for a work email. It may keep email addresses it finds for
+            its own use and is responsible for how it handles that information.
+          </li>
           <li>Transactional email, only when you ask us to send you something</li>
           <li>Calendar booking, only if you book a meeting</li>
         </ul>

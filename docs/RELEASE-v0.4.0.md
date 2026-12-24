@@ -92,3 +92,13 @@ Apply `20261224100000_autopilot.sql` before setting `AUTOPILOT_ENABLED=true`. It
 Apply `20261224110000_onboarding.sql` before setting `ONBOARDING_ENABLED=true`. It adds the service-only `rep_setup` table and marks accounts present at migration time as finished. It stores setup progress, practice completion, and private website drafts. Website drafts use the chat model within the `playbookDraft` daily budget. Without a model, the reader uses the site’s own metadata. Practice opens from the final setup screen or Today and uses a static sample page and a template follow-up.
 
 Join the prospect-page migration and `lib/domain/offer.ts` before enabling offers. The adapter expects nullable `headline` and `price` and a boolean `is_default` on `playbook_entries`, alongside `problem`, `checks`, and `resource_url`. Keep the partial unique index on the default per rep and the service-role-only `save_rep_offers` function, then regenerate database types. The prospect resolver uses the matching topic, falls back to the marked default, and renders the fields that are present.
+
+## Pending follow-up · Lead capture and work email finder
+
+The capture build depends on `20261224140000_email_finder.sql` followed by
+`20261224141000_capture_join.sql`. Keep both migrations in place if the app build rolls
+back. Joined capture history and email consent stay attached to the surviving lead.
+
+The finder defaults to off. Activation requires `EMAIL_FINDER_ENABLED=true` and
+`ANYMAIL_FINDER_API_KEY` after legal review of the privacy notice, source disclosure and
+the permitted use of found addresses.

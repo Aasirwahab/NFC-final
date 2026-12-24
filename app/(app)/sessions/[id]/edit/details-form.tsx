@@ -6,6 +6,10 @@ import { remember } from '@/lib/capture/phone-owner';
 import type { KeptPhoto } from '@/lib/offline/store';
 import { EditPage } from './edit-page';
 import Link from 'next/link';
+import { ShareEmail } from './share-email';
+import { JoinCapture } from './join-capture';
+import { captureDuplicate, type CaptureDuplicate } from '@/lib/capture/duplicate';
+import { FoundEmail } from './found-email';
 import { SaveLabel } from './save-label';
 import { PageSlide } from '../../../page-slide';
 import s from './session.module.css';
@@ -154,6 +158,7 @@ function LeadDetailsForm({
   timingsEnabled,
   aiEnabled,
   speechEnabled = false,
+  finderEnabled = false,
   justRegistered,
   reach,
   lead,
@@ -189,6 +194,7 @@ function LeadDetailsForm({
   timingsEnabled?: boolean;
   aiEnabled: boolean;
   speechEnabled?: boolean;
+  finderEnabled?: boolean;
   justRegistered: boolean;
   /** The "Reach by" follow-up block; when present it replaces the channel shortcut icons. */
   reach?: React.ReactNode;
@@ -224,6 +230,10 @@ function LeadDetailsForm({
   const [online, signalChanged] = useState(true);
   const lookupEnabled = canLookUp && online;
   const serverRevision = useRef(session.details_revision ?? 0);
+  const [handoff, setHandoff] = useState(false);
+  const sharedEmail = useRef<string | null>(null);
+  const [scanReceipt, setScanReceipt] = useState<string>();
+  const [duplicate, setDuplicate] = useState<CaptureDuplicate | null>(null);
   const saveOperation = useRef<{ key: string; id: string } | null>(null);
   const [conflict, setConflict] = useState<{
     current: CurrentEdit;
@@ -1023,6 +1033,8 @@ function LeadDetailsForm({
     allowNoContact = false,
     automatic = false,
     resolveConflict = false,
+    joinId?: string,
+    ownEmail?: string,
   ) {
     const departed = () =>
       !mounted.current ||
@@ -1031,21 +1043,30 @@ function LeadDetailsForm({
       Boolean((window as { insignarClosing?: boolean }).insignarClosing);
     if (
       (conflict && !resolveConflict) ||
+      (ownEmail && duplicate) ||
       busyRef.current ||
       (typeof window !== 'undefined' && departed())
     )
       return;
     if (!automatic) speech.cancel();
+    const sentDraft = ownEmail ? { ...draftNow, email: ownEmail } : draftNow;
+    const sentReachable = ownEmail ? true : reachable;
     const invalid = leadSaveError({
-      ...draftNow,
+      ...sentDraft,
       note: memorable,
       topic: customProblems,
     });
     const payload = {
+      ...(scanReceipt ? { scan_receipt: scanReceipt } : {}),
+      ...(capturing && owner ? { capture_run: true as const } : {}),
+      ...(joinId ? { join_capture: joinId } : {}),
+      ...(ownEmail || (sharedEmail.current && sharedEmail.current === sentDraft.email)
+        ? { capture_email_shared: true as const }
+        : {}),
       prospect_name: name,
       prospect_company: company,
       prospect_website: website,
-      prospect_email: email,
+      prospect_email: sentDraft.email,
       prospect_phone: phone,
       linkedin_url: linkedin,
       niche,
@@ -1054,7 +1075,7 @@ function LeadDetailsForm({
       memorable_info: memorable,
     };
     const request = automatic ? qrSave.current : null;
-    if ((!invalid || kept.length) && !reachable && !allowNoContact) {
+    if ((!invalid || kept.length) && !sentReachable && !allowNoContact) {
       qrSave.current = null;
       setContactPrompt({ destination });
       setOffline(null);
@@ -1098,8 +1119,7 @@ function LeadDetailsForm({
       qrSave.current = null;
     }
     setLinkedinNotice(null);
-    const sent = formJson;
-    const sentDraft = draftNow;
+    const sent = ownEmail ? JSON.stringify(sentDraft) : formJson;
     // Another tab may write a newer draft to the same key while this save is in flight.
     const storedAtStart = readStoredDraft(draftKey);
     const timing = browserTiming(timingsEnabled === true, 'save');
@@ -1154,11 +1174,16 @@ function LeadDetailsForm({
       // A later commit can contain edits made while this PATCH was in flight.
       // Measure those edits against what the server just saved, then send them in order.
       setOffline(null);
+      setDuplicate(null);
       setBaseline(sentDraft);
       setSavedJson(sent);
+      if (ownEmail) {
+        setEmail(ownEmail);
+        setHandoff(false);
+      }
 
       if (request) request.sent = sent;
-      if (formRef.current !== sent || (!automatic && qrSave.current)) {
+      if ((!ownEmail && formRef.current !== sent) || (!automatic && qrSave.current)) {
         if (!automatic || (request && qrSave.current !== request))
           setError('Changes are not saved yet. Tap Save.');
         return;
@@ -1167,9 +1192,13 @@ function LeadDetailsForm({
       const storedNow = readStoredDraft(draftKey);
       if (storedNow === storedAtStart || storedNow === lastWrittenDraft.current) clearDraft();
       if (typeof window !== 'undefined' && departed()) return;
-      if (stored && automatic) return;
+      const label = name.trim() || company.trim() || 'contact';
+      if (capturing && automatic) {
+        run?.record(session.id, label, stored, sentReachable);
+        if (stored) return;
+      }
       if (stored && destination) {
-        run?.next(session.id, name.trim() || company.trim() || 'contact', stored);
+        run?.next(session.id, label, stored, sentReachable);
         return;
       }
       const returnUrl =
@@ -1194,9 +1223,7 @@ function LeadDetailsForm({
       else {
         if (!automatic) {
           if (capturing) {
-            const label = name.trim() || company.trim() || 'contact';
-            if (stored) run?.next(session.id, label, stored);
-            else run?.next(session.id, label);
+            run?.next(session.id, label, stored, sentReachable, stored ? undefined : joinId);
             return;
           } else {
             setEditing(false);
@@ -1225,6 +1252,21 @@ function LeadDetailsForm({
         )
       )
         writeDraft(sentDraft, baseline);
+      if (caught instanceof ApiError && caught.code === 'duplicate_lead') {
+        qrSave.current = null;
+        setDuplicate(captureDuplicate(caught.data));
+        if (ownEmail) {
+          sharedEmail.current = ownEmail;
+          setEmail(ownEmail);
+          setHandoff(false);
+        }
+        return;
+      }
+      if (caught instanceof ApiError && caught.code === 'capture_match_changed') {
+        setDuplicate(null);
+        setError('The matching lead changed. Check the details and save again.');
+        return;
+      }
       if (caught instanceof ApiError && caught.status === 409 && caught.code === 'lead_changed') {
         const current = (caught.data as { current?: CurrentEdit } | undefined)?.current;
         if (current) {
@@ -1541,6 +1583,18 @@ function LeadDetailsForm({
   }
   return (
     <div data-reach-host className={s.root}>
+      {handoff && !duplicate && (
+        <ShareEmail
+          initial={email}
+          busy={saving}
+          error={error}
+          onBack={() => {
+            setHandoff(false);
+            setError(null);
+          }}
+          onShare={(address) => void save(undefined, true, false, false, undefined, address)}
+        />
+      )}
       {conflict && (
         <div className={s.panel}>
           <p role="alert">Changed on another device</p>
@@ -1650,6 +1704,9 @@ function LeadDetailsForm({
             </section>
             <section id="reach" className={s.panel}>
               <h2 className={s.label}>How to reach them</h2>
+              {finderEnabled && !editing && !email.trim() && !submitted.submittedEmail && (
+                <FoundEmail key={session.id} id={session.id} />
+              )}
               <p>
                 {[
                   ...new Set(
@@ -1726,7 +1783,19 @@ function LeadDetailsForm({
           recordingBar}
         <header className={s.top}>
           {capturing ? (
-            today
+            run?.count ? (
+              <button
+                className={s.back}
+                onClick={() => {
+                  speech.cancel();
+                  run.showSummary();
+                }}
+              >
+                Finish · {run.count}
+              </button>
+            ) : (
+              today
+            )
           ) : (
             <button
               className={s.back}
@@ -1773,6 +1842,23 @@ function LeadDetailsForm({
             <i>01</i>Who?
           </h1>
           {capturing && photoActions}
+          {capturing && finderEnabled && !email.trim() && !submitted.submittedEmail && (
+            <FoundEmail key={session.id} id={session.id} />
+          )}
+          {capturing && run && owner && (
+            <button
+              className={s.pill}
+              disabled={saving || !!duplicate}
+              onClick={() => {
+                speech.cancel();
+                qrSave.current = null;
+                setError(null);
+                setHandoff(true);
+              }}
+            >
+              Let them enter email
+            </button>
+          )}
           <CardScan
             reader={reader}
             reading={reading}
@@ -1783,7 +1869,9 @@ function LeadDetailsForm({
               keep((list) => [...list, photo]);
             }}
             profilePhoto={profilePhoto}
-            active={editing && !topics && !sheet && !contactPrompt && !saving && !run?.busy}
+            active={
+              editing && !topics && !sheet && !contactPrompt && !saving && !handoff && !run?.busy
+            }
             small={found || session.details_revision > 0}
             onRetake={() => {
               const shot = latestPhoto.current;
@@ -1796,6 +1884,7 @@ function LeadDetailsForm({
               scanFilled.current = {};
               setCardConflicts([]);
               setCardSnap({});
+              setScanReceipt(undefined);
               check(false);
             }}
             onType={() => setSheet('type')}
@@ -1920,7 +2009,7 @@ function LeadDetailsForm({
               scanEdits.current = new Set();
             }}
             timingsEnabled={timingsEnabled}
-            onScan={(card, fromQr) => {
+            onScan={(card, fromQr, receipt) => {
               // Never overwrite typing: fill what is empty NOW, tick what agrees, ask about the rest.
               if (!mounted.current) return;
               const now = latest.current;
@@ -1965,6 +2054,7 @@ function LeadDetailsForm({
                 setMemorable((m) => withJobTitle(m, card.title));
               }
               setCardSnap(card);
+              setScanReceipt(receipt);
               setCardNames({ name: card.name, name_latin: card.name_latin });
               // The romanisation belongs to the card's name, so keep it only when that name went in.
               const scanned =
@@ -2113,7 +2203,12 @@ function LeadDetailsForm({
           {run?.notice && (
             <div className={s.notice} role="status">
               <span>
-                Saved <bdi>{run.notice.name}</bdi>
+                Saved #{run.count} ·{' '}
+                {run.notice.photosKept
+                  ? 'Photos still on phone'
+                  : run.notice.phone
+                    ? 'On this phone'
+                    : 'Sent'}
               </span>{' '}
               ·{' '}
               <button
@@ -2124,17 +2219,18 @@ function LeadDetailsForm({
                 }}
               >
                 Undo
-              </button>{' '}
-              ·{' '}
-              <a
-                href={'/sessions/' + run.notice.id + '/edit'}
-                onClick={() => {
-                  speech.cancel();
-                  run.finish();
-                }}
-              >
-                Open
-              </a>
+              </button>
+              {!run.notice.phone && (
+                <a
+                  href={'/sessions/' + run.notice.id + '/edit'}
+                  onClick={() => {
+                    speech.cancel();
+                    run.finish();
+                  }}
+                >
+                  Open
+                </a>
+              )}
             </div>
           )}
           {run?.error && <p role="alert">{run.error}</p>}
@@ -2161,27 +2257,36 @@ function LeadDetailsForm({
             </p>
           ) : null}
 
-          <div className={s.row}>
-            <button
-              className={s.primary}
-              disabled={saving || leaving || run?.busy || readingPhoto}
-              onClick={() => void save()}
-            >
-              {run?.notice ? (
-                <SaveLabel saved={run.notice.id}>{saving ? 'Saving…' : 'Save'}</SaveLabel>
-              ) : saving ? (
-                'Saving…'
-              ) : (
-                'Save'
-              )}
-            </button>
-            {!topics && (
-              <button className={s.next} onClick={() => setTopics(true)}>
-                {name || linkedin ? 'Looks right' : 'Next'}
-                <ChevronRight size={20} aria-hidden="true" />
+          {duplicate ? (
+            <JoinCapture
+              duplicate={duplicate}
+              busy={saving}
+              onJoin={() => void save(undefined, true, false, false, duplicate.id)}
+              onBack={() => setDuplicate(null)}
+            />
+          ) : (
+            <div className={s.row}>
+              <button
+                className={s.primary}
+                disabled={saving || leaving || run?.busy || readingPhoto}
+                onClick={() => void save()}
+              >
+                {run?.notice ? (
+                  <SaveLabel saved={run.notice.id}>{saving ? 'Saving…' : 'Save'}</SaveLabel>
+                ) : saving ? (
+                  'Saving…'
+                ) : (
+                  'Save'
+                )}
               </button>
-            )}
-          </div>
+              {!topics && (
+                <button className={s.next} onClick={() => setTopics(true)}>
+                  {name || linkedin ? 'Looks right' : 'Next'}
+                  <ChevronRight size={20} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
         </footer>
         <Sheet recording={recordingBar} open={sheet === 'type'} close={close} title="Who is it?">
           {sheet === 'type' && row}
@@ -2824,7 +2929,7 @@ function CardScan({
   linkedinNotice: string | null;
   onManual: (id: 'email' | 'linkedin' | 'phone') => void;
   confirm: (url: string) => void;
-  onScan: (card: ScanFields, fromQr?: boolean) => void;
+  onScan: (card: ScanFields, fromQr?: boolean, receipt?: string) => void;
 }) {
   const [retry, setRetry] = useState<File | null>(null);
   const [isProfile, setIsProfile] = useState(false);
@@ -2954,13 +3059,13 @@ function CardScan({
         return;
       }
       timing?.step('upload_wait');
-      const read = await apiUpload<ScanFields>(
-        profile ? '/api/capture/card?source=profile' : '/api/capture/card',
-        blob,
-        {
-          timeoutMs: CARD_UPLOAD_TIMEOUT_MS,
-        },
-      );
+      const params = new URLSearchParams({ session_id: sessionId });
+      if (profile) params.set('source', 'profile');
+      const { scan_receipt: receipt, ...read } = await apiUpload<
+        ScanFields & { scan_receipt?: string }
+      >('/api/capture/card?' + params, blob, {
+        timeoutMs: CARD_UPLOAD_TIMEOUT_MS,
+      });
       timing?.endStep();
       if (stale()) return;
       // A plain link in a QR is only a website to offer; the photo may still be a whole card.
@@ -2979,7 +3084,7 @@ function CardScan({
       outcome = found > 0 ? 'ok' : 'empty';
       if (found > 0) {
         setRetry(null);
-        onScan(card);
+        onScan(card, false, receipt);
       }
       setMessage(
         found > 0
