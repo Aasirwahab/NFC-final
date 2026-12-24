@@ -33,13 +33,22 @@ export default function PrivacyPage() {
   return (
     <article className="max-w-xl">
       <h1 className="font-display text-ink text-3xl font-bold tracking-tight">Privacy notice</h1>
-      <p className="text-ink-3 mt-2 text-sm">Last updated 6 November 2026</p>
+      <p className="text-ink-3 mt-2 text-sm">Last updated 24 December 2026</p>
 
       <p className="text-ink-2 mt-5 text-lg">
         If you tapped one of our cards, this page explains what we hold about you and how to have it
         removed.
       </p>
 
+      <Section title="Setting up your page">
+        <p>
+          We keep setup answers from a website or an AI you choose as private drafts until you
+          approve them. We save unfinished edits on this device so you can return. A private agent
+          link lets anyone with it read setup fields and suggest changes for up to 30 minutes. You
+          can cancel it. Your AI provider handles what you share under its own privacy terms. Please
+          leave out sensitive details and other people’s information.
+        </p>
+      </Section>
       <Section title="Who is responsible">
         <p>
           {controller} is the data controller for the information described here. You can reach us

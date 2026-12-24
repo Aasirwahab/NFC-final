@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { Meet } from './meet';
 import { redirect } from 'next/navigation';
 import { getBusinessProfile, getProfile } from '@/lib/db/rep';
 import { requireRep } from '@/lib/db/server';
@@ -6,7 +6,7 @@ import { env } from '@/lib/env';
 import { loadOffers } from '@/lib/rep/offer-store';
 import { getSetup } from '@/lib/rep/onboarding-store';
 import { PRACTICE_PERSON, practicePreview } from '@/lib/rep/practice';
-import { closePracticeAction } from '../actions';
+import { closePracticeAction, practiceStep } from '../actions';
 import styles from '../welcome.module.css';
 
 export const metadata = { title: 'Practice', robots: { index: false, follow: false } };
@@ -50,14 +50,10 @@ export default async function PracticePage({ searchParams }: PageProps<'/welcome
             </article>
           </div>
           <div className={styles.foot}>
-            <Link href="/welcome/practice" className={styles.quiet}>
-              Back
-            </Link>
-            <form action={closePracticeAction} className={styles.grow}>
-              <button className={styles.main} name="practice" value="done">
-                Done
-              </button>
+            <form action={practiceStep.bind(null, 'practice')}>
+              <button className={styles.quiet}>Back</button>
             </form>
+            <Meet />
           </div>
         </>
       ) : (
@@ -83,9 +79,9 @@ export default async function PracticePage({ searchParams }: PageProps<'/welcome
             </article>
           </div>
           <div className={styles.foot}>
-            <Link href="/welcome/practice?step=follow-up" className={styles.main}>
-              See your follow-up
-            </Link>
+            <form className={styles.grow} action={practiceStep.bind(null, 'follow-up')}>
+              <button className={styles.main}>See your follow-up</button>
+            </form>
           </div>
         </>
       )}

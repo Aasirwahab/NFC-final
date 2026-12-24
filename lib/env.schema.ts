@@ -172,6 +172,12 @@ export const serverEnvSchema = z
         .transform((v) => v === 'true'),
     ),
     /** First-time setup, website drafts and the practice person. Needs migration 20261224110000. Off = the app opens on Today as before. */
+    SETUP_AGENT_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
     ONBOARDING_ENABLED: blankAsUnset(
       z
         .enum(['true', 'false'])

@@ -102,3 +102,7 @@ back. Joined capture history and email consent stay attached to the surviving le
 The finder defaults to off. Activation requires `EMAIL_FINDER_ENABLED=true` and
 `ANYMAIL_FINDER_API_KEY` after legal review of the privacy notice, source disclosure and
 the permitted use of found addresses.
+
+### Private setup drafts
+
+After the offer migration, apply `20261224170000_setup_ai.sql` once before deploying the new welcome screen. Regenerate with `npm run db:types`. Test approval, failure rollback and account deletion in staging. Leave `SETUP_AGENT_ENABLED=false` until cross-family review and verification that every proxy, hosting log and analytics collector excludes `/api/setup-agent/*` including the path. Disable the switch first for rollback, revoke outstanding hashes, restore the previous app, then use the migration rollback notes if necessary. Dropping the columns loses pending agent drafts.

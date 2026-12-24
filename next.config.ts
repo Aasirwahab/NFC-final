@@ -50,6 +50,7 @@ const nextConfig: NextConfig = {
   logging: {
     incomingRequests: {
       ignore: [
+        /^\/api\/setup-agent\//,
         /^\/api\/autopilot\/mailbox\/(?:google|microsoft)\/callback(?=[/?]|$)/,
         /^\/(?:u|api\/autopilot\/unsubscribe)\//,
       ],

@@ -63,6 +63,7 @@ export async function writeBusiness(
   db: Db,
   userId: string,
   patch: BusinessPatch,
+  batch?: { business?: BusinessPatch },
 ): Promise<'saved' | 'company_needed' | 'failed'> {
   const { data: stored, error } = await db
     .from('business_profiles')
@@ -71,10 +72,20 @@ export async function writeBusiness(
     .maybeSingle();
   if (error) return 'failed';
   const company_name = (patch.company_name ?? stored?.company_name ?? '').trim();
+  // A new, approved setup may have a verified pitch or URL but no name.
+  // Keep the required text column blank in that case. Never clear a saved name.
+  if (batch && !stored?.company_name && !company_name && (patch.tagline || patch.website)) {
+    batch.business = { ...patch, company_name: '' };
+    return 'saved';
+  }
   if (!company_name) {
     const anything =
       stored || patch.tagline?.trim() || patch.website?.trim() || patch.services?.length;
     return anything ? 'company_needed' : 'saved';
+  }
+  if (batch) {
+    batch.business = { ...patch, company_name };
+    return 'saved';
   }
   const { error: writeError } = await db
     .from('business_profiles')
@@ -135,13 +146,22 @@ export async function writeWorkLink(db: Db, userId: string, url: string | null):
 /**
  * Fallback before the offer columns are joined. Add plain topics without touching existing rows.
  */
-export async function writeTopics(db: Db, userId: string, topics: string[]): Promise<boolean> {
+export async function writeTopics(
+  db: Db,
+  userId: string,
+  topics: string[],
+  batch?: { topics?: string[] },
+): Promise<boolean> {
   const entries = readMany(
     'setup topics read',
     await db.from('playbook_entries').select('problem').eq('user_id', userId),
   );
   const key = (text: string) => text.trim().toLowerCase();
   const have = new Set(entries.map(({ problem }) => key(problem)));
+  if (batch) {
+    batch.topics = topics.filter((topic) => !have.has(key(topic)));
+    return true;
+  }
   const start = Date.now();
   // One millisecond apart: the capture screen lists them oldest first, in the order picked.
   const added = topics

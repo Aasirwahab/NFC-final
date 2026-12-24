@@ -66,6 +66,9 @@ const FUNCTIONS = `    {
         Args: { p_user_id: string; p_address_hash: string; p_address_only?: boolean };
         Returns: boolean;
       };
+      setup_link: { Args: {p_user_id:string;p_hash:string;p_seed:Json}; Returns: undefined };
+      setup_agent: { Args: {p_hash:string;p_patch:Json}; Returns: Json };
+      approve_setup: { Args: {p_user_id:string;p_data:Json}; Returns: undefined };
       save_rep_offers: {
         Args: { p_user_id: string; p_cards: Json; p_default: string | null; p_topics: string[] | null; p_remove?: string };
         Returns: undefined;

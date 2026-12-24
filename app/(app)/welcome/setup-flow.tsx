@@ -1,465 +1,576 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { startTransition, useEffect, useRef, useState, type InputHTMLAttributes } from 'react';
-import { apiUpload } from '@/lib/http/client';
-import { type OfferCard, type OfferDraft } from '@/lib/rep/offer-fields';
-import { LAST_STEP, siteHost, TOPICS, type SiteStatus } from '@/lib/rep/onboarding';
+import { useState, useEffect, useRef } from 'react';
+import {
+  resume,
+  checkFacts,
+  parseAnswer,
+  mergeDrafts,
+  workDomain,
+  slots,
+  promptText,
+  limits,
+  type Facts,
+  type Progress,
+} from '@/lib/rep/setup-ai';
 import { toSquareJpeg } from '../settings/photo-upload';
-import { OfferEditor } from '../settings/portfolio/offer-editor';
-import { saveStepAction, skipSetupAction, type StepResult } from './actions';
+import { beginReading, changeLink, readDraft } from './drafts';
+import { approveSetup } from './approve';
 import styles from './welcome.module.css';
 
-/**
- * First-time setup: About you, How they reach you, What do you usually talk about, You are ready.
- * One main button on each, every box optional, and each screen is saved before the next opens.
- */
+type Draft = Awaited<ReturnType<typeof readDraft>>;
+type Props = {
+  owner: string;
+  fill: boolean;
+  agent: boolean;
+  initial: Draft;
+  suggestion: string;
+  photoUrl?: string | null;
+  saved: Facts;
+};
 
-type Field = 'name' | 'role' | 'company' | 'booking' | 'linkedin' | 'website' | 'work' | 'contact';
-type Box = { name: Field; label: string } & InputHTMLAttributes<HTMLInputElement>;
-type Site = { url: string; status: SiteStatus; count: number; offers?: OfferDraft[] };
-
-const link = {
-  inputMode: 'url',
-  autoCapitalize: 'none',
-  autoCorrect: 'off',
-  spellCheck: false,
-} as const;
-
-const SCREENS: { title: string; hint: string; boxes: Box[] }[] = [
-  {
-    title: 'About you',
-    hint: 'This goes on your card. Skip anything.',
-    boxes: [
-      { name: 'name', label: 'Your name', autoComplete: 'name', maxLength: 120 },
-      { name: 'role', label: 'Your role', autoComplete: 'organization-title', maxLength: 120 },
-      { name: 'company', label: 'Company', autoComplete: 'organization', maxLength: 160 },
-    ],
-  },
-  {
-    title: 'How they reach you',
-    hint: 'Add what you have.',
-    boxes: [
-      { name: 'booking', label: 'Booking link', ...link },
-      { name: 'linkedin', label: 'LinkedIn link', ...link },
-      { name: 'website', label: 'Website', ...link },
-      { name: 'work', label: 'Portfolio or work link', ...link },
-      { name: 'contact', label: 'Phone or email', autoCapitalize: 'none', autoCorrect: 'off' },
-    ],
-  },
-  {
-    title: 'What do you usually talk about?',
-    hint: 'These show up first when you save someone.',
-    boxes: [],
-  },
-];
-
-const sameTopic = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-
-export function SetupFlow({
-  start,
-  hasProfile,
-  photoUrl,
-  saved,
-  offers,
-  site,
-}: {
-  start: number;
-  /** A photo needs a saved name to hang on; sign-up normally saved one already. */
-  hasProfile: boolean;
-  photoUrl: string | null;
-  saved: Record<Field, string>;
-  offers: { available: boolean; cards: OfferCard[] };
-  site: Site | null;
-}) {
-  const [step, setStep] = useState(start);
-  const [usedDraft, setUsedDraft] = useState(false);
-  const topics = offers.cards.map(({ topic }) => topic);
-  const [values, setValues] = useState(saved);
-  const shownContact = useRef(saved.contact);
-  const [picked, setPicked] = useState(topics);
-  const [own, setOwn] = useState(topics.filter((t) => !TOPICS.some((x) => sameTopic(x, t))));
-  const [typed, setTyped] = useState('');
-  const [errors, setErrors] = useState<NonNullable<StepResult['errors']>>({});
+export function SetupFlow({ owner, fill, agent, initial, suggestion, photoUrl, saved }: Props) {
+  const key = 'insignar:draft:setup:' + owner + (fill ? ':fill' : '');
+  const [draft, setDraft] = useState(initial);
+  const [state, setState] = useState<Progress>({
+    screen: fill ? 'ai' : initial.active ? 'building' : initial.step ? 'review' : 'start',
+    typed: {},
+    input: saved.website || suggestion,
+    pasted: {},
+    answer: '',
+    site: fill ? undefined : initial.url,
+    started: initial.startedAt ? Date.parse(initial.startedAt) : undefined,
+  });
   const [busy, setBusy] = useState(false);
-  const [photo, setPhoto] = useState(photoUrl);
-  const [photoError, setPhotoError] = useState<string | null>(null);
-  const waitingPhoto = useRef<Blob | null>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const formElement = useRef<HTMLFormElement>(null);
-  const moved = useRef(false);
-  useSiteWatch(step >= 2 ? site?.status : undefined);
-  const chips = [...TOPICS, ...own];
-  for (const { topic } of site?.offers ?? []) {
-    if (!chips.some((current) => sameTopic(current, topic))) chips.push(topic);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState('');
+  const [hint, setHint] = useState('');
+  const [link, setLink] = useState('');
+  const [carry, setCarry] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const { screen, typed, input, answer, site, started } = state;
+  const website = site && draft.url === site ? draft.website : {};
+  const reading = !!site && (draft.url !== site || draft.status === 'reading');
+  const fromBox: Facts = state.boxUrl
+    ? { website: state.boxUrl, ...(state.boxContact ? { contact: state.boxContact } : {}) }
+    : {};
+  const { values, source } = mergeDrafts(
+    saved,
+    website,
+    { ...draft.ai, ...state.pasted },
+    { ...fromBox, ...typed },
+  );
+  const photo = state.photo || photoUrl;
+  function patch(update: Partial<Progress>) {
+    setState((prev) => ({ ...prev, ...update }));
+    setError('');
   }
-
+  function go(screen: Progress['screen']) {
+    patch({ screen });
+    setHint('');
+  }
   useEffect(() => {
-    // A new screen starts at its top, and a screen reader hears its name.
-    if (!moved.current) return;
-    window.scrollTo(0, 0);
-    heading.current?.focus({ preventScroll: true });
-  }, [step]);
-
-  const go = (next: number) => {
-    moved.current = true;
-    setErrors({});
-    setStep(next);
-  };
-
-  const formData = () => {
-    const form = new FormData();
-    for (const { name } of SCREENS[step]?.boxes ?? []) form.set(name, values[name]);
-    if (step === 1) form.set('contact_before', shownContact.current);
-    if (step === 2) {
-      for (const topic of withTyped()) form.append('topic', topic);
-      const input = formElement.current?.elements.namedItem('offers');
-      if (input instanceof HTMLInputElement) form.set('offers', input.value);
-    }
-    return form;
-  };
-
-  /** What is picked, counting a topic typed but not yet added: Finish must not drop it. */
-  const withTyped = () => {
-    const extra = typed.trim();
-    return extra.length > 1 && !picked.some((t) => sameTopic(t, extra))
-      ? [...picked, extra]
-      : picked;
-  };
-
-  function send(blob: Blob) {
-    waitingPhoto.current = null;
-    // Not waited for: a slow upload never holds up the next screen.
-    void apiUpload('/api/profile/photo', blob).catch(() =>
-      setPhotoError('Your photo did not upload. Add it again in Settings.'),
-    );
-  }
-
-  async function choosePhoto(file: File | undefined) {
-    if (!file) return;
-    setPhotoError(null);
-    try {
-      const blob = await toSquareJpeg(file);
-      setPhoto(URL.createObjectURL(blob));
-      if (hasProfile) send(blob);
-      else waitingPhoto.current = blob;
-    } catch {
-      setPhotoError('Could not read that photo. Try another.');
-    }
-  }
-
-  function run(next: number, skip = false) {
-    setBusy(true);
-    startTransition(async () => {
-      let result: StepResult;
+    // Restore this rep's phone draft only after hydration.
+    const timer = setTimeout(() => {
       try {
-        result = skip ? await skipSetupAction() : await saveStepAction(step, formData());
+        const old = resume(localStorage.getItem(key));
+        if (old) setState(old);
+      } catch {}
+      setReady(true);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [key]);
+  useEffect(() => {
+    if (!ready) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(state));
+    } catch {
+      /* private browsing may disable storage */
+    }
+  }, [state, key, ready]);
+  useEffect(() => {
+    const view = window.visualViewport;
+    const resize = () => {
+      if (view)
+        container.current?.style.setProperty(
+          '--keyboard',
+          Math.max(0, window.innerHeight - view.height - view.offsetTop) + 'px',
+        );
+    };
+    resize();
+    view?.addEventListener('resize', resize);
+    view?.addEventListener('scroll', resize);
+    return () => {
+      view?.removeEventListener('resize', resize);
+      view?.removeEventListener('scroll', resize);
+    };
+  }, []);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    container.current?.querySelector('h1')?.focus({ preventScroll: true });
+    if (screen !== 'building') return;
+    const timer = setTimeout(
+      () => setCarry(true),
+      Math.max(0, 12000 - (Date.now() - (started ?? 0))),
+    );
+    return () => clearTimeout(timer);
+  }, [screen, started]);
+  useEffect(() => {
+    if (!ready || (!reading && !draft.active && screen !== 'building')) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function tick() {
+      try {
+        const latest = await readDraft(owner);
+        if (stopped) return;
+        setDraft(latest);
+        if (
+          screen === 'building' &&
+          (!site || latest.url === site) &&
+          (!site || latest.status !== 'reading') &&
+          !latest.active
+        ) {
+          // Give a successful reading one short beat on the card before editing.
+          if (site && Object.keys(latest.website).length)
+            await new Promise((resolve) => setTimeout(resolve, 850));
+          if (!stopped)
+            setState((old) => (old.screen === 'building' ? { ...old, screen: 'review' } : old));
+        }
       } catch {
-        result = { ok: false, errors: { form: 'You seem to be offline. Try again.' } };
+        if (!stopped) setError('Couldn’t refresh. Trying again.');
       }
+      if (!stopped) timer = setTimeout(tick, 1800);
+    }
+    timer = setTimeout(tick, 1000);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [ready, screen, site, reading, draft.active, owner]);
+
+  async function run(work: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await work();
+    } catch {
+      setError('Couldn’t finish. Try again.');
+    } finally {
       setBusy(false);
-      if (!result.ok) {
-        setErrors(result.errors ?? {});
-        return;
+    }
+  }
+  function build() {
+    const text = input.trim();
+    const email = text.includes('@');
+    const domain = email ? workDomain(text) : text;
+    const url = domain && checkFacts({ website: domain }).accepted.website;
+    if (!url) {
+      setError('Enter a company website or work email.');
+      return;
+    }
+    setCarry(false);
+    patch({
+      screen: 'building',
+      site: url,
+      started: Date.now(),
+      boxUrl: url,
+      boxContact: email && !saved.contact ? text : undefined,
+    });
+    void run(async () => {
+      const result = await beginReading(url, owner).catch(() => ({
+        error: 'Couldn’t read the website. Try again.',
+      }));
+      if (result !== 'reading') {
+        patch({ screen: 'start', site: undefined, boxUrl: undefined, boxContact: undefined });
+        setError(result.error);
       }
-      if (skip) setValues(saved);
-      if (!skip && step === 1) shownContact.current = values.contact;
-      if (!skip && step === 0 && waitingPhoto.current && values.name.trim())
-        send(waitingPhoto.current);
-      if (!skip && step === 2) addTyped();
-      go(next);
     });
   }
-
-  function addTyped() {
-    const topic = typed.trim();
-    if (topic.length < 2) return;
-    const known = chips.find((t) => sameTopic(t, topic));
-    if (!known) setOwn((list) => [...list, topic]);
-    if (!picked.some((t) => sameTopic(t, topic))) setPicked((list) => [...list, known ?? topic]);
-    setTyped('');
+  function finish(skip = false) {
+    void run(async () => {
+      const changes = Object.fromEntries(
+        Object.entries(values).filter(
+          ([k, v]) =>
+            v !== (saved[k] ?? '') || (k === 'website' && !!site && Object.hasOwn(typed, k)),
+        ),
+      );
+      const problem = await approveSetup(
+        owner,
+        skip ? null : changes,
+        saved.contact ?? '',
+        state.photo,
+        !skip && site && site === draft.url && (draft.status === 'ready' || values.website !== site)
+          ? (draft.startedAt ?? undefined)
+          : undefined,
+      );
+      if (problem) {
+        setError(problem);
+        return;
+      }
+      try {
+        localStorage.removeItem(key);
+      } catch {}
+      window.location.replace(fill ? '/settings/portfolio' : '/welcome');
+    });
   }
-
-  const toggle = (topic: string) =>
-    setPicked((list) =>
-      list.some((t) => sameTopic(t, topic))
-        ? list.filter((t) => !sameTopic(t, topic))
-        : [...list, topic],
-    );
-
-  if (step >= LAST_STEP)
+  async function copy(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setHint('Copied.');
+      return true;
+    } catch {
+      setHint('Select and copy below.');
+      return false;
+    }
+  }
+  function connect(cancel = false) {
+    void run(async () => {
+      const url = await changeLink(owner, cancel ? null : { ...saved, ...fromBox, ...typed });
+      if (url === null) {
+        setError('Couldn’t change the link. Try again.');
+        return;
+      }
+      setLink(url);
+      setDraft((old) => ({ ...old, active: !!url }));
+      if (!url) {
+        setHint('Link cancelled.');
+        return;
+      }
+      setCarry(false);
+      patch({ screen: 'building', started: Date.now(), site: undefined });
+      await copy(url);
+    });
+  }
+  function photoChange(file: File) {
+    void run(async () => {
+      const blob = await toSquareJpeg(file);
+      const reader = new FileReader();
+      const data = await new Promise<string>((resolve, reject) => {
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+      patch({ photo: data });
+    });
+  }
+  const review = screen === 'review';
+  function field(k: string, label: string) {
+    const value = values[k] ?? '';
+    if (!review && !value) return null;
     return (
-      <Ready
-        values={values}
-        photo={photo}
-        photoError={photoError}
-        site={site}
-        heading={heading}
-        onBack={() => go(LAST_STEP - 1)}
-      />
+      <label className={styles.field} key={k}>
+        <span>
+          {label}
+          {source[k] && <small>Draft · {source[k]}</small>}
+        </span>
+        {review ? (
+          <input
+            aria-label={label}
+            value={value}
+            placeholder={'Add ' + label.toLowerCase()}
+            maxLength={limits[k] ?? 254}
+            onChange={(e) => patch({ typed: { ...typed, [k]: e.target.value } })}
+          />
+        ) : (
+          <b dir="auto">{value}</b>
+        )}
+      </label>
     );
-
-  const screen = SCREENS[step]!;
+  }
+  const filled = (i: number) =>
+    ['topic', 'headline', 'price', 'example_link'].some((k) => values[k + i]) ||
+    slots.some((j) => values['step' + i + '_' + j]);
+  const hasAi = Object.keys(draft.ai).length > 0;
+  const progress = screen === 'start' || screen === 'ai' ? 1 : review ? 3 : 2;
+  const cancel = (
+    <button className={styles.skip} disabled={busy} onClick={() => connect(true)}>
+      Cancel link
+    </button>
+  );
   return (
-    <form
-      ref={formElement}
-      className={styles.screen}
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!busy) run(step + 1);
-      }}
-    >
-      <div className={styles.top}>
-        <div
-          className={styles.bars}
-          role="img"
-          aria-label={`Step ${step + 1} of ${SCREENS.length}`}
-        >
-          {SCREENS.map((_, i) => (
-            <i key={i} data-on={i <= step || undefined} />
+    <div ref={container} className={styles.screen}>
+      <header className={styles.top}>
+        <div className={styles.bars} aria-label={'Step ' + progress + ' of 3'}>
+          {slots.map((n) => (
+            <i key={n} data-on={n <= progress || undefined} />
           ))}
         </div>
-        <button
-          type="button"
-          className={styles.skip}
-          disabled={busy}
-          onClick={() => run(LAST_STEP, true)}
-        >
-          Skip setup
-        </button>
-      </div>
-
-      <div className={styles.body}>
-        <h1 ref={heading} tabIndex={-1}>
-          {screen.title}
-        </h1>
-        <p>{screen.hint}</p>
-        {step === 0 ? (
-          <>
-            <label
-              className={styles.photo}
-              style={photo ? { backgroundImage: `url("${photo}")` } : undefined}
-              data-filled={photo ? true : undefined}
-            >
-              {photo ? null : 'Your photo'}
-              <input
-                type="file"
-                accept="image/*"
-                aria-label={photo ? 'Change your photo' : 'Your photo'}
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = '';
-                  void choosePhoto(file);
-                }}
-              />
-            </label>
-            {photoError ? <Problem id="photo-error">{photoError}</Problem> : null}
-          </>
-        ) : null}
-
-        {screen.boxes.map(({ name, label, ...input }) => (
-          <div key={name} className={styles.box}>
-            <input
-              {...input}
-              name={name}
-              value={values[name]}
-              placeholder={label}
-              aria-label={label}
-              aria-invalid={errors[name] ? true : undefined}
-              aria-describedby={errors[name] ? `${name}-error` : undefined}
-              onChange={(event) => {
-                const { value } = event.target;
-                setValues((current) => ({ ...current, [name]: value }));
-                if (errors[name]) setErrors((current) => ({ ...current, [name]: undefined }));
-              }}
-            />
-            {errors[name] ? <Problem id={`${name}-error`}>{errors[name]}</Problem> : null}
-          </div>
-        ))}
-
-        {step === 2 ? (
-          <>
-            <div className={styles.chips} role="group" aria-label="Topics">
-              {chips.map((topic) => (
-                <button
-                  key={topic}
-                  type="button"
-                  aria-pressed={picked.some((t) => sameTopic(t, topic))}
-                  onClick={() => toggle(topic)}
-                >
-                  <bdi>{topic}</bdi>
-                </button>
-              ))}
-            </div>
-            <div className={styles.add}>
-              <input
-                value={typed}
-                maxLength={80}
-                placeholder="Add your own"
-                aria-label="Add your own"
-                enterKeyHint="done"
-                onChange={(event) => setTyped(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
-                  event.preventDefault();
-                  addTyped();
-                }}
-              />
-              <button type="button" className={styles.quiet} onClick={addTyped}>
-                Add
-              </button>
-            </div>
-          </>
-        ) : null}
-        {offers.available ? (
-          <details className={styles.topicOffers} hidden={step !== 2 || picked.length === 0}>
-            <summary>Offers for their page</summary>
-            <OfferEditor
-              cards={offers.cards}
-              drafts={site?.offers}
-              topics={picked}
-              onUseDraft={() => setUsedDraft(true)}
-            />
-          </details>
-        ) : null}
-        {errors.form ? <Problem id="form-error">{errors.form}</Problem> : null}
-      </div>
-
-      <div className={styles.foot}>
-        {step > 0 ? (
-          <button
-            type="button"
-            className={styles.quiet}
-            disabled={busy}
-            onClick={() => go(step - 1)}
-          >
-            Back
+        {fill ? (
+          <Link className={styles.skip} href="/settings/portfolio">
+            Close
+          </Link>
+        ) : (
+          <button className={styles.skip} disabled={busy || !ready} onClick={() => finish(true)}>
+            Skip
           </button>
-        ) : null}
-        <button type="submit" className={styles.main} disabled={busy}>
-          {busy ? 'Saving…' : step === 2 ? (usedDraft ? 'Keep & finish' : 'Finish') : 'Next'}
-        </button>
+        )}
+      </header>
+      <div key={screen} className={styles.body}>
+        {screen === 'start' ? (
+          <>
+            <h1 tabIndex={-1}>Let’s set you up</h1>
+            <p>We’ll make a private draft of your page.</p>
+            <form
+              id="build"
+              className={styles.card}
+              onSubmit={(e) => {
+                e.preventDefault();
+                build();
+              }}
+            >
+              <label className={styles.field}>
+                <span>Website or work email</span>
+                <input
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  enterKeyHint="go"
+                  placeholder="company.com"
+                  maxLength={300}
+                  value={input}
+                  onChange={(e) => patch({ input: e.target.value })}
+                />
+              </label>
+            </form>
+            <button className={styles.site} onClick={() => go('ai')}>
+              Use my AI <span aria-hidden>↗</span>
+            </button>
+            <button
+              className={styles.skip}
+              onClick={() => patch({ screen: 'review', site: undefined })}
+            >
+              Type it myself
+            </button>
+          </>
+        ) : screen === 'ai' ? (
+          <>
+            <h1 tabIndex={-1}>Use my AI</h1>
+            <section className={styles.card}>
+              {agent && (
+                <>
+                  {draft.active ? (
+                    cancel
+                  ) : (
+                    <button className={styles.site} disabled={busy} onClick={() => connect()}>
+                      Copy private agent link
+                    </button>
+                  )}
+                  <p>
+                    Add to your AI as an MCP connector. Say “set me up”. Drafts only for 30 minutes.
+                  </p>
+                </>
+              )}
+              {['ChatGPT', 'Claude'].map((name, i) => (
+                <a
+                  key={name}
+                  className={styles.site}
+                  href={
+                    (i ? 'https://claude.ai/new?q=' : 'https://chatgpt.com/?q=') +
+                    encodeURIComponent(promptText)
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => void copy(promptText)}
+                >
+                  Open {name}
+                  <span aria-hidden>↗</span>
+                </a>
+              ))}
+              <button className={styles.skip} onClick={() => void copy(promptText)}>
+                Copy prompt
+              </button>
+              {hint && <p role="status">{hint}</p>}
+              {hint.startsWith('Select') && (
+                <textarea
+                  readOnly
+                  aria-label="Prompt"
+                  value={promptText}
+                  onFocus={(e) => e.target.select()}
+                />
+              )}
+              <label className={styles.field}>
+                <span>Paste answer</span>
+                <textarea
+                  maxLength={24000}
+                  rows={4}
+                  value={answer}
+                  onChange={(e) => patch({ answer: e.target.value })}
+                />
+              </label>
+              <button
+                className={styles.quiet}
+                onClick={async () => {
+                  try {
+                    patch({ answer: (await navigator.clipboard.readText()).slice(0, 24000) });
+                  } catch {
+                    setHint('Press and hold in the box to paste.');
+                  }
+                }}
+              >
+                Paste
+              </button>
+            </section>
+          </>
+        ) : (
+          <>
+            <h1 tabIndex={-1}>{review ? 'Is this right?' : 'Building your page'}</h1>
+            {draft.active ? (
+              <div className={styles.card}>
+                <p>
+                  {link
+                    ? 'Add the private link to your AI. Say “set me up”.'
+                    : 'Waiting for your AI.'}
+                </p>
+                {link && (
+                  <>
+                    <button className={styles.quiet} onClick={() => void copy(link)}>
+                      Copy link again
+                    </button>
+                    {hint && <p role="status">{hint}</p>}
+                    {hint.startsWith('Select') && (
+                      <input
+                        readOnly
+                        aria-label="Private link"
+                        value={link}
+                        onFocus={(e) => e.target.select()}
+                      />
+                    )}
+                  </>
+                )}
+                {cancel}
+              </div>
+            ) : reading ? (
+              <p role="status">Reading your website…</p>
+            ) : site && !Object.keys(website).length ? (
+              <p>Nothing useful found. Add what you like.</p>
+            ) : (
+              <p>
+                {review
+                  ? 'Tap to edit. Only approve what you want to share.'
+                  : 'Checking your draft…'}
+              </p>
+            )}
+            <section className={styles.card} aria-live={review ? 'off' : 'polite'}>
+              <label
+                className={styles.photo}
+                style={photo ? { backgroundImage: 'url("' + photo + '")' } : undefined}
+              >
+                {!photo && (review ? 'Add photo' : values.name?.slice(0, 1))}
+                {review && (
+                  <input
+                    type="file"
+                    accept="image/*"
+                    aria-label="Change photo"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) photoChange(file);
+                    }}
+                  />
+                )}
+              </label>
+              {field('name', 'Name')}
+              {field('role', 'Role')}
+              {field('company', 'Company')}
+              {field('one_line', 'One-line pitch')}
+              {field('website', 'Website')}
+              {field('booking_link', 'Booking link')}
+              {field('contact', 'Phone or email')}
+            </section>
+            {(review || slots.some(filled)) && (
+              <section className={styles.card}>
+                <strong>Topics and offers</strong>
+                {slots.map((i) =>
+                  review || filled(i) ? (
+                    <details
+                      key={i}
+                      className={styles.topicOffers}
+                      open={!review || filled(i) || i === 1}
+                    >
+                      <summary>{values['topic' + i] || 'Topic ' + i}</summary>
+                      {field('topic' + i, 'Topic')}
+                      {field('headline' + i, 'Result headline')}
+                      {field('price' + i, 'Price')}
+                      {field('example_link' + i, 'Example link')}
+                      {slots.map((j) => field('step' + i + '_' + j, 'Step ' + j))}
+                    </details>
+                  ) : null,
+                )}
+              </section>
+            )}
+            {(review ||
+              values.proof ||
+              slots.some((i) => values['question' + i] || values['answer' + i])) && (
+              <details
+                className={styles.card + ' ' + styles.topicOffers}
+                open={
+                  !!values.proof ||
+                  slots.some((i) => !!values['question' + i] || !!values['answer' + i])
+                }
+              >
+                <summary>Questions and proof</summary>
+                {slots.map((i) => (
+                  <div key={i}>
+                    {field('question' + i, 'Question ' + i)}
+                    {field('answer' + i, 'Answer ' + i)}
+                  </div>
+                ))}
+                {field('proof', 'Proof')}
+              </details>
+            )}
+          </>
+        )}
       </div>
-    </form>
-  );
-}
-
-function Problem({ id, children }: { id: string; children: React.ReactNode }) {
-  return (
-    <p id={id} className={styles.problem} role="alert">
-      {children}
-    </p>
-  );
-}
-
-function Ready({
-  values,
-  photo,
-  photoError,
-  site,
-  heading,
-  onBack,
-}: {
-  values: Record<Field, string>;
-  photo: string | null;
-  photoError: string | null;
-  site: Site | null;
-  heading: React.RefObject<HTMLHeadingElement | null>;
-  onBack: () => void;
-}) {
-  const links = (
-    [
-      ['booking', 'Booking'],
-      ['linkedin', 'LinkedIn'],
-      ['website', 'Website'],
-      ['work', 'Portfolio'],
-      ['contact', 'Contact'],
-    ] as const
-  )
-    .filter(([name]) => values[name].trim())
-    .map(([, label]) => label)
-    .join(' · ');
-
-  return (
-    <div className={styles.screen}>
-      <div className={styles.body}>
-        <h1 ref={heading} tabIndex={-1}>
-          You are ready
-        </h1>
-        <div className={styles.card}>
-          <span
-            className={styles.photo}
-            data-filled
-            style={photo ? { backgroundImage: `url("${photo}")` } : undefined}
-          >
-            {photo ? null : 'Photo'}
-          </span>
-          <strong>
-            <bdi>{values.name.trim() || 'Name not added'}</bdi>
-          </strong>
-          <span>
-            <bdi>
-              {[values.role.trim(), values.company.trim()].filter(Boolean).join(' · ') ||
-                'Role and company not added'}
-            </bdi>
-          </span>
-          <span>{links || 'No links yet'}</span>
+      <footer className={styles.foot}>
+        {error && (
+          <p className={styles.problem} role="alert">
+            {error}
+          </p>
+        )}
+        <div className={styles.add}>
+          {screen !== 'start' && (
+            <button
+              className={styles.quiet}
+              disabled={busy}
+              onClick={() => go(screen === 'ai' || !fill ? 'start' : 'ai')}
+            >
+              Back
+            </button>
+          )}
+          {screen === 'start' ? (
+            <button form="build" disabled={busy || !ready} className={styles.main}>
+              Build it for me
+            </button>
+          ) : screen === 'ai' ? (
+            <button
+              className={styles.main}
+              disabled={busy}
+              onClick={() => {
+                const facts = parseAnswer(answer);
+                if (!Object.keys(facts).length && !hasAi) {
+                  setError('Paste the full INSIGNAR_SETUP block.');
+                  return;
+                }
+                patch({ pasted: facts, screen: 'review', site: undefined });
+              }}
+            >
+              Check draft
+            </button>
+          ) : review ? (
+            <button className={styles.main} disabled={busy || !ready} onClick={() => finish()}>
+              {busy ? 'Saving…' : 'Looks right'}
+            </button>
+          ) : (
+            <button
+              className={styles.main}
+              disabled={!carry && !hasAi}
+              onClick={() => go('review')}
+            >
+              {carry ? 'Carry on' : hasAi ? 'Check draft' : 'Building…'}
+            </button>
+          )}
         </div>
-        {photoError ? <Problem id="photo-error">{photoError}</Problem> : null}
-        <WebsiteLine site={site} />
-        <p>You can add the rest later.</p>
-        <Link href="/welcome/practice" className={styles.main}>
-          Open your app
-        </Link>
-      </div>
-      <div className={styles.foot}>
-        <button type="button" className={styles.quiet} onClick={onBack}>
-          Back
-        </button>
-      </div>
+      </footer>
     </div>
   );
-}
-
-/** What came of reading their website. Never in the way: the main button works whatever it says. */
-function WebsiteLine({ site }: { site: Site | null }) {
-  if (!site || site.status === 'kept') return null;
-  const host = siteHost(site.url);
-  if (site.status === 'ready')
-    return (
-      <Link href="/settings/portfolio" className={styles.site}>
-        <bdi>
-          {site.count} {site.count === 1 ? 'draft' : 'drafts'} from {host}
-        </bdi>
-        <b>Check</b>
-      </Link>
-    );
-  return (
-    <p className={styles.site} role="status">
-      <bdi>
-        {site.status === 'reading'
-          ? `Reading ${host}. You can go on.`
-          : `${site.status === 'failed' ? 'Could not read' : 'Nothing found on'} ${host}. Add it later in Portfolio.`}
-      </bdi>
-    </p>
-  );
-}
-
-const LOOK_EVERY_MS = 3_000;
-const LOOKS = 25;
-
-/** While a website is being read, asks the server again every few seconds, then gives up. */
-export function useSiteWatch(status: SiteStatus | undefined) {
-  const router = useRouter();
-  useEffect(() => {
-    if (status !== 'reading') return;
-    let looks = 0;
-    const timer = setInterval(() => {
-      if (++looks > LOOKS) clearInterval(timer);
-      else if (!document.hidden) router.refresh();
-    }, LOOK_EVERY_MS);
-    return () => clearInterval(timer);
-  }, [status, router]);
 }

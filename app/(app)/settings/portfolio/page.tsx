@@ -43,6 +43,14 @@ export default async function PortfolioPage() {
     <PageSlide>
       <PortfolioFragments className={`${styles.signalScreen} ${styles.signalForms}`}>
         <SetupHeading>Portfolio</SetupHeading>
+        {env.ONBOARDING_ENABLED && (
+          <Link
+            className="inline-flex min-h-11 items-center font-bold underline"
+            href="/welcome?fill=ai"
+          >
+            Fill with my AI
+          </Link>
+        )}
         <PortfolioForm
           saved={{
             company_name: business?.company_name ?? '',

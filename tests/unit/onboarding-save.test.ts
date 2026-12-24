@@ -1,16 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { savePortfolioAction } from '@/app/(app)/settings/actions';
-import { saveStepAction } from '@/app/(app)/welcome/actions';
+import { approveSetup } from '@/app/(app)/welcome/approve';
 
 const mocks = vi.hoisted(() => ({
   from: vi.fn(),
+  getProfile: vi.fn(),
+  rpc: vi.fn(),
   getSetup: vi.fn(),
   saveReading: vi.fn(),
   revalidatePath: vi.fn(),
 }));
 
 vi.mock('@/lib/db/server', () => ({ requireRep: async () => ({ userId: 'rep' }) }));
-vi.mock('@/lib/db/service', () => ({ serviceClient: () => ({ from: mocks.from }) }));
+vi.mock('@/lib/db/service', () => ({
+  serviceClient: () => ({ from: mocks.from, rpc: mocks.rpc, storage: { from: vi.fn() } }),
+}));
+vi.mock('@/lib/db/rep', () => ({ getProfile: mocks.getProfile }));
+vi.mock('@/lib/security/rate-limit', () => ({ checkRateLimit: async () => ({ allowed: true }) }));
 vi.mock('@/lib/env', () => ({ env: { ONBOARDING_ENABLED: true } }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock('@/app/(app)/settings/site-reading', () => ({ startReading: vi.fn() }));
@@ -31,67 +37,41 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.getSetup.mockResolvedValue({ site });
   mocks.saveReading.mockResolvedValue(true);
+  mocks.rpc.mockResolvedValue({ error: null });
+  mocks.getProfile.mockResolvedValue({ full_name: 'Jo Example' });
 });
 
 describe('saving the contact shown during setup', () => {
-  function save(
-    before: { contact_email: string | null; phone: string | null },
-    shown: string,
-    value: string,
-  ) {
-    const updated = vi.fn().mockReturnValue({ eq: () => query });
-    const query = {
-      eq: () => query,
-      is: () => query,
-      select: async () => ({ data: [{ id: 'rep' }], error: null }),
-    };
-    mocks.from.mockImplementation((table) => ({
-      select: () => ({
-        eq: () => ({
-          maybeSingle: async () => ({
-            data: table === 'profiles' ? { booking_url: null, ...before } : null,
-            error: null,
-          }),
-          order: async () => ({ data: [], error: null }),
-        }),
-      }),
-      update: updated,
-    }));
-    const form = new FormData();
-    form.set('contact_before', shown);
-    form.set('contact', value);
-    return { result: saveStepAction(1, form), updated };
-  }
-
-  it('alerts the rep before replacing a phone that was hidden behind their email', async () => {
-    const { result, updated } = save({ contact_email: email, phone }, email, newPhone);
-    await expect(result).resolves.toMatchObject({
-      ok: false,
-      errors: { contact: expect.any(String) },
-    });
-    expect(updated).not.toHaveBeenCalled();
+  it('alerts the rep before replacing a phone hidden behind their email', async () => {
+    mocks.getProfile.mockResolvedValue({ contact_email: email, phone });
+    expect(await approveSetup('rep', { contact: newPhone }, email)).toContain('saved phone');
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
-
-  it('lets the rep clear the displayed email while preserving the hidden phone', async () => {
-    const { result, updated } = save({ contact_email: email, phone }, email, '');
-    await expect(result).resolves.toEqual({ ok: true });
-    expect(updated).toHaveBeenCalledWith({ linkedin_url: null, contact_email: null });
+  it.each([
+    [{ contact_email: email, phone }, '', { contact_email: null }],
+    [{ contact_email: email, phone: null }, newPhone, { contact_email: null, phone: newPhone }],
+    [{ contact_email: null, phone }, '', {}],
+  ] as const)('only patches the displayed channel %#', async (before, value, expected) => {
+    mocks.getProfile.mockResolvedValue(before);
+    expect(await approveSetup('rep', { contact: value }, email)).toBeNull();
+    expect(mocks.rpc.mock.calls[0]![1].p_data.profile).toEqual(expected);
   });
-
-  it('lets the rep switch from a displayed email to a phone when the phone is empty', async () => {
-    const { result, updated } = save({ contact_email: email, phone: null }, email, newPhone);
-    await expect(result).resolves.toEqual({ ok: true });
-    expect(updated).toHaveBeenCalledWith({
-      linkedin_url: null,
-      contact_email: null,
-      phone: newPhone,
+  it('needs no invented company or extra input when the website only has a pitch', async () => {
+    const query = { eq: () => query, maybeSingle: async () => ({ data: null, error: null }) };
+    mocks.from.mockReturnValue({ select: () => query });
+    const changes = { website: 'desk.example', one_line: 'Find a desk' };
+    mocks.rpc.mockResolvedValueOnce({ error: { message: 'failed' } });
+    expect(await approveSetup('rep', changes, '')).toContain('Try again');
+    expect(await approveSetup('rep', changes, '')).toBeNull();
+    expect(mocks.rpc.mock.calls[1]![1].p_data.business).toEqual({
+      company_name: '',
+      website: 'https://desk.example/',
+      tagline: 'Find a desk',
     });
   });
-
-  it('keeps a phone when the displayed email was removed elsewhere before the rep cleared it', async () => {
-    const { result, updated } = save({ contact_email: null, phone }, email, '');
-    await expect(result).resolves.toEqual({ ok: true });
-    expect(updated).toHaveBeenCalledWith({ linkedin_url: null });
+  it('rejects a stale tab after the account changes', async () => {
+    expect(await approveSetup('other', { name: 'Someone' }, '')).toContain('Account changed');
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 });
 

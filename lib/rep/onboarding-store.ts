@@ -18,7 +18,19 @@ export type Setup = { step: number; finished: boolean; practice: Practice; site:
 /** A reading that has not finished by now never will: the server stopped. */
 export const READING_GIVES_UP_MS = 90_000;
 
-export function toSetup(row: Row<'rep_setup'>, now = Date.now()): Setup {
+export function toSetup(
+  row: Pick<
+    Row<'rep_setup'>,
+    | 'step'
+    | 'practice'
+    | 'finished_at'
+    | 'site_status'
+    | 'site_started_at'
+    | 'site_drafts'
+    | 'site_url'
+  >,
+  now = Date.now(),
+): Setup {
   const stalled =
     row.site_status === 'reading' &&
     (!row.site_started_at || now - Date.parse(row.site_started_at) >= READING_GIVES_UP_MS);
@@ -46,7 +58,11 @@ export function toSetup(row: Row<'rep_setup'>, now = Date.now()): Setup {
 export async function getSetup(userId: string): Promise<Setup | null> {
   const row = readOne(
     'rep setup read',
-    await serviceClient().from('rep_setup').select('*').eq('user_id', userId).maybeSingle(),
+    await serviceClient()
+      .from('rep_setup')
+      .select('step,practice,finished_at,site_status,site_started_at,site_drafts,site_url')
+      .eq('user_id', userId)
+      .maybeSingle(),
   );
   return row ? toSetup(row) : null;
 }

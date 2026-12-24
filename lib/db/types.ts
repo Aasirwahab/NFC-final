@@ -1682,6 +1682,12 @@ export type Database = {
           site_drafts: Json | null;
           created_at: string;
           updated_at: string;
+          agent_hash: string | null;
+          agent_until: string | null;
+          agent_seed: Json;
+          agent_draft: Json;
+          agent_writes: number;
+          welcome_stage: string | null;
         };
         Insert: {
           user_id: string;
@@ -1694,6 +1700,12 @@ export type Database = {
           site_drafts?: Json | null;
           created_at?: string;
           updated_at?: string;
+          agent_hash?: string | null;
+          agent_until?: string | null;
+          agent_seed?: Json;
+          agent_draft?: Json;
+          agent_writes?: number;
+          welcome_stage?: string | null;
         };
         Update: {
           user_id?: string;
@@ -1706,6 +1718,12 @@ export type Database = {
           site_drafts?: Json | null;
           created_at?: string;
           updated_at?: string;
+          agent_hash?: string | null;
+          agent_until?: string | null;
+          agent_seed?: Json;
+          agent_draft?: Json;
+          agent_writes?: number;
+          welcome_stage?: string | null;
         };
         Relationships: [
           {
@@ -2149,6 +2167,9 @@ export type Database = {
         Args: { p_user_id: string; p_address_hash: string; p_address_only?: boolean };
         Returns: boolean;
       };
+      setup_link: { Args: { p_user_id: string; p_hash: string; p_seed: Json }; Returns: undefined };
+      setup_agent: { Args: { p_hash: string; p_patch: Json }; Returns: Json };
+      approve_setup: { Args: { p_user_id: string; p_data: Json }; Returns: undefined };
       save_rep_offers: {
         Args: {
           p_user_id: string;

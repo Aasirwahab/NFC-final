@@ -93,32 +93,6 @@
   outline-offset: 2px;
 }
 
-.box,
-.add input {
-  min-width: 0;
-}
-
-.box input,
-.add input {
-  width: 100%;
-  min-height: 46px;
-  padding: 9px 12px;
-  font-size: 16px;
-}
-
-.body .problem {
-  margin: 4px 4px 0;
-  color: var(--signal-danger);
-  font-size: 14px;
-}
-
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.chips button,
 .quiet {
   min-height: 44px;
   max-width: 100%;
@@ -131,19 +105,9 @@
   overflow-wrap: anywhere;
 }
 
-.chips button[aria-pressed='true'] {
-  border-color: var(--signal-ink);
-  background: var(--signal-ink);
-  color: var(--signal-ground);
-}
-
 .add {
   display: flex;
   gap: 6px;
-}
-
-.add input {
-  flex: 1;
 }
 
 .add .quiet {
@@ -283,4 +247,85 @@
 .foot a.quiet {
   display: flex;
   align-items: center;
+}
+
+.screen {
+  padding-bottom: var(--keyboard, 0px);
+}
+.screen footer.foot {
+  flex-direction: column;
+}
+.screen .foot {
+  z-index: 3;
+  bottom: var(--keyboard, 0px);
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+}
+.screen .foot .grow > button {
+  min-height: 54px;
+  flex: 1;
+  border-radius: 28px;
+}
+.screen .problem {
+  color: var(--signal-danger);
+  font-size: 14px;
+  background: var(--signal-ground);
+}
+.field {
+  display: block;
+  min-width: 0;
+  scroll-margin-bottom: 110px;
+}
+.field span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-weight: 600;
+  font-size: 14px;
+  margin: 4px 0;
+}
+.field span {
+  min-height: 24px;
+}
+.field small {
+  font-size: 12px;
+  color: var(--signal-warm-ink);
+  background: var(--signal-warm-soft);
+  padding: 2px 7px;
+  border-radius: 10px;
+}
+.screen .card :is(input:not([type='file']), textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  font-size: 16px;
+  padding: 9px 10px;
+  scroll-margin-bottom: 116px;
+}
+.screen .site {
+  font-weight: 600;
+}
+.screen .card .photo {
+  background-color: var(--signal-warm-soft);
+  color: var(--signal-warm-ink);
+}
+.screen .foot > a.main {
+  flex: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .body,
+  .field {
+    animation: arrive 180ms ease-out;
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
 }

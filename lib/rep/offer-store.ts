@@ -58,11 +58,17 @@ export async function writeOffers(
   userId: string,
   offers: { cards: OfferFields[]; defaultTopic?: string },
   topics?: string[],
+  batch?: { cards?: OfferFields[] },
 ) {
   if (!topics && !offers.cards.length && !offers.defaultTopic) return 'saved';
+  const cards = offers.cards.map((card) => ({ ...card, steps: card.steps.filter(Boolean) }));
+  if (batch) {
+    batch.cards = cards;
+    return 'saved';
+  }
   const { error } = await serviceClient().rpc('save_rep_offers', {
     p_user_id: userId,
-    p_cards: offers.cards.map((card) => ({ ...card, steps: card.steps.filter(Boolean) })),
+    p_cards: cards,
     p_default: offers.defaultTopic ?? null,
     p_topics: topics ?? null,
   });
