@@ -7,8 +7,12 @@ import { bookLabel } from '@/lib/landing/cta';
 import { contactLinks } from '@/lib/landing/contact-links';
 import { formatMetTime } from '@/lib/landing/meta';
 import { HeldWatcher } from './held-watcher';
+import { offeredChannels } from '@/lib/domain/followup-prefs';
+import { ContactCapture } from './contact-capture';
 import { ContactRow } from './contact-row';
-import { ProspectShowcase } from './showcase';
+import { Row, Rows } from './row';
+import page from './their-page.module.css';
+import { ProspectShowcase, showcaseSummary } from './showcase';
 import { Header } from './prospect-note';
 import { Footer } from './prospect-view';
 import { SaveContact } from './save-contact';
@@ -30,7 +34,14 @@ import { TrustStrip } from './trust-strip';
  */
 type OwnerResolved = Extract<Resolved, { audience: 'owner' }>;
 
-export function OwnerCard({ resolved }: { resolved: OwnerResolved }) {
+export function OwnerCard({
+  resolved,
+  contactKnown = false,
+}: {
+  resolved: OwnerResolved;
+  /** Someone already left a way to reach them on this card's live lead. */
+  contactKnown?: boolean;
+}) {
   const { code, rep, business } = resolved;
   const first = rep.fullName.trim().split(/\s+/)[0] || rep.fullName;
   const booking = parseBookingUrl(rep.bookingUrl);
@@ -53,6 +64,29 @@ export function OwnerCard({ resolved }: { resolved: OwnerResolved }) {
     .filter(Boolean)
     .slice(0, 8);
 
+  // The page's one job here is to swap details. A Phone Card with no live lead takes none.
+  const capture = !contactKnown && !(resolved.screenQr && !resolved.sessionId);
+  const bookButton = booking ? (
+    // A plain link, not the embed: there is no session to attach a
+    // booking to, and the rep's booking page stands on its own.
+    <>
+      <a
+        href={booking.kind === 'cal' ? `${booking.calOrigin}/${booking.calLink}` : booking.href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={capture ? page.quietButton : styles.primaryAction}
+      >
+        <CalendarDays className="h-4 w-4" aria-hidden="true" />
+        {booking.kind === 'cal' ? bookLabel(booking.calLink, first) : `Book a call with ${first}`}
+      </a>
+      {booking.kind === 'external' ? (
+        <p className="text-ink-3 mt-1 text-center text-[12px] wrap-anywhere">
+          Opens {booking.host}
+        </p>
+      ) : null}
+    </>
+  ) : null;
+
   return (
     <div
       className={`${styles.surface} ${styles.publicPage} ${styles.ownerPage} ${styles.prospectPage}`}
@@ -74,8 +108,11 @@ export function OwnerCard({ resolved }: { resolved: OwnerResolved }) {
             {`We met at ${resolved.met.eventName}${metTime ? ` · ${metTime}` : ''}`}
           </p>
         ) : null}
-        {tagline ? <p className={styles.tagline}>{tagline}</p> : null}
-        <div className={styles.rule} aria-hidden="true" />
+        {tagline ? (
+          <p className={styles.tagline}>
+            <bdi>{tagline}</bdi>
+          </p>
+        ) : null}
 
         {writing ? (
           <>
@@ -91,90 +128,90 @@ export function OwnerCard({ resolved }: { resolved: OwnerResolved }) {
           </>
         ) : null}
 
+        {resolved.screenQr ? <HeldWatcher code={code} waitingFor="portfolio" /> : null}
+
+        {capture ? (
+          <ContactCapture
+            code={code}
+            first={first}
+            mode="swap"
+            channels={offeredChannels(rep.followupPrefs)}
+            askName
+            askCompany
+          />
+        ) : null}
         <div className={styles.ownerActions}>
-          {/* One dominant action, docked in the thumb zone: the calendar, else the contact. */}
-          <StickyAction>
-            {booking ? (
-              // A plain link, not the embed: there is no session to attach a
-              // booking to, and the rep's booking page stands on its own.
-              <>
-                <a
-                  href={
-                    booking.kind === 'cal'
-                      ? `${booking.calOrigin}/${booking.calLink}`
-                      : booking.href
-                  }
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={styles.primaryAction}
-                >
-                  <CalendarDays className="h-4 w-4" aria-hidden="true" />
-                  {booking.kind === 'cal'
-                    ? bookLabel(booking.calLink, first)
-                    : `Book a call with ${first}`}
-                </a>
-                {booking.kind === 'external' ? (
-                  <p className="text-ink-3 mt-1 text-center text-[12px] wrap-anywhere">
-                    Opens {booking.host}
-                  </p>
-                ) : null}
-              </>
-            ) : (
-              <SaveContact code={code} repName={first} primary />
-            )}
-          </StickyAction>
-          {booking ? <SaveContact code={code} repName={first} /> : null}
+          {/* One dominant action: the capture, else (docked) the calendar, else the contact. */}
+          {capture ? (
+            bookButton
+          ) : (
+            <StickyAction>
+              {bookButton ?? <SaveContact code={code} repName={first} primary />}
+            </StickyAction>
+          )}
+          {capture || booking ? <SaveContact code={code} repName={first} /> : null}
         </div>
         <ContactRow links={links} variant="portfolio" />
-        <ProspectShowcase showcase={resolved.showcase} />
-        <TrustStrip first={first} website={business?.website} />
 
-        {services.length > 0 ? (
-          <section className={styles.ownerSection}>
-            <h2 className={styles.sectionLabel}>What {first} does</h2>
-            <ul className={styles.quietList}>
-              {services.map((service) => (
-                <li key={service}>{service}</li>
-              ))}
-            </ul>
-          </section>
-        ) : (
+        <Rows>
+          {resolved.showcase.items.length > 0 || resolved.showcase.quote ? (
+            <Row title="My work" sub={showcaseSummary(resolved.showcase)}>
+              <ProspectShowcase showcase={resolved.showcase} />
+            </Row>
+          ) : null}
+          {services.length > 0 ? (
+            <Row title={`What ${first} does`} sub={services.join(', ')}>
+              <ul className={styles.quietList}>
+                {services.map((service) => (
+                  <li key={service} dir="auto">
+                    {service}
+                  </li>
+                ))}
+              </ul>
+            </Row>
+          ) : null}
+          {company || website ? (
+            <Row
+              title="Business details"
+              sub={[company, website ? new URL(website).host.replace(/^www\./, '') : null]
+                .filter(Boolean)
+                .join(', ')}
+            >
+              {company ? (
+                <div className={styles.publicDetail}>
+                  <Building2 aria-hidden="true" className="h-5 w-5" />
+                  <div>
+                    <span>Company</span>
+                    <p dir="auto">{company}</p>
+                  </div>
+                </div>
+              ) : null}
+              {website ? (
+                <a
+                  href={website}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.publicDetail}
+                >
+                  <Globe aria-hidden="true" className="h-5 w-5" />
+                  <div>
+                    <span>Website</span>
+                    <p>{business?.website}</p>
+                  </div>
+                </a>
+              ) : null}
+            </Row>
+          ) : null}
+          <Row title="Share more details" sub="Name, email, mobile, a note">
+            <ShareDetails code={code} first={first} />
+          </Row>
+        </Rows>
+        {services.length === 0 ? (
           <p className={`${styles.tagline} mt-7`}>
             Happy to talk about what you&rsquo;re looking for.
           </p>
-        )}
-
-        <ShareDetails code={code} first={first} />
-        {resolved.screenQr ? <HeldWatcher code={code} waitingFor="portfolio" /> : null}
-
-        {company || website ? (
-          <section className={styles.ownerSection}>
-            <h2 className={styles.sectionLabel}>Business details</h2>
-            {company ? (
-              <div className={styles.publicDetail}>
-                <Building2 aria-hidden="true" className="h-5 w-5" />
-                <div>
-                  <span>Company</span>
-                  <p>{company}</p>
-                </div>
-              </div>
-            ) : null}
-            {website ? (
-              <a
-                href={website}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={styles.publicDetail}
-              >
-                <Globe aria-hidden="true" className="h-5 w-5" />
-                <div>
-                  <span>Website</span>
-                  <p>{business?.website}</p>
-                </div>
-              </a>
-            ) : null}
-          </section>
         ) : null}
+        <TrustStrip first={first} website={null} />
       </main>
 
       <Footer removeCode={resolved.screenQr || resolved.sessionId ? code : undefined} />

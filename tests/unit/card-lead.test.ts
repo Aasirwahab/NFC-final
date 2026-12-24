@@ -129,7 +129,6 @@ vi.mock('@/lib/db/service', () => ({
 }));
 
 import { screenSessionId } from '@/lib/cards/screen-access';
-import { GET as readAnswers, POST as answer } from '@/app/api/landing/[code]/answers/route';
 import { POST as share } from '@/app/api/landing/[code]/share/route';
 import CardPage from '@/app/c/[code]/page';
 import { OwnerCard } from '@/app/c/[code]/owner-card';
@@ -265,8 +264,13 @@ describe('POST /api/landing/[code]/share elsewhere', () => {
     );
   });
 
-  it('is a plain miss for a card with a live brief (its details go through /answers)', async () => {
-    state.card = { ...card, status: 'registered', verified_at: '2026-12-01T09:05:00Z' };
+  const liveBrief = () => {
+    state.card = {
+      ...card,
+      code: CODE,
+      status: 'registered',
+      verified_at: '2026-12-01T09:05:00Z',
+    };
     state.session = {
       id: 's1',
       user_id: OWNER,
@@ -277,8 +281,29 @@ describe('POST /api/landing/[code]/share elsewhere', () => {
       enrichment_status: 'completed',
       details_revision: 1,
     };
-    expect((await post()).status).toBe(404);
+  };
+
+  it('takes a contact on a card with a live page: a second person is never turned away', async () => {
+    liveBrief();
+    expect((await post()).status).toBe(200);
+    expect(state.rpc).toHaveBeenCalledExactlyOnceWith(
+      'save_card_lead',
+      expect.objectContaining({
+        p_card_id: 'card-1',
+        p_expected_owner: OWNER,
+        p_card_unverified: false,
+      }),
+    );
+    // Only a contact of their own: the lead this page belongs to is untouched.
     expect(state.writes).toEqual([]);
+  });
+
+  it('is closed on a live page the rep is still holding, without spending the card bucket', async () => {
+    liveBrief();
+    state.profile = { ...profile, review_before_live: true };
+    expect((await post()).status).toBe(409);
+    expect(state.rpc).not.toHaveBeenCalled();
+    expect(state.limits.some((l) => l.startsWith('cardLeadCard'))).toBe(false);
   });
 
   it('is a plain miss for an unknown card', async () => {
@@ -328,22 +353,6 @@ describe('junk cannot spend limits or lock a booth card', () => {
     // A code that is not a portfolio (unknown card) never touches the card bucket.
     state.limits = [];
     state.card = null;
-    expect((await post()).status).toBe(404);
-    expect(state.limits.some((l) => l.startsWith('cardLeadCard'))).toBe(false);
-  });
-
-  it('does not spend the card bucket for a card with a live brief', async () => {
-    state.card = { ...card, status: 'registered', verified_at: '2026-12-01T09:05:00Z' };
-    state.session = {
-      id: 's1',
-      user_id: OWNER,
-      event_id: null,
-      details_completed_at: '2026-12-01T10:00:00Z',
-      prospect_name: 'Tom',
-      problems: ['Delivery delays'],
-      enrichment_status: 'completed',
-      details_revision: 1,
-    };
     expect((await post()).status).toBe(404);
     expect(state.limits.some((l) => l.startsWith('cardLeadCard'))).toBe(false);
   });
@@ -505,34 +514,6 @@ describe('sharing from a bound Phone Card', () => {
       ]),
     );
     expect(state.rpc).not.toHaveBeenCalledWith('save_card_lead', expect.anything());
-  });
-
-  const requestAnswer = () =>
-    answer(
-      new Request('https://example.com/answers', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ contact: 'other@example.com', answers: {}, consent: true }),
-      }),
-      params,
-    );
-
-  it('recognises a portfolio submission after the brief opens and preserves it on a second submit', async () => {
-    state.screenCookie = token;
-    expect((await post()).status).toBe(200);
-    state.session!.details_completed_at = '2026-12-04T12:00:00Z';
-    const saved = await readAnswers(new Request('https://example.com/answers'), params);
-    expect(await saved.json()).toEqual({ saved: true });
-    expect((await requestAnswer()).status).toBe(409);
-    expect(state.session?.prospect_submitted_email).toBe('tom@buildrite.co.uk');
-  });
-
-  it('keeps the brief submission if a stale portfolio form submits afterwards', async () => {
-    state.screenCookie = token;
-    state.session!.details_completed_at = '2026-12-04T12:00:00Z';
-    expect((await requestAnswer()).status).toBe(200);
-    expect((await post()).status).toBe(409);
-    expect(state.session?.prospect_submitted_email).toBe('other@example.com');
   });
 
   it('rejects a browser that only has the photographed code', async () => {

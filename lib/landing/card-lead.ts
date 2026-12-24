@@ -22,14 +22,16 @@ import { checkRateLimit, clientIp } from '@/lib/security/rate-limit';
 
 export type OwnerResolved = Extract<GateResolved, { audience: 'owner' }>;
 type ProspectResolved = Extract<GateResolved, { audience: 'prospect' }>;
+type CardLeadTarget = Pick<OwnerResolved, 'code' | 'cardId' | 'ownerId' | 'unverified'>;
 
 /**
  * Who may leave details on a card's portfolio. The body has already been validated, so
  * junk never spends a limiter. The visitor's own bucket (per IP) is spent first; the
  * per-card bucket only after the code is confirmed to show a portfolio, so requests
  * for the wrong code or the wrong kind of card can never lock a booth card.
- * A physical card with a live brief takes its details through /answers. The scanner
- * can finish a Phone Card form if the rep completes the brief while it is open.
+ * A card with a live page is served too: someone it was forwarded to, or a second device, is
+ * not that lead, so /answers sends them here to be saved as a contact of their own. The
+ * scanner of a Phone Card can finish its form if the rep completes the brief meanwhile.
  */
 export async function cardLeadAccess(
   raw: string,
@@ -49,14 +51,43 @@ export async function cardLeadAccess(
   const resolved = await resolveGate(code, rep?.userId ?? null);
   if (resolved.audience === 'unavailable') return fail('unavailable', 503);
   if (resolved.audience === 'rep') return fail('owner_preview', 403);
-  if (resolved.audience !== 'owner' && !(resolved.audience === 'prospect' && resolved.screenQr))
-    return miss();
+  if (resolved.audience !== 'owner' && resolved.audience !== 'prospect') return miss();
   const ownerId = resolved.audience === 'owner' ? resolved.ownerId : resolved.session.user_id;
   if (cookieStore.get(REP_DEVICE_COOKIE)?.value === ownerId || (rep && (await getStaff())))
     return fail('owner_preview', 403);
+  // The same doors as the live page's own form. A Phone Card visitor may finish what they began.
+  if (
+    resolved.audience === 'prospect' &&
+    !resolved.screenQr &&
+    (resolved.held || !resolved.rep.contactForm.enabled)
+  )
+    return fail('not_ready', 409);
   if (!(await checkRateLimit('cardLeadCard', `card:${code}`)).allowed)
     return fail('rate_limited', 429);
   return resolved;
+}
+
+/** Where a shared contact is saved: the card and its owner. Null when the card is gone. */
+export async function cardLeadTarget(
+  resolved: OwnerResolved | ProspectResolved,
+): Promise<CardLeadTarget | null | 'unavailable'> {
+  if (resolved.audience === 'owner') return resolved;
+  const { data, error } = await serviceClient()
+    .from('cards')
+    .select('id')
+    .eq('code', resolved.code)
+    .eq('user_id', resolved.session.user_id)
+    .maybeSingle();
+  if (error) return 'unavailable';
+  // A card with a live page has been checked.
+  return data
+    ? {
+        code: resolved.code,
+        cardId: data.id,
+        ownerId: resolved.session.user_id,
+        unverified: false,
+      }
+    : null;
 }
 
 /**
@@ -65,7 +96,7 @@ export async function cardLeadAccess(
  * Resubmitting the same email is a no-op that still reports success.
  */
 export async function saveCardLead(
-  resolved: OwnerResolved,
+  resolved: CardLeadTarget,
   lead: CardLead,
 ): Promise<'saved' | 'removed' | 'unavailable'> {
   const jar = await cookies();

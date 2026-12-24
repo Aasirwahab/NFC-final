@@ -196,6 +196,45 @@ const FUNCTIONS = `    {
         Args: { p_session_id: string; p_user_id: string };
         Returns: boolean;
       };
+      prospect_contact_claim: {
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_answer_token_hash: string | null;
+          p_visit_token_hash: string | null;
+          p_request_token_hash: string | null;
+          p_screen: boolean;
+        };
+        Returns: string;
+      };
+      save_prospect_contact: {
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_answer_token_hash: string | null;
+          p_visit_token_hash: string | null;
+          p_request_token_hash: string | null;
+          p_screen: boolean;
+          p_email: string | null;
+          p_phone: string | null;
+          p_answers: Json;
+          p_consent_version: string;
+          p_source: string;
+          p_details_revision: number | null;
+        };
+        Returns: string;
+      };
+      add_prospect_answers: {
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_answer_token_hash: string;
+          p_screen: boolean;
+          p_answers: Json;
+          p_channel: string | null;
+        };
+        Returns: string;
+      };
       set_preferred_channel: {
         Args: { p_session_id: string; p_user_id: string; p_channel: string | null };
         Returns: boolean;

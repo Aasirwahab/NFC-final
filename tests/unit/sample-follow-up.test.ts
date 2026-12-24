@@ -17,8 +17,8 @@ it('shows a fictional recipient page with a return link and no live actions', as
 
   expect(html).toContain('Sample page');
   expect(html).toContain('href="/#recipient"');
-  expect(html).toContain('Hi Daniel');
-  expect(html).toContain('About your onboarding handoffs');
+  expect(html).toContain('Hi <bdi>Daniel</bdi>');
+  expect(html).toMatch(/About <mark[^>]*>your onboarding handoffs<\/mark>/);
   expect(html).toContain('A note from Maya');
   expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Book a meeting<\/button>/);
   expect(html).not.toMatch(/<form|href="(?:https?:|\/c\/|\/api\/)/);
@@ -34,13 +34,13 @@ it.each([
 
   expect(html).toContain(content);
   expect(html.slice(html.indexOf('<main'))).toContain(next);
-  expect(html).not.toContain('Hi Daniel');
+  expect(html).not.toContain('Hi <bdi>Daniel</bdi>');
   expect(html).not.toMatch(/<form|href="(?:https?:|\/c\/|\/api\/)/);
 });
 
 it('falls back to the recipient view for an unknown or repeated step', async () => {
   for (const step of ['unknown', ['capture', 'share']]) {
-    expect(await renderSample(step)).toContain('Hi Daniel');
+    expect(await renderSample(step)).toContain('Hi <bdi>Daniel</bdi>');
   }
 });
 

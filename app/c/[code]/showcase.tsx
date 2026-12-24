@@ -29,6 +29,15 @@ function CardLink({ item }: { item: ShowcaseItem }) {
   );
 }
 
+const KIND_LABEL = { video: 'Video', photo: 'Photos', document: 'PDF', link: 'Links' } as const;
+
+/** What is inside, for the closed row: "Video, photos, a customer quote". */
+export function showcaseSummary({ items, quote }: Showcase): string {
+  const kinds = [...new Set(items.map((item) => KIND_LABEL[item.kind]))];
+  const text = [...kinds, ...(quote ? ['Customer quote'] : [])].join(', ');
+  return text.charAt(0) + text.slice(1).replaceAll(/\b(?!PDF)[A-Z]/g, (c) => c.toLowerCase());
+}
+
 /** The rep's public business details, as already shown elsewhere on the page. */
 export type ShowcaseBusiness = {
   companyName: string;

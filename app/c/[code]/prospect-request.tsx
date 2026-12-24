@@ -18,7 +18,7 @@ import { Check } from 'lucide-react';
 import { replyLabel } from '@/lib/landing/cta';
 import styles from '@/components/prospect-request.module.css';
 import pageStyles from '@/app/ui-slice.module.css';
-import { useCtaChain } from './cta-chain';
+import page from './their-page.module.css';
 import { StickyAction } from './sticky-action';
 
 type RequestStatus = {
@@ -37,8 +37,6 @@ export function ProspectRequest({
   channels,
   canAsk = true,
   primary = false,
-  footer,
-  children,
 }: {
   code: string;
   first: string;
@@ -46,12 +44,10 @@ export function ProspectRequest({
   channels: RequestChannel[];
   /** False once the conversation is closed (e.g. a booking): new requests would be refused. */
   canAsk?: boolean;
+  /** The page's one main action: it docks. Otherwise it sits quietly in its row. */
   primary?: boolean;
-  footer: React.ReactNode;
-  children?: React.ReactNode;
 }) {
   const [request, setRequest] = useState<RequestStatus['request']>(null);
-  const { bookRequests } = useCtaChain();
   const [open, setOpen] = useState(false);
   const [channel, setChannel] = useState<RequestChannel>(
     (channels.includes('email')
@@ -203,50 +199,49 @@ export function ProspectRequest({
           {first} marked your request complete.
         </p>
       ) : null}
-      {footer}
     </>
   );
-  if (!canAsk && !pending && !children) return receipt;
+  if (!canAsk && !pending) return receipt;
+  const bar = (
+    <div className={pageStyles.prospectBar}>
+      {pending ? (
+        <div className={styles.sentStrip}>
+          <p role="status">
+            <Check size={16} aria-hidden="true" />
+            <span>Request sent · {channelLabels[pending.channel]}</span>
+          </p>
+          <button
+            ref={withdrawButton}
+            type="button"
+            disabled={busy}
+            onClick={() => void withdraw()}
+          >
+            Withdraw
+          </button>
+        </div>
+      ) : canAsk && channels.length > 0 ? (
+        <button
+          ref={askButton}
+          id="page-action-reply"
+          type="button"
+          aria-haspopup="dialog"
+          className={primary ? pageStyles.primaryAction : styles.askAction}
+          onClick={show}
+        >
+          {replyLabel(first)}
+        </button>
+      ) : null}
+      {error && !open ? (
+        <p className="text-crit mt-2 text-sm" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
   return (
     <>
       {receipt}
-      <StickyAction enabled={bookRequests === 0}>
-        <div className={pageStyles.prospectBar}>
-          {children}
-          {pending ? (
-            <div className={styles.sentStrip}>
-              <p role="status">
-                <Check size={16} aria-hidden="true" />
-                <span>Request sent · {channelLabels[pending.channel]}</span>
-              </p>
-              <button
-                ref={withdrawButton}
-                type="button"
-                disabled={busy}
-                onClick={() => void withdraw()}
-              >
-                Withdraw
-              </button>
-            </div>
-          ) : canAsk && channels.length > 0 ? (
-            <button
-              ref={askButton}
-              id="page-action-reply"
-              type="button"
-              aria-haspopup="dialog"
-              className={primary ? pageStyles.primaryAction : styles.askAction}
-              onClick={show}
-            >
-              {replyLabel(first)}
-            </button>
-          ) : null}
-          {error && !open ? (
-            <p className="text-crit mt-2 text-sm" role="alert">
-              {error}
-            </p>
-          ) : null}
-        </div>
-      </StickyAction>
+      {primary ? <StickyAction>{bar}</StickyAction> : bar}
       <dialog
         ref={dialog}
         className={styles.sheet}
@@ -349,7 +344,7 @@ export function ProspectRequest({
                 </label>
                 <input
                   id="request-contact"
-                  className={styles.rqInput}
+                  className={`${styles.rqInput} ${page.field}`}
                   type={channel === 'email' ? 'email' : channel === 'linkedin' ? 'text' : 'tel'}
                   inputMode={channel === 'linkedin' ? 'url' : undefined}
                   autoComplete={

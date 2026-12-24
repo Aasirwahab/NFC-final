@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { pollDelay } from '@/lib/browser/poll-delay';
 import { apiGet } from '@/lib/http/client';
+import { isTyping } from '@/lib/landing/focus-action';
 
 // Ten seconds, then twenty once the rep has plainly been busy for five minutes.
 const POLL_STEPS = [
@@ -46,6 +47,7 @@ export function HeldWatcher({
         );
         if (!cancelled && status !== waitingFor) {
           if (waitingFor === 'portfolio') setAvailable(true);
+          else if (isTyping()) return next();
           else router.refresh();
           return;
         }

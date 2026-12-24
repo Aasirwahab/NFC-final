@@ -1317,48 +1317,6 @@
   color: var(--color-accent);
 }
 
-/* "What the business does": the same soft row as everything else, opens in place. */
-.publicPage .services {
-  margin-top: 20px;
-  border-radius: 14px;
-  background: var(--color-surface-2);
-}
-
-.publicPage .services > summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 56px;
-  padding: 0 16px;
-  font-size: 16px;
-  list-style: none;
-  cursor: pointer;
-}
-
-.publicPage .services > summary::-webkit-details-marker {
-  display: none;
-}
-
-.publicPage .services > summary svg {
-  color: var(--color-ink-3);
-  transition: transform 150ms ease-out;
-}
-
-.publicPage .services[open] > summary svg {
-  transform: rotate(90deg);
-}
-
-.publicPage .services > ul {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 0 16px 16px 36px;
-  list-style: disc;
-  font-size: 16px;
-  overflow-wrap: anywhere;
-}
-
 .publicPage .chatRegion {
   margin-top: 20px;
 }
@@ -1703,8 +1661,9 @@
   --mono: var(--font-space-mono), ui-monospace, 'SFMono-Regular', Menlo, monospace;
   --dot: var(--font-doto), var(--font-space-mono), ui-monospace, monospace;
   color-scheme: light;
-  padding-inline: 20px;
-  background: var(--color-ground);
+  padding-inline: 16px;
+  background: var(--color-ground) radial-gradient(#e2e2de 1px, transparent 1.2px) 0 0 / 12px 12px;
+  font-family: var(--font-grotesk, var(--font-plex-sans)), system-ui, sans-serif;
 }
 
 /* A deliberately light page, even when the phone is in dark mode. */
@@ -1760,7 +1719,7 @@
   gap: 12px;
   min-height: 0;
   margin: 0;
-  padding: 18px 0 0;
+  padding: 0;
   border-radius: 0;
   background: none;
   animation: rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
@@ -1769,11 +1728,11 @@
 .surface.prospectPage > header > :is(img, div[aria-hidden]) {
   width: 52px;
   height: 52px;
-  border: 1px solid var(--color-line);
-  background: #e4e4e1;
-  color: #000;
-  font-family: var(--mono);
-  font-size: 14px;
+  border: 3px dotted #9a9ca3;
+  background: #0e0f11;
+  color: #fff;
+  font-family: inherit;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.04em;
 }
@@ -1784,8 +1743,8 @@
 
 .surface.prospectPage > header p {
   font-family: inherit;
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
   line-height: 1.25;
   letter-spacing: 0;
 }
@@ -1793,7 +1752,7 @@
 .surface.prospectPage > header p + p {
   margin-top: 2px;
   color: var(--color-ink-3);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 400;
 }
 
@@ -1852,7 +1811,7 @@
 
 /* The context line now sits above the greeting. */
 .surface.prospectPage .metaLine {
-  margin-top: 22px;
+  margin-top: 16px;
 }
 
 .surface.prospectPage .metaLine + .headline {
@@ -2174,67 +2133,12 @@
 
 .surface.prospectPage .playbook ul,
 .surface.prospectPage .quietList,
-.surface.prospectPage .services > ul {
-  gap: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: row;
-}
-
 .surface.prospectPage .playbook li,
 .surface.prospectPage .quietList li,
-.surface.prospectPage .services > ul > li {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--color-line-soft);
-  font-size: 16px;
-  line-height: 1.45;
-  counter-increment: row;
-}
-
 .surface.prospectPage .playbook li::before,
 .surface.prospectPage .quietList li::before,
-.surface.prospectPage .services > ul > li::before {
-  content: counter(row, decimal-leading-zero);
-  flex-shrink: 0;
-  width: 30px;
-  color: #000;
-  font-family: var(--dot);
-  font-size: 20px;
-  font-weight: 900;
-}
-
 .surface.prospectPage .playbook li:first-child::before,
 .surface.prospectPage .quietList li:first-child::before,
-.surface.prospectPage .services > ul > li:first-child::before {
-  color: var(--signal);
-}
-
-.surface.prospectPage .services {
-  margin-top: 22px;
-  border: 1px solid var(--color-line);
-  border-radius: 22px;
-  background: #fff;
-}
-
-.surface.prospectPage .services > summary {
-  min-height: 56px;
-  padding: 0 18px;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.surface.prospectPage .services > ul {
-  padding: 0 18px 6px;
-}
-
-.surface.prospectPage .services > ul > li:last-child {
-  border-bottom: 0;
-}
-
 .surface.prospectPage .ownerSection {
   margin-top: 26px;
 }
@@ -2254,22 +2158,43 @@
   border-bottom: 1px solid var(--color-line-soft);
 }
 
-/* The assistant launcher: an outlined pill. */
+/* The assistant: the last quiet row of the list, never a floating button. */
 .surface.prospectPage .chatRegion {
-  margin-top: 22px;
+  margin-top: 0;
 }
 
-/* Tertiary: a quiet text-weight entry, below every real action. */
 .surface.prospectPage .chatRegion > button {
-  min-height: 44px;
-  padding: 8px 4px;
-  border: 0;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--color-ink-2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 62px;
+  padding: 8px 16px;
+  color: var(--color-ink);
+  text-align: start;
+}
+
+.surface.prospectPage .chatRegion > button :is(b, small) {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.surface.prospectPage .chatRegion > button small {
+  color: var(--color-ink-3);
   font-size: 14px;
-  flex-wrap: wrap;
-  column-gap: 12px;
+  font-weight: 400;
+}
+
+.surface.prospectPage .chatRegion > button svg {
+  flex: none;
+}
+
+.surface.prospectPage .chatRegion > p {
+  margin: 12px 16px;
 }
 
 /* Footer: small caps links, quiet. */
@@ -2375,17 +2300,30 @@
 }
 
 .surface.prospectPage .contactRow[data-variant='portfolio'] {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
-  margin-top: 14px;
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin-top: 10px;
 }
 
+/* The same icon-over-label buttons as the row at the top of a written page. */
 .surface.prospectPage .contactRow[data-variant='portfolio'] > a {
-  min-height: 50px;
-  padding: 0 8px;
-  border-color: #000;
-  border-radius: 25px;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  min-height: 60px;
+  padding: 6px 2px;
+  border-radius: 18px;
   background: #fff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.surface.prospectPage .contactRow svg {
+  flex: none;
 }
 
 .surface.prospectPage .contactRow > a:active {
@@ -2399,10 +2337,6 @@
 
 .surface.prospectPage .prospectBar .primaryAction {
   margin-top: 0;
-}
-
-.surface.prospectPage .prospectBar .bookAction {
-  border-radius: 14px;
 }
 
 .surface.prospectPage .bookAction::before {
@@ -2457,41 +2391,41 @@
   }
 }
 
-/* A compact contact row next to the rep identity, before the personal note. */
+/* Up to four contact buttons in one line under the rep, icon above label. */
 .surface.prospectPage .quickContact {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
 }
 .surface.prospectPage .quickContact > :is(a, span) {
   display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   min-width: 0;
   max-width: none;
-  min-height: 44px;
+  min-height: 60px;
   margin: 0;
-  padding: 6px;
-  gap: 6px;
-  font-size: 14px;
+  padding: 6px 2px;
+  gap: 4px;
+  font-size: 12px;
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 1.2;
   text-align: center;
   text-decoration: none;
-  border-radius: 12px;
+  border-radius: 18px;
   background: var(--color-surface);
   border: 1px solid var(--color-line);
   color: var(--color-ink);
-  overflow-wrap: anywhere;
 }
-.quickContact > :last-child:nth-child(odd),
 .quickContact > .chainNext {
-  grid-column: 1 / -1;
+  flex: 1 0 100%;
 }
-.quickContact svg {
-  width: 16px;
-  height: 16px;
+.surface.prospectPage .quickContact svg {
+  width: 20px;
+  height: 20px;
   flex: none;
 }
 .surface.prospectPage .quickContact > a:focus-visible {

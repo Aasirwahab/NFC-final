@@ -183,11 +183,11 @@ describe('published work and preview safety', () => {
     ],
     quote: null,
   };
-  it('links to published work before the note and shows it before the inline form', () => {
+  it('links to published work before the note and keeps it in a closed row before the form', () => {
     const page = html(createElement(ProspectView, { resolved: prospect({ showcase }) }));
     const visible = outsideDisclosures(page);
     expect(at(visible, 'href="#portfolio"')).toBeLessThan(at(visible, 'good to meet you'));
-    expect(at(page, 'Share your details with Sam')).toBeLessThan(at(page, 'Insignar Pulse'));
+    expect(visible).not.toContain('Project example');
     expect(at(page, 'id="portfolio"')).toBeLessThan(at(page, 'Project example'));
     expect(at(page, 'Project example')).toBeLessThan(at(page, 'Share your details with Sam'));
     expect(page.match(/href="https:\/\/example.org\/project"/g)).toHaveLength(1);
@@ -304,16 +304,21 @@ describe('the full page', () => {
   const page = html(createElement(ProspectView, { resolved: prospect() }));
 
   it('opens with the rep, the event, the outcome line and the person’s name', () => {
-    for (const t of ['Sam Carter', 'Sales Director · BuildRite', 'sam.jpg', 'Hi Tom'])
+    for (const t of ['Sam Carter', 'Sales Director · BuildRite', 'sam.jpg', 'Hi <bdi>Tom</bdi>'])
       expect(page).toContain(t);
-    expect(page).toContain('Great meeting you at Build Expo');
+    expect(page).toMatch(/About <mark[^>]*>late deliveries<\/mark>/);
+    expect(page).toContain('Build Expo');
     expect(page).toContain('Site safety kit delivered next day');
   });
 
-  it('keeps the privacy footer and removal control above the booking bar', () => {
+  it('puts one main button above the note, a repeat in its row, and removal in two places', () => {
     expect(page).toContain('Anyone with this link can view this page');
-    expect(at(page, 'Remove my details')).toBeLessThan(at(page, 'Book a meeting'));
-    expect(page.match(/Book a meeting/g)).toHaveLength(1);
+    expect(at(page, 'Book a meeting')).toBeLessThan(at(page, 'Here is one idea'));
+    expect(page.match(/id="page-action-book"/g)).toHaveLength(1);
+    expect(outsideDisclosures(page).match(/Book a meeting/g)).toHaveLength(1);
+    expect(page.match(/Book a meeting/g)).toHaveLength(2);
+    expect(at(page, 'href="#remove-details"')).toBeLessThan(at(page, 'Here is one idea'));
+    expect(at(page, 'id="remove-details"')).toBeGreaterThan(at(page, 'Here is one idea'));
   });
 
   it('keeps Save contact and LinkedIn as secondary links', () => {
@@ -347,12 +352,12 @@ describe('the full page', () => {
     expect(page.match(/id="page-action-reply"/g)).toHaveLength(1);
     expect(at(page, 'Book a meeting')).toBeLessThan(at(page, 'id="page-action-reply"'));
     expect(page).toContain('Ask Sam to message you');
-    // The footer link plus the form's own consent line, now that the form is on the page.
-    expect(page.match(/href="\/privacy"/g)).toHaveLength(2);
+    // The trust line, plus one beside each of the two consent lines.
+    expect(page.match(/href="\/privacy"/g)).toHaveLength(3);
   });
 
   it('puts the event line above the greeting', () => {
-    expect(at(page, 'Great meeting you at Build Expo')).toBeLessThan(at(page, 'Hi Tom'));
+    expect(at(page, 'Build Expo')).toBeLessThan(at(page, 'Hi <bdi>Tom</bdi>'));
   });
 
   it('shows direct contact pills only for values that exist, and never an AI label', () => {
@@ -471,9 +476,11 @@ describe('the portfolio', () => {
     expect(page).toContain('Shared with Sam only. Stored securely.');
     expect(page).toContain('Share your details');
   });
+  // The page's main form is the one-field capture; the fuller one waits in its row.
+  const form = page.slice(page.indexOf('Share more details'));
   it('asks for name and work email, with phone, company and a note optional and iOS-friendly', () => {
     const tag = (name: string) =>
-      page.match(new RegExp(`<(?:input|textarea)[^>]*name="${name}"[^>]*>`))![0];
+      form.match(new RegExp(`<(?:input|textarea)[^>]*name="${name}"[^>]*>`))![0];
     expect(tag('name')).toContain('required');
     expect(tag('email')).toContain('required');
     expect(tag('email')).toContain('type="email"');
@@ -481,13 +488,13 @@ describe('the portfolio', () => {
     expect(tag('phone')).toContain('type="tel"');
     for (const optional of ['phone', 'company', 'note'])
       expect(tag(optional)).not.toContain('required');
-    expect(page).toContain('Work email');
+    expect(form).toContain('Work email');
     // The label sits above each field.
-    expect(at(page, '>Work email<')).toBeLessThan(at(page, 'name="email"'));
+    expect(at(form, '>Work email<')).toBeLessThan(at(form, 'name="email"'));
   });
   it('puts the consent line above Send, linked to it, with a hidden honeypot', () => {
-    expect(at(page, 'data protection law')).toBeLessThan(at(page, 'type="submit"'));
-    const id = page.match(/<p id="([^"]+-consent)"/)![1];
+    expect(at(form, 'data protection law')).toBeLessThan(at(form, 'type="submit"'));
+    const id = form.match(/<p id="([^"]+-consent)"/)![1];
     expect(page).toContain(`aria-describedby="${id}"`);
     expect(page).toMatch(/aria-hidden="true"[^>]*><label[^>]*>Leave this empty/);
     expect(page).toContain('name="hp"');
@@ -578,7 +585,7 @@ it('shows a natural, private fallback when the conversation is the only lead det
       }),
     }),
   );
-  expect(html).toContain('Nice to meet you');
+  expect(html).toContain('About our conversation');
   expect(html).toContain('pick up our conversation');
   expect(html).not.toMatch(/Hi ,|undefined|Exact free-text phrase|companyLine/);
 });
@@ -632,7 +639,7 @@ describe("the rep's own contact form", () => {
       }),
     );
 
-  it('shows the configured title, intro and questions inline, outside any <details>', () => {
+  it('shows the configured title, intro and questions, in the closed More row', () => {
     const page = render({});
     for (const t of [
       'Tell Sam what you need',
@@ -642,10 +649,10 @@ describe("the rep's own contact form", () => {
       'This week',
     ])
       expect(page).toContain(t);
-    expect(page).not.toContain('Share your details');
+    expect(page).not.toContain('Share your details with');
     const outside = outsideDisclosures(page);
     for (const t of ['Tell Sam what you need', 'Which site are you on?', 'This month'])
-      expect(outside).toContain(t);
+      expect(outside).not.toContain(t);
   });
 
   it('is hidden when disabled, held, or in preview', () => {
@@ -662,6 +669,7 @@ it('shows a single tagline and honest next step while waiting without a calendar
   const pending = html(
     createElement(ProspectView, {
       resolved: prospect({ view: { state: 'pending' }, repliesOpen: false }, { bookingUrl: null }),
+      contactKnown: true,
     }),
   );
   expect(pending.split(business.tagline)).toHaveLength(2);

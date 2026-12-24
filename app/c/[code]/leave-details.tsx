@@ -3,8 +3,29 @@
 import { useEffect, useRef, useState } from 'react';
 import { ProspectContactForm } from '@/components/prospect-contact-form';
 import ui from '@/app/ui-slice.module.css';
-import type { ContactForm } from '@/lib/domain/contact-form-view';
+import { answerLine, contactFormFields, type ContactForm } from '@/lib/domain/contact-form-view';
 import { ApiError, apiGet, apiSend } from '@/lib/http/client';
+import { ShareDetails } from './share-details';
+
+/** The rep's own questions have no field in the fuller form, so their answers go in the note. */
+export function carryOver(config: ContactForm, values: Record<string, string>, first: string) {
+  const contact = (values.contact ?? '').trim();
+  const note = contactFormFields(config, first)
+    .filter(({ key }) => !['contact', 'name', 'company'].includes(key) && values[key]?.trim())
+    .map(({ key, label }) => {
+      const value = values[key]!.trim();
+      return key === 'message' ? value : answerLine({ label, value });
+    })
+    .join('\n')
+    .slice(0, 300);
+  return {
+    kind: contact.includes('@') ? ('email' as const) : ('phone' as const),
+    contact,
+    name: values.name?.trim(),
+    company: values.company?.trim(),
+    note,
+  };
+}
 
 export function LeaveDetails({
   code,
@@ -22,6 +43,7 @@ export function LeaveDetails({
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [apart, setApart] = useState(false);
   const submitting = useRef(false);
   const edited = useRef(false);
   const path = `/api/landing/${encodeURIComponent(code)}/answers`;
@@ -55,9 +77,13 @@ export function LeaveDetails({
     } catch (caught) {
       const status = caught instanceof ApiError ? caught.status : 0;
       const reason = caught instanceof ApiError ? caught.message : '';
+      if (reason === 'details_needed') {
+        setApart(true);
+        return;
+      }
       setError(
-        reason === 'answers_given'
-          ? 'Details have already been shared from another browser.'
+        reason === 'answers_too_long'
+          ? 'Your answers are too long to save. Please shorten them and try again.'
           : status === 400
             ? 'Check your answers and enter an email address or mobile number.'
             : status === 409
@@ -71,6 +97,10 @@ export function LeaveDetails({
       setBusy(false);
     }
   }
+
+  // This lead is not known to be this visitor's: the fuller form, carrying over what they typed.
+  if (apart)
+    return <ShareDetails code={code} first={first} start={carryOver(config, values, first)} />;
 
   const editing = !saved || open;
   return (

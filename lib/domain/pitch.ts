@@ -160,19 +160,15 @@ export function templatePitch(input: PitchInput): string {
 
   sentences.push(
     input.hasBooking === false
-      ? `If it is useful, save my details below and get in touch. If not, there is nothing you need to do — ${input.repName}.`
+      ? `If it is useful, save my details and get in touch. If not, there is nothing you need to do — ${input.repName}.`
       : `If it is useful, pick a time below. If not, there is nothing you need to do — ${input.repName}.`,
   );
 
   return sentences.join(' ');
 }
 
-/**
- * The services worth showing next to this prospect's problem: those sharing a
- * meaningful word with it. When none share a word (short terms like "SEO" or "AI" never
- * match), the first three are shown so the prospect still sees what the rep does.
- */
-export function relevantServices(services: string[], topics: string[]): string[] {
+/** The services that share a meaningful word with one of the topics, in the rep's order. */
+export function matchingServices(services: string[], topics: string[]): string[] {
   const words = (text: string) =>
     new Set(
       text
@@ -181,9 +177,23 @@ export function relevantServices(services: string[], topics: string[]): string[]
         .filter((w) => w.length > 3),
     );
   const topicWords = words(topics.join(' '));
-  const cleaned = services.map((s) => s.trim()).filter(Boolean);
-  const matching = cleaned.filter((s) => [...words(s)].some((w) => topicWords.has(w)));
-  return (matching.length > 0 ? matching : cleaned).slice(0, 3);
+  return services
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .filter((s) => [...words(s)].some((w) => topicWords.has(w)));
+}
+
+/**
+ * The services worth showing next to this prospect's problem: those sharing a
+ * meaningful word with it. When none share a word (short terms like "SEO" or "AI" never
+ * match), the first three are shown so the prospect still sees what the rep does.
+ */
+export function relevantServices(services: string[], topics: string[]): string[] {
+  const matching = matchingServices(services, topics);
+  return (matching.length > 0 ? matching : services.map((s) => s.trim()).filter(Boolean)).slice(
+    0,
+    3,
+  );
 }
 
 /** "a, b and c" — the Oxford-comma-free British form the rest of the copy uses. */

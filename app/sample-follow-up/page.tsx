@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import { prospectFonts } from '@/app/c/[code]/fonts';
-import { Header, Pitch, ProspectIntro } from '@/app/c/[code]/prospect-note';
+import { Header, NotePanel, Pitch, ProspectIntro } from '@/app/c/[code]/prospect-note';
 import styles from '@/app/ui-slice.module.css';
 import { BOOK_MEETING_LABEL } from '@/lib/landing/cta';
 import {
@@ -122,28 +122,26 @@ export default async function SampleFollowUpPage({ searchParams }: PageProps<'/s
           <Header rep={maya} business={{ companyName: 'Fieldwork' }} />
           <main>
             <ProspectIntro
-              context={`Great meeting you at ${sampleEvent}`}
+              context={sampleEvent}
               prospectFirst="Daniel"
               lead="Your onboarding handoffs"
               tagline={null}
               companyLine="Northwind"
             />
-            <section className={styles.pitchSection} aria-label="A note from Maya">
+            <button
+              type="button"
+              className={styles.primaryAction}
+              aria-describedby="sample-booking"
+              disabled
+            >
+              {BOOK_MEETING_LABEL}
+            </button>
+            <p id="sample-booking" className="text-ink-2 pt-2 pb-4 text-center text-sm">
+              Booking is disabled in this sample.
+            </p>
+            <NotePanel first="Maya" caption="From our chat">
               <Pitch text={note} signer={maya.fullName} />
-            </section>
-            <div className={styles.cta}>
-              <button
-                type="button"
-                className={styles.primaryAction}
-                aria-describedby="sample-booking"
-                disabled
-              >
-                {BOOK_MEETING_LABEL}
-              </button>
-              <p id="sample-booking" className="text-ink-2 pt-2 text-center text-sm">
-                Booking is disabled in this sample.
-              </p>
-            </div>
+            </NotePanel>
           </main>
         </>
       )}

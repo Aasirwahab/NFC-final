@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import styles from '@/app/ui-slice.module.css';
-import { ChevronRight, Globe, Layers } from 'lucide-react';
+import { BriefcaseBusiness, Globe } from 'lucide-react';
 import type { Resolved } from '@/lib/db/landing';
 import { parseBookingUrl } from '@/lib/booking/link';
 import { availableActions } from '@/lib/landing/actions';
@@ -10,10 +10,13 @@ import {
   choosePrimaryCta,
   directReplyAction,
   offerBookAfterSave,
+  replyLabel,
 } from '@/lib/landing/cta';
 import { publicWebsiteHref } from '@/lib/domain/public-profile';
 import { contactLinks } from '@/lib/landing/contact-links';
-import { formatEventDate, greetingName } from '@/lib/landing/meta';
+import { beforeAfter, chooseArtefact } from '@/lib/landing/artefact';
+import { contextLine, greetingName } from '@/lib/landing/meta';
+import { PAGE_SWITCHES, type PageSwitches } from '@/lib/landing/page-switches';
 import { pageMoment, pickZone } from '@/lib/landing/moment';
 import { openingLine } from '@/lib/chat/assistant';
 import {
@@ -40,12 +43,15 @@ import { Crafting } from './crafting';
 import { HeldWatcher } from './held-watcher';
 import { SaveContact } from './save-contact';
 import { TrustStrip } from './trust-strip';
-import { Pulse } from './pulse';
-import { PageFeedback } from './page-feedback';
+import { PageFeedback, Pulse } from './switched-off';
 import { ProspectRequest } from './prospect-request';
 import { ContactRow } from './contact-row';
-import { businessFallback, ProspectShowcase } from './showcase';
-import { firstName, Header, Pitch, ProspectIntro } from './prospect-note';
+import { ArtefactPanel } from './artefact';
+import { ContactCapture } from './contact-capture';
+import { Row, Rows } from './row';
+import { businessFallback, ProspectShowcase, showcaseSummary } from './showcase';
+import { firstName, Header, NotePanel, Pitch, ProspectIntro } from './prospect-note';
+import page from './their-page.module.css';
 
 /**
  * The prospect landing page (spec §16). THIS IS THE PRODUCT — everything else
@@ -67,8 +73,14 @@ export function ProspectView({
   resolved,
   preview = false,
   visitorZone = null,
+  contactKnown = false,
+  switches = PAGE_SWITCHES,
 }: {
   resolved: ProspectResolved;
+  /** The rep can already reach them (lib/landing/capture.ts). A yes or no, never the contact. */
+  contactKnown?: boolean;
+  /** Blocks that are off by default (lib/landing/page-switches.ts). */
+  switches?: PageSwitches;
   /** The visitor's time zone, when the host knows it. */
   visitorZone?: string | null;
   /** The rep's own preview (§14.5): the page as-is, but nothing that spends the prospect's questions. */
@@ -139,14 +151,7 @@ export function ProspectView({
     : moment.nudge === 'back'
       ? 'Let’s pick up where we left off.'
       : null;
-  const metaDate = publicEvent ? formatEventDate(eventDate) : null;
-  const context = publicEvent
-    ? moment.met
-      ? `Good to meet you at ${publicEvent} ${moment.met}`
-      : metaDate
-        ? `${publicEvent} · ${metaDate}`
-        : `Great meeting you at ${publicEvent}`
-    : `A note from ${first}`;
+  const context = contextLine({ first, event: publicEvent, eventDate, met: moment.met });
   const companyLine = [company, topics.length > 1 ? `Also: ${topics.slice(1).join(', ')}` : null]
     .filter(Boolean)
     .join(' · ');
@@ -208,28 +213,88 @@ export function ProspectView({
     );
   }
 
-  // A booked page has no booking bar. Keep the vCard accessible even if the
-  // rep subsequently removes the calendar. Otherwise give Save one home only.
-  const saveInBar = !resolved.booked && !preview && !directReply && primaryCta === 'save';
-  const primaryAction = bookingLink ? (
+  // With no note there is nothing to act on yet, so the page is for staying in touch; with a
+  // note, it asks only when the rep has no way to send it. Never twice, never after a booking,
+  // and never on a page the rep has closed or whose form they switched off.
+  const hasNote = view.state === 'completed' || view.state === 'crafting';
+  const mayCapture =
+    rep.contactForm.enabled &&
+    !contactKnown &&
+    !resolved.booked &&
+    !resolved.asked &&
+    !['dropped', 'replied'].includes(session.followup_outcome ?? '');
+  const captureMain = mayCapture && !hasNote && !preview;
+  const capture = (
+    <ContactCapture
+      code={code}
+      first={first}
+      mode={hasNote ? 'note' : 'main'}
+      // Every page here comes from a recorded conversation (lib/db/landing.ts); say so only then.
+      talked={topics.length > 0 || Boolean(customTopic)}
+      channels={channels}
+      askName={!prospectFirst}
+      askCompany={!company}
+    />
+  );
+
+  // One main action: the calendar, else a direct reply, else asking the rep to reply, else saving
+  // the contact. When the capture is the main thing, the same action waits quietly below it.
+  const askIsMain = primaryCta === 'reply' && !directReply && !captureMain;
+  const saveIsMain =
+    primaryCta === 'save' && !directReply && !resolved.booked && !captureMain && !preview;
+  const ask = (
+    <ProspectRequest
+      code={code}
+      first={first}
+      channels={channels}
+      canAsk={canAsk && !directReply}
+      primary={askIsMain}
+    />
+  );
+  const bookLabel = bookAgain ? BOOK_AGAIN_LABEL : undefined;
+  const action = bookingLink ? (
     <BookMeetingAction
       code={code}
       link={bookingLink}
-      label={bookAgain ? BOOK_AGAIN_LABEL : undefined}
+      label={bookLabel}
+      variant={captureMain ? 'quiet' : 'main'}
     />
-  ) : saveInBar ? (
+  ) : saveIsMain ? (
     <SaveContact code={code} repName={first} primary />
   ) : (
     replyAction
   );
+  const emailable = emailConfigured() && !preview;
 
-  const footer = (
-    <Footer removeCode={preview ? undefined : code} privacy={false}>
-      {!resolved.screenQr ? (
-        <p className="basis-full">Anyone with this link can view this page</p>
-      ) : null}
-    </Footer>
-  );
+  const artefact =
+    view.state === 'pending'
+      ? null
+      : chooseArtefact({
+          topics,
+          typedConversation: customTopic ?? null,
+          playbook,
+          services: business?.services ?? [],
+          showcase: resolved.showcase,
+        });
+  // What the visual already shows is not repeated in the row; the rest of the entry stays there.
+  const idea =
+    playbook && view.state !== 'pending'
+      ? {
+          ...playbook,
+          why: artefact?.kind === 'before-after' && beforeAfter(playbook.why) ? null : playbook.why,
+          checks: artefact?.kind === 'steps' ? [] : playbook.checks,
+        }
+      : null;
+  const ideaLeft = idea && (idea.why || idea.checks.length > 0 || idea.resourceUrl);
+  const reach = [
+    bookingLink && !resolved.booked && !preview ? 'Book' : null,
+    ...(preview ? [] : directContact.map((link) => link.label)),
+    canAsk && !directReply && !askIsMain && !preview ? 'Ask for a message' : null,
+  ].filter(Boolean);
+  const more = [
+    emailable ? 'Email me this page' : null,
+    !preview && rep.contactForm.enabled ? 'Share your details' : null,
+  ].filter(Boolean);
 
   return (
     // A private note from one person: recognition first, one action, nothing that competes with it.
@@ -237,9 +302,9 @@ export function ProspectView({
       <Header rep={rep} business={business} />
 
       <main className="flex-1">
-        {(!saveInBar || linkedin || website || hasPortfolio || about) && (
+        {(!saveIsMain || linkedin || website || hasPortfolio || about) && (
           <nav className={styles.quickContact} aria-label="Contact and portfolio">
-            {!saveInBar && (
+            {!saveIsMain && (
               <SaveContact
                 code={code}
                 repName={first}
@@ -255,13 +320,13 @@ export function ProspectView({
             )}
             {hasPortfolio && (
               <a href="#portfolio">
-                <Layers aria-hidden="true" />
+                <BriefcaseBusiness aria-hidden="true" />
                 Portfolio
               </a>
             )}
             {about && (
               <a href="#about">
-                <Layers aria-hidden="true" />
+                <BriefcaseBusiness aria-hidden="true" />
                 About
               </a>
             )}
@@ -297,117 +362,168 @@ export function ProspectView({
           companyLine={companyLine}
         />
 
-        <section
-          className={styles.pitchSection}
-          aria-label={`A note from ${firstName(rep.fullName)}`}
-        >
-          {/* Where the note came from. Never the typed text, only whether there was any. */}
-          {view.state === 'completed' || view.state === 'crafting' || view.state === 'failed' ? (
-            <p className={styles.sourceCaption}>
-              {pitchSourceLabel({ problems: topics, customProblems: customTopic })}
-            </p>
+        {captureMain ? capture : null}
+        {/* The status when booked, the calendar once it is opened, a note in the rep's preview. */}
+        {resolved.booked ? null : captureMain ? (
+          <div className={page.second}>{action}</div>
+        ) : askIsMain && !preview ? (
+          ask
+        ) : askIsMain ? (
+          <span className={styles.primaryAction} aria-disabled="true">
+            {replyLabel(first)}
+          </span>
+        ) : action && !(preview && bookingLink) ? (
+          <StickyAction enabled={!preview}>{action}</StickyAction>
+        ) : null}
+        {bookingLink || resolved.booked ? (
+          <Booking
+            sessionId={session.id}
+            prospectName={session.prospect_name}
+            link={bookingLink}
+            preview={preview}
+            first={first}
+            booked={resolved.booked}
+          />
+        ) : null}
+        {!preview ? (
+          <div className={page.exits}>
+            {emailable && !resolved.booked ? <a href="#page-action-email-page">Not now</a> : null}
+            <a href="#remove-details">Remove my details</a>
+          </div>
+        ) : null}
+
+        {view.state !== 'pending' ? (
+          <NotePanel
+            first={first}
+            caption={pitchSourceLabel({ problems: topics, customProblems: customTopic })}
+          >
+            {view.state === 'completed' ? (
+              <>
+                <Pitch text={view.pitch} signer={rep.fullName} />
+                {!resolved.booked && !bookingLink && promisesBooking(view.pitch) ? (
+                  <p className={page.small}>
+                    Booking isn&rsquo;t set up yet. Save {first}&rsquo;s contact
+                    {!preview && rep.contactForm.enabled ? ' or share your details below.' : '.'}
+                  </p>
+                ) : null}
+              </>
+            ) : view.state === 'crafting' ? (
+              <Crafting
+                code={code}
+                fallbackPitch={<Pitch text={fallbackPitch} signer={rep.fullName} />}
+              />
+            ) : (
+              <Pitch text={fallbackPitch} signer={rep.fullName} />
+            )}
+          </NotePanel>
+        ) : captureMain ? null : (
+          <p className={page.answer}>
+            {resolved.booked
+              ? 'Save my contact so you can reach me before our meeting.'
+              : bookingLink
+                ? 'Choose a time to pick up where we left off, or save my contact for later.'
+                : 'Save my contact so we can pick up where we left off.'}
+          </p>
+        )}
+
+        {mayCapture && hasNote && !preview ? capture : null}
+        {preview && rep.contactForm.enabled && !resolved.booked ? (
+          <p className={page.previewNote}>
+            If you have no email or mobile for them, the page asks for one here. It is off in your
+            preview.
+          </p>
+        ) : null}
+
+        {artefact ? <ArtefactPanel artefact={artefact} first={first} /> : null}
+
+        <Rows>
+          {hasPortfolio || about ? (
+            <Row
+              title={hasPortfolio ? 'My work' : `About ${about!.name}`}
+              sub={
+                hasPortfolio
+                  ? showcaseSummary(resolved.showcase)
+                  : about!.services.join(', ') || about!.host
+              }
+            >
+              <ProspectShowcase
+                showcase={resolved.showcase}
+                business={showcaseBusiness}
+                // Ordering only: chosen topics and public services, never the typed free text.
+                relevance={{
+                  topics,
+                  services: relevantServices(business?.services ?? [], topics),
+                }}
+              />
+            </Row>
           ) : null}
-          {view.state === 'completed' ? (
-            <>
-              <Pitch text={view.pitch} signer={rep.fullName} />
-              {!resolved.booked && !bookingLink && promisesBooking(view.pitch) ? (
-                <p className="text-ink-2 mt-3 text-[13px]">
-                  Booking isn&rsquo;t set up yet. Save {first}&rsquo;s contact
-                  {!preview && rep.contactForm.enabled ? ' or share your details below.' : '.'}
-                </p>
+          {reach.length > 0 || resolved.asked ? (
+            <Row title="Get in touch" sub={reach.join(', ')} open={resolved.asked && !askIsMain}>
+              {bookingLink && !resolved.booked && !preview ? (
+                <BookMeetingAction code={code} link={bookingLink} label={bookLabel} variant="row" />
               ) : null}
-            </>
-          ) : view.state === 'crafting' ? (
-            <Crafting code={code} fallbackPitch={fallbackPitch} />
-          ) : view.state === 'failed' ? (
-            <Pitch text={fallbackPitch} signer={rep.fullName} />
-          ) : (
-            <p className={styles.pitch}>
-              {resolved.booked
-                ? 'Save my contact so you can reach me before our meeting.'
-                : bookingLink
-                  ? 'Choose a time to pick up where we left off, or save my contact for later.'
-                  : 'Save my contact so we can pick up where we left off.'}
-            </p>
-          )}
-        </section>
-
-        <ProspectShowcase
-          showcase={resolved.showcase}
-          business={showcaseBusiness}
-          // Ordering only: chosen topics and public services, never the typed free text.
-          relevance={{
-            topics,
-            services: relevantServices(business?.services ?? [], topics),
-          }}
-        />
-
-        <section className={styles.cta}>
-          {bookingLink || resolved.booked ? (
-            <Booking
-              sessionId={session.id}
-              prospectName={session.prospect_name}
-              link={bookingLink}
-              preview={preview}
-              first={first}
-              booked={resolved.booked}
-            />
+              {!preview ? <ContactRow links={directContact} /> : null}
+              {!preview && !askIsMain ? ask : null}
+            </Row>
+          ) : !preview && !askIsMain ? (
+            // Nothing to offer, but a request made earlier can still be withdrawn here.
+            ask
           ) : null}
-          {preview && !resolved.booked ? replyAction : null}
-          {!preview ? <ContactRow links={directContact} /> : null}
-          {emailConfigured() && !preview ? <EmailMe code={code} repFirstName={first} /> : null}
-          {!preview && rep.contactForm.enabled ? (
-            <LeaveDetails
+          {idea && ideaLeft ? (
+            <Row title={`An idea from ${first}`} sub={idea.why ?? 'Something useful to read'}>
+              <PlaybookBlock playbook={idea} repName={first} />
+            </Row>
+          ) : null}
+          {business && services.length > 0 && !about && view.state !== 'crafting' ? (
+            <Row title={`What ${business.companyName} does`} sub={services.join(', ')}>
+              <ul className={styles.quietList}>
+                {services.map((service) => (
+                  <li key={service} dir="auto">
+                    {service}
+                  </li>
+                ))}
+              </ul>
+            </Row>
+          ) : null}
+          {more.length > 0 ? (
+            <Row title="More" sub={more.join(', ')}>
+              {emailable ? <EmailMe code={code} repFirstName={first} /> : null}
+              {!preview && rep.contactForm.enabled ? (
+                <LeaveDetails
+                  code={code}
+                  first={first}
+                  config={rep.contactForm}
+                  canEdit={!resolved.screenQr}
+                />
+              ) : null}
+            </Row>
+          ) : null}
+          <div className={styles.chatRegion}>
+            <ChatWidget
               code={code}
-              first={first}
-              config={rep.contactForm}
-              canEdit={!resolved.screenQr}
+              repFirstName={first}
+              opening={openingLine(firstName(rep.fullName), lead)}
+              enabled={env.CHAT_ENABLED}
+              actions={actions}
+              preview={preview}
             />
-          ) : null}
-        </section>
-        <TrustStrip first={first} website={null} />
+          </div>
+        </Rows>
 
-        {playbook && view.state !== 'pending' ? (
-          <PlaybookBlock playbook={playbook} repName={first} />
-        ) : null}
-
-        {business && services.length > 0 && !about && view.state !== 'crafting' ? (
-          <SolutionPoints services={services} companyName={business.companyName} />
-        ) : null}
-
-        {view.state === 'completed' && !resolved.booked && pulseTopic ? (
+        {switches.pulse && view.state === 'completed' && !resolved.booked && pulseTopic ? (
           <Pulse key={code} topic={pulseTopic} first={first} />
         ) : null}
-
-        {!preview && view.state === 'completed' ? (
+        {switches.feedback && !preview && view.state === 'completed' ? (
           <PageFeedback key={code} code={code} first={first} />
         ) : null}
-        <div className={styles.chatRegion}>
-          <ChatWidget
-            code={code}
-            repFirstName={first}
-            opening={openingLine(firstName(rep.fullName), lead)}
-            enabled={env.CHAT_ENABLED}
-            actions={actions}
-            preview={preview}
-          />
-        </div>
+        <TrustStrip first={first} website={null} />
       </main>
 
-      {!preview ? (
-        <ProspectRequest
-          code={code}
-          first={first}
-          channels={channels}
-          canAsk={canAsk && !directReply}
-          primary={primaryCta === 'reply' && !directReply}
-          footer={footer}
-        >
-          {resolved.booked ? null : primaryAction}
-        </ProspectRequest>
-      ) : (
-        footer
-      )}
+      <Footer removeCode={preview ? undefined : code} privacy={false}>
+        {!resolved.screenQr ? (
+          <p className="basis-full">Anyone with this link can view this page</p>
+        ) : null}
+      </Footer>
     </ProspectShell>
   );
 }
@@ -425,13 +541,14 @@ function PlaybookBlock({
   repName: string;
 }) {
   return (
-    <section className={styles.playbook}>
-      <h2>An idea from {repName}</h2>
-      {playbook.why ? <p>{playbook.why}</p> : null}
+    <section className={styles.playbook} aria-label={`An idea from ${repName}`}>
+      {playbook.why ? <p dir="auto">{playbook.why}</p> : null}
       {playbook.checks.length > 0 ? (
         <ul>
           {playbook.checks.map((check) => (
-            <li key={check}>{check}</li>
+            <li key={check} dir="auto">
+              {check}
+            </li>
           ))}
         </ul>
       ) : null}
@@ -441,30 +558,6 @@ function PlaybookBlock({
         </a>
       ) : null}
     </section>
-  );
-}
-
-function SolutionPoints({ services, companyName }: { services: string[]; companyName: string }) {
-  const points = services
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .slice(0, 3);
-
-  if (points.length === 0) return null;
-
-  // Collapsed by default: the idea above is the proof, this is the reference.
-  return (
-    <details className={styles.services}>
-      <summary>
-        <span>What {companyName} does</span>
-        <ChevronRight aria-hidden="true" className="h-[18px] w-[18px]" />
-      </summary>
-      <ul>
-        {points.map((point) => (
-          <li key={point}>{point}</li>
-        ))}
-      </ul>
-    </details>
   );
 }
 
@@ -506,7 +599,9 @@ export function Footer({
       {removeCode ? (
         <>
           <VisitMark code={removeCode} />
-          <RemoveDetails code={removeCode} />
+          <div id="remove-details">
+            <RemoveDetails code={removeCode} />
+          </div>
         </>
       ) : null}
       <p className="mt-4 w-full basis-full text-[12px]">

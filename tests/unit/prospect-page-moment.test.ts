@@ -58,8 +58,8 @@ function page(over: Partial<ProspectResolved> = {}, viewed: string | null = null
 
 it('greets the next morning and keeps the pitch and tagline', () => {
   const html = page();
-  expect(html).toContain('Good morning, Sarah');
-  expect(html).toContain('Good to meet you at Founders Night last night');
+  expect(html).toContain('Good morning, <bdi>Sarah</bdi>');
+  expect(html).toContain('Founders Night · last night');
   expect(html).toContain('Our tagline');
   expect(html).toContain('Book a meeting');
 });
