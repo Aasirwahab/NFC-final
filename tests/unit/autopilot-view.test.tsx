@@ -240,3 +240,36 @@ it('shows a public Stop emails button before opting out and a confirmation after
   expect(after).toContain('>Done</h1>');
   expect(after).not.toContain('>Stop emails</button>');
 });
+
+it('renders a single bulk control with the exact draft available for each person', async () => {
+  const { BatchReview } = await import('@/app/(app)/autopilot/batch-review');
+  const html = renderToStaticMarkup(
+    <BatchReview
+      items={[
+        {
+          sessionId: 'one',
+          kind: 'first',
+          version: 1,
+          name: 'Ana Example',
+          email: 'ana@corp.test',
+          subject: 'Hello',
+          text: 'Hi Ana,\n\nExact email',
+          key: 'one',
+        },
+        {
+          sessionId: 'two',
+          kind: 'first',
+          version: 1,
+          name: 'Bea Example',
+          email: 'bea@corp.test',
+          subject: 'Hello',
+          text: 'Hi Bea,\n\nSecond email',
+          key: 'two',
+        },
+      ]}
+    />,
+  );
+  expect(html).toContain('Send all 2');
+  expect(html).toContain('Leave Ana Example out');
+  expect(html).toContain('Exact email');
+});

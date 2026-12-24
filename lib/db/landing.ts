@@ -1,4 +1,5 @@
 import 'server-only';
+import { leadFollowupOffer } from './lead-page';
 import { chooseOffer, type Offer } from '@/lib/landing/offer';
 import { LEAD_IDENTITY_COLUMNS, withLeadIdentity } from '@/lib/domain/lead-label';
 import { boundedServices } from '@/lib/domain/services';
@@ -564,7 +565,7 @@ async function prospectView(
     };
   }
 
-  const [face, eventRes, entries, bookedRes, openedRes, askedRes] = await Promise.all([
+  const [face, eventRes, entries, bookedRes, openedRes, askedRes, leadOffer] = await Promise.all([
     repFace(session.user_id),
     db.from('events').select('name, event_date').eq('id', session.event_id).maybeSingle(),
     entriesFor(session.user_id),
@@ -587,6 +588,7 @@ async function prospectView(
       .eq('session_id', session.id)
       .eq('status', 'open')
       .limit(1),
+    leadPage ? leadFollowupOffer(session.user_id, session.id) : null,
   ]);
 
   const event = readOne('prospect event read', eventRes);
@@ -611,7 +613,11 @@ async function prospectView(
     eventName: publicEventName(event?.name),
     eventDate: event?.event_date ?? null,
     playbook: playbookFor(entries, session.problems ?? []),
-    offer: held ? null : chooseOffer(entries, session.problems ?? [], session.custom_problems),
+    offer: held
+      ? null
+      : leadPage
+        ? leadOffer
+        : chooseOffer(entries, session.problems ?? [], session.custom_problems),
     repliesOpen: repliesOpen(session, bookedRes, Date.now(), leadPage),
     booked: (bookedRes.data ?? []).some((b) => REPLY_CLOSING_BOOKING_STATUSES.includes(b.status)),
     bookingOpened: Boolean(openedRes.data?.length),

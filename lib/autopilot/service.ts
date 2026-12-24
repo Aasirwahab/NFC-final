@@ -7,6 +7,7 @@ import type { RepAction } from './copy';
 import { nextSlot } from './schedule';
 import { APPROVALS_NEEDED, type SendKind } from './types';
 import { getAutopilotSettings } from './view';
+import { reviewBatch, type BatchTarget } from './batch';
 
 /** What the routes do. The database functions decide; this only calls them for the signed-in rep. */
 
@@ -55,6 +56,35 @@ export async function repAction(
       await autopilotRpc('autopilot_replan', { p_user_id: userId, p_reasons: ['needs_approval'] });
   }
   return 'ok';
+}
+
+export async function approveBatch(userId: string, rows: BatchTarget[]) {
+  const deps = autopilotDeps();
+  const { approved, skipped } = await reviewBatch(deps, userId, rows, (row, snapshot) =>
+    autopilotRpc('autopilot_batch_review', {
+      p_session_id: row.sessionId,
+      p_user_id: userId,
+      p_version: row.version,
+      p_snapshot: snapshot,
+      p_exclude: Boolean(row.exclude),
+    }),
+  );
+  // Every approved row has a durable job. Plan now as well so both screens show when it goes.
+  for (const sessionId of [...approved.map((row) => row.sessionId), ...skipped]) {
+    await planSend(deps, { sessionId, userId, kind: 'first' }).catch(() => {});
+  }
+  if (approved.length) {
+    try {
+      if (((await getAutopilotSettings(userId))?.approvedCount ?? 0) >= APPROVALS_NEEDED)
+        await autopilotRpc('autopilot_replan', {
+          p_user_id: userId,
+          p_reasons: ['needs_approval'],
+        });
+    } catch {
+      // The send jobs are already queued.
+    }
+  }
+  return { approved: approved.length, skipped };
 }
 
 export async function saveSettings(

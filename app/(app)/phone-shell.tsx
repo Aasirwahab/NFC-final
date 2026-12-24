@@ -20,7 +20,7 @@ import {
   remembered,
   remember,
   cacheCaptureTopics,
-  clearCaptureTopics,
+  clearOtherCaptureTopics,
 } from '@/lib/capture/phone-owner';
 import { visibleDrafts, type startPerson } from '@/lib/capture/phone-save';
 import { CaptureRun } from './sessions/[id]/edit/run';
@@ -61,9 +61,9 @@ export function PhoneShell({
   }, [router]);
   useLayoutEffect(() => {
     if (!active) return;
+    clearOtherCaptureTopics(owner);
     const old = remembered();
     if (old && old !== owner) {
-      clearCaptureTopics(old);
       // Only the neutral assets are reusable. Revoke the previous offline identity.
       try {
         localStorage.removeItem(OWNER);

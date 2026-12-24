@@ -47,13 +47,13 @@ function Marked({ text, search }: { text: string; search: string }) {
 function rowStatus(lead: PeopleLead) {
   if (lead.status === 'Reply now')
     return lead.nextAction === 'Reply via phone' ? 'Call now' : 'Reply';
+  if (lead.scheduled) return lead.status;
   if (lead.openedBooking) return 'Opened booking';
   if (lead.stage === 'Closed' || lead.stage === 'Sent' || lead.stage === 'Replied')
     return lead.stage;
   if (lead.status.startsWith('Booked')) return 'Booked';
   if (lead.stage === 'Ready' && !['Check draft', 'Review note'].includes(lead.status)) {
-    if (lead.cardFree) return 'Card-free';
-    return lead.group === 'hot' ? 'Viewed' : 'To send';
+    return lead.group === 'hot' ? 'Viewed' : 'Send follow-up';
   }
   if (lead.stage === 'Unidentified') return 'Add name';
   if (lead.stage === 'Contact needed') return 'Add contact';

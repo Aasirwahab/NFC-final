@@ -78,6 +78,7 @@ export type Database = {
           edited_at: string | null;
           approved_at: string | null;
           counted_approval: boolean;
+          batch_review_required: boolean;
           rep_hold: boolean;
           cleared: string[];
           no_reply_confirmed_at: string | null;
@@ -108,6 +109,7 @@ export type Database = {
           edited_at?: string | null;
           approved_at?: string | null;
           counted_approval?: boolean;
+          batch_review_required?: boolean;
           rep_hold?: boolean;
           cleared?: string[];
           no_reply_confirmed_at?: string | null;
@@ -138,6 +140,7 @@ export type Database = {
           edited_at?: string | null;
           approved_at?: string | null;
           counted_approval?: boolean;
+          batch_review_required?: boolean;
           rep_hold?: boolean;
           cleared?: string[];
           no_reply_confirmed_at?: string | null;
@@ -1863,6 +1866,7 @@ export type Database = {
           preferred_channel: string | null;
           offline_save_id: string | null;
           capture_email_shared_at: string | null;
+          capture_email_reviewed: boolean;
         };
         Insert: {
           id: string;
@@ -1920,6 +1924,7 @@ export type Database = {
           preferred_channel?: string | null;
           offline_save_id?: string | null;
           capture_email_shared_at?: string | null;
+          capture_email_reviewed?: boolean;
         };
         Update: {
           id?: string;
@@ -1977,6 +1982,7 @@ export type Database = {
           preferred_channel?: string | null;
           offline_save_id?: string | null;
           capture_email_shared_at?: string | null;
+          capture_email_reviewed?: boolean;
         };
         Relationships: [
           {
@@ -2299,6 +2305,18 @@ export type Database = {
           p_visitor_token_hash?: string | null;
         };
         Returns: boolean;
+      };
+      save_reviewed_session_details: {
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_details: Json;
+          p_enqueue: boolean;
+          p_expected_revision?: number;
+          p_offline_save_id?: string;
+          p_online_edit?: boolean;
+        };
+        Returns: Database['public']['Tables']['sessions']['Row'];
       };
       save_session_details: {
         Args: {

@@ -755,3 +755,30 @@ describe('evening recovery on Today', () => {
     );
   });
 });
+
+it('leaves a planned person out of waiting on you even when their notes or contact need work', () => {
+  const html = renderToStaticMarkup(
+    <Today
+      sessions={[session('planned', { details_completed_at: null, problems: [] })]}
+      events={[summit('2026-12-08')]}
+      timezone="UTC"
+      reviewBeforeLive={false}
+      now={now}
+      autopilotPlanned={['planned']}
+    />,
+  );
+  expect(html).toContain('All clear');
+});
+
+it('shows the send action instead of Card-free for a ready person', () => {
+  const html = renderToStaticMarkup(
+    <People
+      sessions={[session('ready', { cards: null, prospect_email: 'alex@example.test' })]}
+      events={[summit('2026-12-08')]}
+      timezone="UTC"
+      reviewBeforeLive={false}
+      now={now}
+    />,
+  );
+  expect(html).toMatch(/data-alert[^>]*>Send follow-up</);
+});

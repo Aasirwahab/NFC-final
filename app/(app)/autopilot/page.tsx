@@ -1,3 +1,4 @@
+import { loadBatchReview } from '@/lib/autopilot/batch-view';
 import { notFound } from 'next/navigation';
 import { loadAutopilot } from '@/lib/autopilot/view';
 import { getProfile } from '@/lib/db/rep';
@@ -21,6 +22,7 @@ export default async function AutopilotPage() {
     getProfile(userId),
   ]);
   if (!view) notFound();
+  const batch = await loadBatchReview(userId, view);
   const { timezone } = boardDateContext(now, profile?.timezone ?? 'UTC');
 
   return (
@@ -37,7 +39,7 @@ export default async function AutopilotPage() {
                 : undefined
           }
         />
-        <AutopilotLists view={view} now={now.getTime()} timeZone={timezone} />
+        <AutopilotLists batch={batch} view={view} now={now.getTime()} timeZone={timezone} />
       </div>
     </PageSlide>
   );

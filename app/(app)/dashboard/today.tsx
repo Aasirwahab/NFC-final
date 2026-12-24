@@ -1,3 +1,5 @@
+import type { BatchItem } from '@/lib/autopilot/batch';
+import { BatchReview } from '../autopilot/batch-review';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Bell, Pencil, Phone, Search } from 'lucide-react';
@@ -102,6 +104,8 @@ export function Today({
   due = [],
   followups = [],
   autopilotPlanned = [],
+  batch = [],
+  autopilot,
   firstRun,
 }: {
   /** Before anyone is saved: shown instead of the count and the lists, which would all read zero. */
@@ -118,6 +122,8 @@ export function Today({
   rep?: { name?: string | null; photoUrl?: string | null };
   followups?: FollowupItem[];
   autopilotPlanned?: string[];
+  batch?: BatchItem[];
+  autopilot?: ReactNode;
 }) {
   const dateContext = boardDateContext(now, timezone);
   const formatTimestamp = boardTimestamp(dateContext);
@@ -134,9 +140,13 @@ export function Today({
     ...buildLead(session, context),
     dropped: session.followup_outcome === 'dropped',
   }));
+  const planned = new Set(autopilotPlanned);
   const byId = new Map(leads.map((lead) => [lead.id, lead]));
   const dueByLead = Map.groupBy(
-    due.filter(({ sessionId }) => byId.has(sessionId) && !byId.get(sessionId)?.dropped),
+    due.filter(
+      ({ sessionId }) =>
+        byId.has(sessionId) && !byId.get(sessionId)?.dropped && !planned.has(sessionId),
+    ),
     (item) => item.sessionId,
   );
   const localDay = new Intl.DateTimeFormat('en-CA', { timeZone: dateContext.timezone });
@@ -152,7 +162,6 @@ export function Today({
     mode === 'live'
       ? lead.eventId === event?.id && isToday(lead)
       : now.getTime() - lead.registeredAt <= 7 * 86_400_000;
-  const planned = new Set(autopilotPlanned);
   // Everything is filled in but nothing was sent: the follow-up itself is the work.
   const toSend = leads.filter(
     (lead) =>
@@ -177,16 +186,21 @@ export function Today({
           Date.parse(b.cardProps.session.bookingOpenedAt!) -
           Date.parse(a.cardProps.session.bookingOpenedAt!),
       ),
-    recovery: leads.filter(({ cardProps }) => needsContact(cardProps.session)).sort(todayWorkOrder),
-    needs: needsYou,
+    recovery: leads
+      .filter(({ id, cardProps }) => !planned.has(id) && needsContact(cardProps.session))
+      .sort(todayWorkOrder),
+    needs: needsYou.filter(({ id }) => !planned.has(id)),
     send: toSend.sort(todayWorkOrder),
   });
-  const next = queue.next && byId.get(queue.next.id);
-  const hero = next && rowFor(next, queue.next?.reason, dueByLead.get(next.id)?.[0]);
-  const recent = leads.filter((lead) => !queue.assigned.has(lead.id) && inView(lead));
+  const batchIds = new Set(batch.map(({ sessionId }) => sessionId));
+  const waitingCount = new Set([...queue.assigned.keys(), ...batchIds]).size;
   const todo = [...queue.assigned.keys()]
-    .map((id) => byId.get(id)!)
-    .filter((lead) => lead.id !== next?.id);
+    .filter((id) => !batchIds.has(id))
+    .map((id) => byId.get(id)!);
+  const next = todo.shift();
+  const nextReason = next ? queue.assigned.get(next.id) : undefined;
+  const hero = next && rowFor(next, nextReason, dueByLead.get(next.id)?.[0]);
+  const recent = leads.filter((lead) => !queue.assigned.has(lead.id) && inView(lead));
   const done = recent.sort((a, b) => b.registeredAt - a.registeredAt);
   const toRows = (group: Lead[]) =>
     group.map((lead) => rowFor(lead, queue.assigned.get(lead.id), dueByLead.get(lead.id)?.[0]));
@@ -198,7 +212,7 @@ export function Today({
     0,
   );
   const extraReminders = [...dueByLead].flatMap(([id, items]) =>
-    id === next?.id && queue.next?.reason === 'due' ? items.slice(1) : items,
+    id === next?.id && nextReason === 'due' ? items.slice(1) : items,
   );
   const met = leads.filter((lead) => (event ? lead.eventId === event.id : isToday(lead)));
   const sent = met.filter((lead) => lead.state.sent).length;
@@ -227,11 +241,11 @@ export function Today({
           <div className={styles.score}>
             <span className={styles.scoreWaiting}>
               <span aria-hidden="true">
-                <LiveCount value={queue.count} scope={event?.id} />
+                <LiveCount value={waitingCount} scope={event?.id} />
               </span>
               <span>
-                <span className="sr-only">{queue.count} </span>
-                {queue.count ? 'waiting on you' : 'All clear'}
+                <span className="sr-only">{waitingCount} </span>
+                {waitingCount ? 'waiting on you' : 'All clear'}
               </span>
             </span>
             <span className={styles.label}>
@@ -240,11 +254,16 @@ export function Today({
             <SentCapsules met={event ? metCount : met.length} sent={sent} />
           </div>
 
+          {autopilot}
+          <BatchReview items={batch} />
           <TodayTabs
             replies={waiting}
-            hero={hero ? <NextUp row={hero} phoneOff={phoneOff} /> : null}
+            hero={hero ? <NextUp row={hero} phoneOff={phoneOff} quiet={batch.length > 0} /> : null}
             todo={
-              <TodayRows rows={toRows(todo)} empty={next ? 'Nothing else to do.' : 'All clear.'} />
+              <TodayRows
+                rows={toRows(todo)}
+                empty={next || batch.length ? 'Nothing else to do.' : 'All clear.'}
+              />
             }
             done={<TodayRows rows={toRows(done)} empty="Nobody here yet." />}
           />
@@ -257,13 +276,15 @@ export function Today({
           leads={sessions.map(({ id, prospect_name }) => ({ id, name: prospect_name }))}
         />
       ) : null}
-      {followups.length ? (
+      {followups.some(({ sessionId }) => !planned.has(sessionId)) ? (
         <details className={styles.folded}>
-          <summary>Unopened card drafts · {followups.length}</summary>
+          <summary>Unopened card drafts</summary>
           <div className={styles.foldedBody}>
-            {followups.map((item) => (
-              <FollowupCard key={item.sessionId} item={item} />
-            ))}
+            {followups
+              .filter(({ sessionId }) => !planned.has(sessionId))
+              .map((item) => (
+                <FollowupCard key={item.sessionId} item={item} />
+              ))}
           </div>
         </details>
       ) : null}
@@ -289,7 +310,7 @@ export function Today({
   );
 }
 
-function NextUp({ row, phoneOff }: { row: Row; phoneOff: boolean }) {
+function NextUp({ row, phoneOff, quiet }: { row: Row; phoneOff: boolean; quiet: boolean }) {
   const { session } = row.lead.cardProps;
   const phone = phoneOff
     ? null
@@ -310,7 +331,7 @@ function NextUp({ row, phoneOff }: { row: Row; phoneOff: boolean }) {
       ? session.prospect_name?.trim() || 'No name yet'
       : row.lead.name;
   return (
-    <article className={styles.nextUp} aria-label="Next up">
+    <article className={styles.nextUp} aria-label="Next up" data-quiet={quiet || undefined}>
       <p className={styles.label}>
         <span className={styles.queueDot} aria-hidden="true" /> Next up
       </p>

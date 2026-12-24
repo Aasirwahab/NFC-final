@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import type { BatchItem } from '@/lib/autopilot/batch';
+import { BatchReview } from './batch-review';
 import { needCopy, whenLabel } from '@/lib/autopilot/copy';
 import { tabHref } from '@/lib/domain/lead-tabs';
 import type { AutopilotView, NeedItem, Results, SendItem } from '@/lib/autopilot/view';
@@ -30,14 +32,20 @@ export function AutopilotLists({
   view,
   now,
   timeZone,
+  batch = [],
 }: {
   view: AutopilotView;
+  batch?: BatchItem[];
   now: number;
   timeZone: string;
 }) {
-  const { items, mailbox } = foldMailbox(view.needs);
+  const included = new Set(batch.map(({ sessionId }) => sessionId));
+  const { items, mailbox } = foldMailbox(
+    view.needs.filter(({ sessionId, kind }) => kind !== 'first' || !included.has(sessionId)),
+  );
   return (
     <>
+      <BatchReview items={batch} />
       {items.length || mailbox ? (
         <section className={signal.workList} aria-labelledby="needs-you">
           <h2 id="needs-you" className={signal.label}>

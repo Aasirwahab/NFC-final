@@ -26,6 +26,7 @@ import { activeBoardEvent, boardDateContext, peopleHref } from '@/lib/rep/board'
 import { dueFollowups } from '@/lib/rep/today';
 import { dueReminders } from '@/lib/followup/store';
 import { env } from '@/lib/env';
+import { loadBatchReview } from '@/lib/autopilot/batch-view';
 import { AutopilotToday } from '../autopilot/today-row';
 import { loadAutopilot, plannedAutopilotSessions } from '@/lib/autopilot/view';
 import { Today } from './today';
@@ -70,7 +71,9 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
       env.AUTOPILOT_ENABLED ? loadAutopilot(rep.userId, now.getTime()) : Promise.resolve(null),
     ),
     panel('autopilot_plans', () =>
-      env.AUTOPILOT_ENABLED ? plannedAutopilotSessions(rep.userId) : Promise.resolve([]),
+      env.AUTOPILOT_ENABLED
+        ? plannedAutopilotSessions(rep.userId, now.getTime())
+        : Promise.resolve([]),
     ),
   ]);
   // v0.4 Remind me: in-app only, behind the composer's kill switch. A failed read shows nothing.
@@ -126,6 +129,8 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
     (f) => shown.has(f.sessionId) && !requested.has(f.sessionId),
   );
 
+  const batch = autopilotRead.ok ? await loadBatchReview(rep.userId, autopilotRead.value) : [];
+
   return (
     <PageSlide>
       <div className={signal.dashboard}>
@@ -141,12 +146,15 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
           rep={{ name: profile?.full_name, photoUrl: profile?.photo_url }}
           due={due}
           followups={followups}
+          batch={batch}
+          autopilot={
+            env.AUTOPILOT_ENABLED ? (
+              <AutopilotToday read={autopilotRead} timeZone={timezone} now={now} />
+            ) : null
+          }
           autopilotPlanned={autopilotPlans.ok ? autopilotPlans.value : sessions.map(({ id }) => id)}
           firstRun={firstRun}
         />
-        {env.AUTOPILOT_ENABLED ? (
-          <AutopilotToday read={autopilotRead} timeZone={timezone} now={now} />
-        ) : null}
         {bookings.length ? (
           <details className={signal.folded}>
             <summary>Meetings · {bookings.length}</summary>

@@ -1,11 +1,14 @@
 -- Timestamp the attendee's affirmative email handover; clear it if the address changes.
-alter table public.sessions add column capture_email_shared_at timestamptz;
+alter table public.sessions
+  add column capture_email_shared_at timestamptz,
+  add column capture_email_reviewed boolean not null default false;
 
 create function public.clear_capture_email_consent() returns trigger
 language plpgsql set search_path = public, pg_temp as $$
 begin
   if new.prospect_email is distinct from old.prospect_email then
     new.capture_email_shared_at := null;
+    new.capture_email_reviewed := false;
   end if;
   return new;
 end $$;
@@ -13,6 +16,46 @@ create trigger clear_capture_email_consent
 before update of prospect_email on public.sessions
 for each row execute function public.clear_capture_email_consent();
 revoke execute on function public.clear_capture_email_consent() from public, anon, authenticated;
+
+-- These flags describe the address the rep saved. A replay or a join that kept another
+-- address must never apply them to that other address.
+create function public.review_saved_capture_email(p_session_id uuid, p_user_id uuid, p_details jsonb)
+returns void language plpgsql set search_path = public, pg_temp as $fn$
+begin
+  perform public.lock_session_tree(p_session_id);
+  update public.sessions
+     set capture_email_shared_at = case when p_details->>'capture_email_shared' = 'true'
+           then coalesce(capture_email_shared_at, now()) else capture_email_shared_at end,
+         capture_email_reviewed = capture_email_reviewed
+           or coalesce(p_details->>'capture_email_reviewed' = 'true', false)
+   where id = p_session_id and user_id = p_user_id and status = 'active'
+     and erasure_requested_at is null and prospect_email is not null
+     and lower(btrim(prospect_email)) = lower(btrim(p_details->>'prospect_email'))
+     and (p_details->>'capture_email_shared' = 'true' or p_details->>'capture_email_reviewed' = 'true');
+end $fn$;
+
+create function public.save_reviewed_session_details(
+  p_session_id uuid, p_user_id uuid, p_details jsonb, p_enqueue boolean,
+  p_expected_revision integer default null, p_offline_save_id uuid default null,
+  p_online_edit boolean default false
+) returns public.sessions language plpgsql set search_path = public, pg_temp as $fn$
+declare
+  saved public.sessions;
+begin
+  saved := public.save_session_details(p_session_id, p_user_id, p_details,
+    p_enqueue, p_expected_revision, p_offline_save_id, p_online_edit);
+  perform public.review_saved_capture_email(saved.id, p_user_id, p_details);
+  select * into saved from public.sessions where id = saved.id;
+  return saved;
+end $fn$;
+
+revoke execute on function public.review_saved_capture_email(uuid, uuid, jsonb),
+  public.save_reviewed_session_details(uuid, uuid, jsonb, boolean, integer, uuid, boolean)
+  from public, anon, authenticated;
+grant execute on function public.review_saved_capture_email(uuid, uuid, jsonb),
+  public.save_reviewed_session_details(uuid, uuid, jsonb, boolean, integer, uuid, boolean)
+  to service_role;
+
 
 -- A joined capture has one live lead. Keep the second capture's original details
 -- as private history on that lead, including values that conflict with the first.
@@ -66,8 +109,6 @@ declare
   matches uuid[];
   v_joined_id uuid;
   merged jsonb := p_details - 'capture_email_shared';
-  shared_email boolean := coalesce(p_details->>'capture_email_shared' = 'true', false)
-    and nullif(p_details->>'prospect_email','') is not null;
   field text;
   topic text;
   tags text[];
@@ -89,7 +130,7 @@ begin
       and erasure_requested_at is null for update;
   if not found then
     -- The existing writer distinguishes a permanent removal from an unknown id.
-    perform public.save_session_details(p_session_id,p_user_id,p_details,p_enqueue,p_expected_revision,p_save_id);
+    perform public.save_reviewed_session_details(p_session_id,p_user_id,p_details,p_enqueue,p_expected_revision,p_save_id);
   end if;
 
   -- Handed-out cards stay tied to the recipient. An offline photo may have
@@ -128,12 +169,7 @@ begin
   end if;
 
   if p_join is null then
-    saved := public.save_session_details(p_session_id,p_user_id,p_details,p_enqueue,p_expected_revision,p_save_id);
-    if shared_email and saved.prospect_email = p_details->>'prospect_email' then
-      update public.sessions set capture_email_shared_at = coalesce(capture_email_shared_at, now())
-        where id = saved.id
-        returning * into saved;
-    end if;
+    saved := public.save_reviewed_session_details(p_session_id,p_user_id,p_details,p_enqueue,p_expected_revision,p_save_id);
     return jsonb_build_object('session', to_jsonb(saved));
   end if;
 
@@ -204,10 +240,7 @@ begin
     perform public.save_session_details(target.id,p_user_id,merged,p_enqueue,
       target.details_revision,p_save_id,true);
   end if;
-  if shared_email then
-    update public.sessions set capture_email_shared_at = coalesce(capture_email_shared_at, now())
-      where id = target.id and prospect_email = p_details->>'prospect_email';
-  end if;
+  perform public.review_saved_capture_email(target.id, p_user_id, p_details);
   insert into public.joined_lead_captures(source_id, session_id, save_id, captured_at, event_id, details)
     values (source.id, target.id, p_save_id, source.registered_at, source.event_id, p_details);
   delete from public.sessions where id = source.id;

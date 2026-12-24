@@ -306,7 +306,7 @@ it('shows the specific state as the row status, not the group', () => {
     { ...complete, id: 'free', cards: null, prospect_email: 'free@example.test' },
   ] as BoardSession[]);
   expect(second).toContain('>Viewed<');
-  expect(second).toContain('>Card-free<');
+  expect(second).toContain('>Send follow-up<');
   const booked = rows([
     {
       ...complete,

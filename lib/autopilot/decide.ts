@@ -37,7 +37,7 @@ export function chooseAddress(session: Facts['session']): { email: string; own: 
   const submitted = valid(session.prospect_submitted_email);
   if (submitted && session.prospect_consent_at) return { email: submitted, own: true };
   const saved = valid(session.prospect_email);
-  return saved ? { email: saved, own: false } : null;
+  return saved ? { email: saved, own: Boolean(session.capture_email_shared) } : null;
 }
 
 /**
@@ -132,21 +132,21 @@ export function decide(
   if (kind === 'nudge' && !firstRecipientMatches) return stop('recipient_changed');
   const clearedForRecipient = (reason: string) =>
     cleared.includes(reason) || (firstRecipientMatches && f.first?.cleared.includes(reason));
-  if (!clearedForRecipient('doubtful_name') && nameIsDoubtful(session.prospect_name, address.email))
-    return hold('doubtful_name');
+  const doubtful = nameIsDoubtful(session.prospect_name, address.email);
+  if (doubtful && !clearedForRecipient('doubtful_name')) return hold('doubtful_name');
+  const type = addressKind(address.email, {
+    name: session.prospect_name,
+    company: session.prospect_company,
+    website: session.prospect_website,
+  });
   if (!address.own) {
-    const type = addressKind(address.email, {
-      name: session.prospect_name,
-      company: session.prospect_company,
-      website: session.prospect_website,
-    });
     if (type === 'personal') return hold('personal_address');
     if (type === 'unknown' && !clearedForRecipient('unknown_address'))
       return hold('unknown_address');
   }
-  // The public form records consent. The saved notes corroborate the address, or the rep checks it.
+  const sameSaved = session.prospect_email?.trim().toLowerCase() === address.email.toLowerCase();
   const corroborated =
-    address.own && session.prospect_email?.trim().toLowerCase() === address.email.toLowerCase();
+    sameSaved && (address.own || (type === 'work' && !doubtful && session.rep_email_reviewed));
   if (!corroborated && !clearedForRecipient('unconfirmed_address'))
     return hold('unconfirmed_address');
   if (
@@ -167,7 +167,12 @@ export function decide(
     const said = Date.parse(send?.no_reply_confirmed_at ?? '');
     if (!(ctx.now - said < NO_REPLY_VALID_MS)) return hold('reply_unknown');
   }
-  if (!ctx.approved && (settings.approved_count < APPROVALS_NEEDED || send?.counted_approval))
+  if (
+    !ctx.approved &&
+    (settings.approved_count < APPROVALS_NEEDED ||
+      send?.counted_approval ||
+      send?.batch_review_required)
+  )
     return hold('needs_approval');
   return { action: 'send' };
 }

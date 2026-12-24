@@ -1,3 +1,4 @@
+import { cardServesPage } from '@/lib/domain/render-state';
 import { randomUUID } from 'node:crypto';
 import { optOutToken } from '@/lib/mailbox/crypto';
 import type { Mailbox } from '@/lib/mailbox/types';
@@ -79,6 +80,9 @@ export const SENDING_STALE_MS = 10 * 60_000;
 /** Someone met longer ago than this is not greeted with "good to meet you". */
 const FRESH_MS = 14 * 86_400_000;
 
+const usablePage = (card: Facts['card']) =>
+  Boolean(card?.lead_page && card.status !== 'voided' && cardServesPage(card));
+
 export type PlanResult =
   | { kind: 'saved'; state: 'planned' | 'held' | 'stopped' }
   | { kind: 'unchanged' }
@@ -149,11 +153,13 @@ export async function planSend(
     const draft = composeDraft(kind, facts);
     const key = address ? sourceKey(facts, address.email, draft) : null;
     const keepText = Boolean(row?.edited_at && key && sameRecipient(row.source_key, key));
-    const sameText = keepText || Boolean(row?.body && key && row.source_key === key);
+    const sameText =
+      (keepText && !row?.batch_review_required) ||
+      Boolean(row?.body && key && row.source_key === key);
     const approved = Boolean(row?.approved_at && sameText);
     // The same rule as the save below: doubts settled for another name or address do not count.
     const known = row && key && sameRecipient(row.source_key, key) ? row.cleared : [];
-    const decision = decide(
+    let decision = decide(
       kind,
       { ...facts, send: row && { ...row, cleared: known } },
       { now, approved, seesReplies },
@@ -162,12 +168,13 @@ export async function planSend(
     // Creating the link changes the facts. Reload them before storing the subject,
     // text and source key, including drafts held for rep approval.
     if (
-      !facts.card?.lead_page &&
+      !usablePage(facts.card) &&
       decision.action !== 'stop' &&
       (decision.action === 'send' || !['no_topic', 'paused'].includes(decision.reason))
     ) {
       if (await store.ensurePage(sessionId, userId)) continue;
-      if (decision.action === 'send') return { kind: 'none' };
+      if (decision.action === 'send' || row?.state === 'planned')
+        decision = { action: 'hold', reason: 'page_unavailable' };
     }
 
     // Closed before anything was planned: there is nothing to stop and nothing to show.
@@ -271,16 +278,17 @@ export async function sendOne(
 
   const facts = await store.facts(row.session_id, userId, row.kind);
   if (!facts?.mailbox) return replan('no_mailbox');
-  if (!facts.card?.lead_page) return replan('page_changed');
+  if (!usablePage(facts.card)) return replan('page_changed');
   const current = facts.send;
   if (!current || current.version !== row.version) return { kind: 'done', result: 'superseded' };
   const address = chooseAddress(facts.session);
   if (!address) return replan('no_address');
   const draft = composeDraft(row.kind, facts);
   const key = sourceKey(facts, address.email, draft);
-  const fresh = current.edited_at
-    ? sameRecipient(current.source_key, key)
-    : current.source_key === key;
+  const fresh =
+    current.edited_at && !current.batch_review_required
+      ? sameRecipient(current.source_key, key)
+      : current.source_key === key;
   if (!fresh) return replan('changed');
 
   const preliminary = decide(row.kind, facts, {
