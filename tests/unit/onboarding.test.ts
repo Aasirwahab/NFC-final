@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SetupProgress } from '@/lib/db/rep';
-import {
-  needsWelcome,
-  setupSteps,
-  siteHost,
-  splitContact,
-  withHttps,
-} from '@/lib/rep/onboarding';
+import { needsWelcome, setupSteps, siteHost, splitContact, withHttps } from '@/lib/rep/onboarding';
 import { READING_GIVES_UP_MS, toSetup } from '@/lib/rep/onboarding-store';
 
 const progress: SetupProgress = {

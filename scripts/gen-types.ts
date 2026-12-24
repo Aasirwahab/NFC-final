@@ -62,6 +62,10 @@ type Relationship = {
  * handful of declarations it replaces.
  */
 const FUNCTIONS = `    {
+      save_rep_offers: {
+        Args: { p_user_id: string; p_cards: Json; p_default: string | null; p_topics: string[] | null; p_remove?: string };
+        Returns: undefined;
+      };
       create_rep_lead: {
         Args: { p_session_id: string; p_rep_id: string; p_captured_at?: string };
         Returns: string;

@@ -168,3 +168,69 @@
   font-size: 18px;
   font-weight: 700;
 }
+
+.offers {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.offer {
+  min-width: 0;
+  border: 1px solid var(--signal-hair);
+  border-radius: 18px;
+  background: var(--signal-tile);
+}
+
+.offer summary {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.offer summary::after {
+  margin-inline-start: auto;
+  content: '+';
+}
+
+.offer[open] summary::after {
+  content: '−';
+}
+
+.offer summary bdi {
+  font-weight: 700;
+}
+
+.offer summary span {
+  color: var(--signal-muted);
+  font-size: 13px;
+}
+
+.offerFields {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+
+.offerFields input:not([type='radio']) {
+  width: 100%;
+  min-height: 44px;
+}
+
+.useDraft {
+  min-height: 44px;
+  text-decoration: underline;
+}
+
+.defaultOffer {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}

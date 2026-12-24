@@ -17,7 +17,9 @@ import {
 } from '@/lib/domain/pitch-style';
 import { publicWebsiteHref } from '@/lib/domain/public-profile';
 import { withHttps } from '@/lib/rep/onboarding';
-import { getSetup, saveSetup } from '@/lib/rep/onboarding-store';
+import { getSetup, saveReading } from '@/lib/rep/onboarding-store';
+import { readOfferForm } from '@/lib/rep/offer-fields';
+import { removeOfferTopic, writeOffers } from '@/lib/rep/offer-store';
 import { bookingChange, writeBusiness, writeKnowledge } from './profile-write';
 import { startReading } from './site-reading';
 
@@ -212,15 +214,18 @@ export async function savePortfolioAction(
   const rep = await requireRep();
   const parsed = portfolioSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: firstIssue(parsed.error) };
+  const offers = readOfferForm(formData);
+  if (!offers) return { error: 'Check your offer fields and HTTPS example links.' };
   const { company_name, tagline, services } = parsed.data;
 
   const db = serviceClient();
   const setup = env.ONBOARDING_ENABLED ? await getSetup(rep.userId).catch(() => null) : null;
-  const { data: business } = await db
+  const { data: business, error: readError } = await db
     .from('business_profiles')
     .select('website')
     .eq('user_id', rep.userId)
     .maybeSingle();
+  if (readError) return { error: 'Could not load your portfolio.' };
   const result = await writeBusiness(db, rep.userId, {
     company_name,
     tagline,
@@ -238,10 +243,21 @@ export async function savePortfolioAction(
     }),
   );
   if (topics.includes(false)) return { error: 'Some of that did not save. Try again.' };
+  if ((await writeOffers(rep.userId, offers)) !== 'saved')
+    return { error: 'Could not save your offers. Try again.' };
 
   // Kept, edited or cleared: the rep has decided, so the drafts are finished with.
-  if (setup?.site?.drafts && formData.has('drafts_shown'))
-    await saveSetup(rep.userId, { site_status: 'kept', site_drafts: null }).catch(() => false);
+  const site = setup?.site;
+  if (site?.drafts && site.startedAt && formData.get('drafts_shown') === site.startedAt) {
+    await saveReading(
+      rep.userId,
+      { url: site.url, startedAt: site.startedAt },
+      {
+        status: 'kept',
+        drafts: null,
+      },
+    );
+  }
 
   revalidatePath('/settings');
   revalidatePath('/settings/card');
@@ -402,11 +418,8 @@ export async function deletePlaybookAction(formData: FormData): Promise<void> {
   const rep = await requireRep();
   const id = z.string().uuid().safeParse(formData.get('id'));
   if (!id.success) return;
-  await serviceClient()
-    .from('playbook_entries')
-    .delete()
-    .eq('id', id.data)
-    .eq('user_id', rep.userId);
+  if (!(await removeOfferTopic(rep.userId, id.data)))
+    throw new Error('Could not delete that topic.');
   revalidatePath('/settings');
   revalidatePath('/settings/portfolio');
   revalidatePath('/settings/topics');

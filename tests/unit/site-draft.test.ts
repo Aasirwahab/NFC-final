@@ -43,9 +43,7 @@ const model = (output: unknown) => {
 };
 const site = (body = HOME) =>
   vi.fn(async (url: string) =>
-    new URL(url).pathname === '/'
-      ? { ok: true, body, url }
-      : { ok: false, body: '', url },
+    new URL(url).pathname === '/' ? { ok: true, body, url } : { ok: false, body: '', url },
   );
 
 describe('a draft says only what the website says', () => {
@@ -138,8 +136,70 @@ describe('reading a website', () => {
       'https://northwind.example/',
       'https://northwind.example/about',
       'https://northwind.example/services',
+      'https://northwind.example/pricing',
       'https://northwind.example/faq',
     ]);
+  });
+
+  it('copies an explicit offer and uses the actual example link without visiting it', async () => {
+    const url = 'https://northwind.example/';
+    const fetchPage = site(`<main><h1>Fleet tracking</h1><p>Find any van in seconds.</p>
+      <p>From £25 per van.</p><a href="/fleet-demo">Fleet tracking demo</a></main>`);
+    const { language } = model(
+      raw({
+        offers: [
+          {
+            topic: 'Fleet tracking',
+            headline: 'Find any van in seconds.',
+            price: 'From £25 per van.',
+            example: url + 'fleet-demo',
+            page: url,
+          },
+        ],
+      }),
+    );
+    await expect(readCompanySite({ url, fetchPage, model: async () => language })).resolves.toEqual(
+      {
+        status: 'ready',
+        drafts: {
+          offers: [
+            {
+              topic: 'Fleet tracking',
+              headline: 'Find any van in seconds.',
+              price: 'From £25 per van.',
+              example: url + 'fleet-demo',
+            },
+          ],
+        },
+      },
+    );
+    expect(fetchPage.mock.calls.flat()).not.toContain(url + 'fleet-demo');
+  });
+
+  it('leaves an invented result, altered price and unlabelled URL blank', async () => {
+    const url = 'https://northwind.example/';
+    const fetchPage = site(`<main><h1>Fleet tracking</h1><p>Find any van in seconds.</p>
+      <p>From £25 per van.</p><a href="/hello">Contact us</a>
+      <script>const demo = '<a href="/hello">Demo</a>';</script></main>`);
+    const { language } = model(
+      raw({
+        offers: [
+          {
+            topic: 'Fleet tracking',
+            headline: 'Find any van and save 40% in seconds.',
+            price: 'From £15 per van.',
+            example: url + 'hello',
+            page: url,
+          },
+        ],
+      }),
+    );
+    await expect(readCompanySite({ url, fetchPage, model: async () => language })).resolves.toEqual(
+      {
+        status: 'empty',
+        drafts: null,
+      },
+    );
   });
 
   it('spends nothing on a website that does not answer', async () => {

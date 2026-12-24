@@ -8,9 +8,11 @@ import { serviceClient } from '@/lib/db/service';
 import { linkedinProfileHref } from '@/lib/domain/linkedin';
 import { publicWebsiteHref } from '@/lib/domain/public-profile';
 import { env } from '@/lib/env';
+import { readOfferForm, topicKey } from '@/lib/rep/offer-fields';
+import { writeOffers } from '@/lib/rep/offer-store';
 import { parseShowcaseUrl } from '@/lib/profile/showcase';
 import { LAST_STEP, splitContact, withHttps } from '@/lib/rep/onboarding';
-import { saveSetup } from '@/lib/rep/onboarding-store';
+import { advanceSetup, getSetup, saveSetup } from '@/lib/rep/onboarding-store';
 import { profileSchema } from '@/lib/schemas/profile';
 import {
   bookingChange,
@@ -125,7 +127,8 @@ async function saveReach(userId: string, form: FormData): Promise<StepResult> {
     .eq('id', userId)
     .select('id');
   if (error) return NOT_SAVED;
-  if (!data?.length) return { ok: false, errors: { form: 'Go back and add your name first.' } };
+  if (!data?.length && (linkedin || booking.bookingUrl || contact))
+    return { ok: false, errors: { form: 'Go back and add your name first.' } };
 
   if (!(await writeWorkLink(db, userId, work))) return NOT_SAVED;
   // Without a company there is nowhere to put the website yet: it waits with the drafts.
@@ -134,9 +137,7 @@ async function saveReach(userId: string, form: FormData): Promise<StepResult> {
     if (!(await saveSetup(userId, { site_url: null, site_status: null, site_drafts: null })))
       return NOT_SAVED;
   } else {
-    const started = await startReading(userId, website);
-    if (started !== 'reading')
-      console.error(JSON.stringify({ event: 'site_reading_not_started', error: started.error }));
+    await startReading(userId, website).catch(() => null);
   }
   return { ok: true };
 }
@@ -146,7 +147,22 @@ const topicsSchema = z.array(z.string().trim().min(2).max(200)).max(20);
 async function saveTopicsStep(userId: string, form: FormData): Promise<StepResult> {
   const topics = topicsSchema.safeParse(form.getAll('topic'));
   if (!topics.success) return { ok: false, errors: { form: 'Pick up to 20 short topics.' } };
-  return (await writeTopics(serviceClient(), userId, topics.data)) ? { ok: true } : NOT_SAVED;
+  const selected = new Map(topics.data.map((topic) => [topicKey(topic), topic]));
+  const offers = readOfferForm(form);
+  if (
+    !offers ||
+    offers.cards.some(({ topic }) => !selected.has(topicKey(topic))) ||
+    (offers.defaultTopic && !selected.has(topicKey(offers.defaultTopic)))
+  ) {
+    return { ok: false, errors: { form: 'Check your offer fields and HTTPS example links.' } };
+  }
+  const saved = await writeOffers(userId, offers, [...selected.values()]);
+  if (saved === 'saved') return { ok: true };
+  if (saved === 'unavailable' && !offers.cards.length && !offers.defaultTopic)
+    return (await writeTopics(serviceClient(), userId, [...selected.values()]))
+      ? { ok: true }
+      : NOT_SAVED;
+  return NOT_SAVED;
 }
 
 const SAVERS = [saveAbout, saveReach, saveTopicsStep];
@@ -158,15 +174,17 @@ export async function saveStepAction(step: number, form: FormData): Promise<Step
   if (!env.ONBOARDING_ENABLED || !save) return NOT_SAVED;
   try {
     // The row comes first: reading a website looks for it.
-    if (!(await saveSetup(rep.userId, { step }))) return NOT_SAVED;
+    const setup = await getSetup(rep.userId);
+    if (!setup && !(await saveSetup(rep.userId, {}))) return NOT_SAVED;
     const result = await save(rep.userId, form);
     if (!result.ok) return result;
     const next = step + 1;
     if (
-      !(await saveSetup(rep.userId, {
-        step: next,
-        ...(next === LAST_STEP ? { finished_at: new Date().toISOString() } : {}),
-      }))
+      !(await advanceSetup(
+        rep.userId,
+        next,
+        next === LAST_STEP ? new Date().toISOString() : undefined,
+      ))
     )
       return NOT_SAVED;
   } catch (error) {
@@ -183,11 +201,10 @@ export async function saveStepAction(step: number, form: FormData): Promise<Step
   return { ok: true };
 }
 
-/** Skip setup: keeps whatever on this screen is usable, and never comes back by itself. */
-export async function skipSetupAction(step: number, form: FormData): Promise<StepResult> {
+/** Skip setup leaves the last saved step's values in place. */
+export async function skipSetupAction(): Promise<StepResult> {
   const rep = await requireRep();
   if (!env.ONBOARDING_ENABLED) return NOT_SAVED;
-  await SAVERS[step]?.(rep.userId, form).catch(() => NOT_SAVED);
   const saved = await saveSetup(rep.userId, {
     step: LAST_STEP,
     finished_at: new Date().toISOString(),
@@ -208,11 +225,14 @@ function refreshScreens() {
 /** Done with the practice person, or never wanted them. One word changes; there is no one to delete. */
 export async function closePracticeAction(form: FormData): Promise<void> {
   const rep = await requireRep();
+  if (!env.ONBOARDING_ENABLED) redirect('/dashboard');
   const practice = form.get('practice') === 'done' ? 'done' : 'removed';
   const { error } = await serviceClient()
     .from('rep_setup')
     .update({ practice })
-    .eq('user_id', rep.userId);
+    .eq('user_id', rep.userId)
+    .not('finished_at', 'is', null)
+    .eq('practice', 'ready');
   if (error) throw new Error(`practice update failed: ${error.message}`);
   revalidatePath('/dashboard');
   redirect('/dashboard');

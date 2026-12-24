@@ -251,10 +251,24 @@
   color: inherit;
 }
 
-.sheet {
-  overflow: hidden;
+.sampleButton {
+  align-self: flex-start;
+  padding: 6px 12px;
   border: 1px solid var(--signal-hair);
-  border-radius: 28px;
+  border-radius: 20px;
+  font-weight: 700;
+}
+
+.sampleSteps {
+  padding-inline-start: 20px;
+  list-style: decimal;
+}
+
+.topicOffers > summary {
+  min-height: 44px;
+  padding-block: 10px;
+  cursor: pointer;
+  font-weight: 700;
 }
 
 .letter {

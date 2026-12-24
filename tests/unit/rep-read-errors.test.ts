@@ -333,10 +333,10 @@ describe('rep reads', () => {
   const renderDashboard = () =>
     DashboardPage({ searchParams: Promise.resolve({}), params: Promise.resolve({}) });
 
-  it('shows the first-lead checklist using the profile already loaded for the board', async () => {
-    expect(renderToStaticMarkup(await renderDashboard())).toContain(
-      'Three steps to your first lead',
-    );
+  it('links to the setup checklist using the profile already loaded for the board', async () => {
+    const html = renderToStaticMarkup(await renderDashboard());
+    expect(html).toContain('Finish your setup');
+    expect(html).not.toContain('All clear');
     expect(from.mock.calls.filter(([table]) => table === 'profiles')).toHaveLength(1);
     expect(from).toHaveBeenCalledWith('business_profiles');
   });

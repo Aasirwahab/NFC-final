@@ -7,7 +7,12 @@ import type { Practice, SiteStatus } from './onboarding';
 
 /** rep_setup: one row per rep, read and written only while ONBOARDING_ENABLED is on. */
 
-export type Site = { url: string; status: SiteStatus; drafts: SiteDrafts | null };
+export type Site = {
+  url: string;
+  startedAt: string | null;
+  status: SiteStatus;
+  drafts: SiteDrafts | null;
+};
 export type Setup = { step: number; finished: boolean; practice: Practice; site: Site | null };
 
 /** A reading that has not finished by now never will: the server stopped. */
@@ -16,7 +21,7 @@ export const READING_GIVES_UP_MS = 90_000;
 export function toSetup(row: Row<'rep_setup'>, now = Date.now()): Setup {
   const stalled =
     row.site_status === 'reading' &&
-    now - Date.parse(row.site_started_at ?? '') > READING_GIVES_UP_MS;
+    (!row.site_started_at || now - Date.parse(row.site_started_at) >= READING_GIVES_UP_MS);
   const drafts = row.site_status === 'ready' ? parseSiteDrafts(row.site_drafts) : null;
   return {
     step: row.step,
@@ -25,6 +30,7 @@ export function toSetup(row: Row<'rep_setup'>, now = Date.now()): Setup {
     site: row.site_url
       ? {
           url: row.site_url,
+          startedAt: row.site_started_at,
           status: stalled
             ? 'failed'
             : row.site_status === 'ready' && !drafts
@@ -56,6 +62,19 @@ export async function saveSetup(userId: string, patch: SetupPatch): Promise<bool
   const { error } = await serviceClient()
     .from('rep_setup')
     .upsert({ user_id: userId, ...patch }, { onConflict: 'user_id' });
+  return !error;
+}
+
+export async function advanceSetup(
+  userId: string,
+  next: number,
+  finishedAt?: string,
+): Promise<boolean> {
+  const { error } = await serviceClient()
+    .from('rep_setup')
+    .update({ step: next, ...(finishedAt ? { finished_at: finishedAt } : {}) })
+    .eq('user_id', userId)
+    .lt('step', next);
   return !error;
 }
 

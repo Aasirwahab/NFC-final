@@ -62,13 +62,6 @@ export default async function SettingsSection({ params }: PageProps<'/settings/[
         {setupSteps(profile, progress).map(({ label, hint, href, done }) => (
           <SettingsRow key={label} href={href} title={label} subtitle={done ? 'Done' : hint} />
         ))}
-        {env.ONBOARDING_ENABLED ? (
-          <SettingsRow
-            href="/welcome/practice"
-            title="Practice person"
-            subtitle="Made up. Nothing is sent"
-          />
-        ) : null}
       </div>
       {profile?.followup_prefs === null ? (
         <details className={styles.folded}>

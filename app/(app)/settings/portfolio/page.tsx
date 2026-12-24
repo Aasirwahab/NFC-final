@@ -1,13 +1,13 @@
 import Link from 'next/link';
-import { commonQuestions } from '@/lib/chat/knowledge';
 import { requireRep } from '@/lib/db/server';
 import { serviceClient } from '@/lib/db/service';
 import { env } from '@/lib/env';
+import { loadOffers } from '@/lib/rep/offer-store';
 import { getSetup } from '@/lib/rep/onboarding-store';
 import { loadPortfolio } from '../portfolio-data';
 import { UnansweredQuestions } from '../settings-forms';
 import { ShowcaseForm } from '../showcase-form';
-import { PortfolioRing, SetupHeading } from '../setup-elements';
+import { SetupHeading } from '../setup-elements';
 import { PortfolioForm } from './portfolio-form';
 import { PortfolioFragments } from './portfolio-fragments';
 import { QuickProof } from './quick-proof';
@@ -21,24 +21,22 @@ export const maxDuration = 60;
 
 export default async function PortfolioPage() {
   const { userId } = await requireRep();
-  const [{ business, knowledge, entries, sections, showcase }, unanswered, setup] =
-    await Promise.all([
-      loadPortfolio(userId),
-      serviceClient()
-        .from('chat_unanswered')
-        .select('id, question, sessions!inner(status, erasure_requested_at)')
-        .eq('user_id', userId)
-        .eq('sessions.status', 'active')
-        .is('sessions.erasure_requested_at', null)
-        .is('resolved_at', null)
-        .order('created_at', { ascending: false })
-        .order('id', { ascending: false })
-        .limit(20),
-      // Website drafts are an extra: the page works without them.
-      env.ONBOARDING_ENABLED ? getSetup(userId).catch(() => null) : null,
-    ]);
-  const kept = sections.filter((section) => section.kept).length;
-  const uncovered = commonQuestions(knowledge).filter(({ covered }) => !covered);
+  const [{ business, entries, showcase }, unanswered, setup, offers] = await Promise.all([
+    loadPortfolio(userId),
+    serviceClient()
+      .from('chat_unanswered')
+      .select('id, question, sessions!inner(status, erasure_requested_at)')
+      .eq('user_id', userId)
+      .eq('sessions.status', 'active')
+      .is('sessions.erasure_requested_at', null)
+      .is('resolved_at', null)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(20),
+    // Website drafts are an extra: the page works without them.
+    env.ONBOARDING_ENABLED ? getSetup(userId).catch(() => null) : null,
+    loadOffers(userId),
+  ]);
   const waiting = unanswered.data?.length ?? 0;
 
   return (
@@ -61,6 +59,7 @@ export default async function PortfolioPage() {
           site={env.ONBOARDING_ENABLED ? (setup?.site ?? 'none') : null}
           website={business?.website ?? setup?.site?.url ?? ''}
           proof={<QuickProof items={showcase.items} />}
+          offers={offers}
           moreLabel={
             unanswered.error
               ? 'More · Questions couldn’t load'
@@ -71,12 +70,6 @@ export default async function PortfolioPage() {
           moreAlert={Boolean(unanswered.error)}
           more={
             <>
-              {uncovered.length ? (
-                <p className="text-ink-2 mt-4 text-[15px]">
-                  People often ask. Not covered yet:{' '}
-                  {uncovered.map(({ label }) => label.toLowerCase()).join(', ')}.
-                </p>
-              ) : null}
               <details className={`${styles.folded} mt-4`}>
                 <summary>Photos, video and quotes</summary>
                 <div className={styles.foldedBody}>
@@ -93,14 +86,10 @@ export default async function PortfolioPage() {
                 </div>
               </details>
               <details className={`${styles.folded} mt-2`}>
-                <summary>Offer, tone, banned claims, topics</summary>
+                <summary>Tone, banned claims and topics</summary>
                 <div className={styles.foldedBody}>
-                  <div className={styles.ringRow}>
-                    <PortfolioRing kept={kept} total={sections.length} /> {kept} of{' '}
-                    {sections.length} sections kept
-                  </div>
                   <EditorLink href="/settings/page-writing#pitch_hook">
-                    Edit your one-line offer
+                    Edit your pitch opener
                   </EditorLink>
                   <EditorLink href="/settings/page-writing#pitch_avoid">
                     Edit banned claims

@@ -1,8 +1,9 @@
 import { redirect } from 'next/navigation';
-import { getBusinessProfile, getProfile, listPlaybookProblems } from '@/lib/db/rep';
+import { getBusinessProfile, getProfile } from '@/lib/db/rep';
 import { requireRep } from '@/lib/db/server';
 import { loadShowcase } from '@/lib/db/showcase';
 import { env } from '@/lib/env';
+import { loadOffers } from '@/lib/rep/offer-store';
 import { getSetup } from '@/lib/rep/onboarding-store';
 import { WORK_LINK_TITLE } from '../settings/profile-write';
 import { SetupFlow } from './setup-flow';
@@ -15,13 +16,14 @@ export const maxDuration = 60;
 export default async function WelcomePage() {
   const { userId } = await requireRep();
   if (!env.ONBOARDING_ENABLED) redirect('/dashboard');
-  const [setup, profile, business, showcase, topics] = await Promise.all([
+  const [setup, profile, business, showcase, offers] = await Promise.all([
     getSetup(userId),
     getProfile(userId),
     getBusinessProfile(userId),
     loadShowcase(userId),
-    listPlaybookProblems(userId),
+    loadOffers(userId),
   ]);
+  if (setup?.finished && setup.practice !== 'ready') redirect('/dashboard');
   const drafts = setup?.site?.drafts;
 
   return (
@@ -41,13 +43,14 @@ export default async function WelcomePage() {
             ?.url ?? '',
         contact: profile?.contact_email ?? profile?.phone ?? '',
       }}
-      topics={topics}
+      offers={offers}
       site={
         setup?.site
           ? {
               url: setup.site.url,
               status: setup.site.status,
               count: drafts ? Object.keys(drafts).length : 0,
+              offers: drafts?.offers,
             }
           : null
       }

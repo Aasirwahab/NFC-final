@@ -3,11 +3,14 @@
 import { useId, useState, type ReactNode } from 'react';
 import { Input, Label, Textarea } from '@/components/ui/field';
 import { siteHost, type SiteStatus } from '@/lib/rep/onboarding';
+import type { OfferCard } from '@/lib/rep/offer-fields';
+import type { Site } from '@/lib/rep/onboarding-store';
 import type { DraftField, SiteDrafts } from '@/lib/rep/site-draft';
 import { useSiteWatch } from '../../welcome/setup-flow';
 import signal from '../../signal.module.css';
 import { readWebsiteAction, savePortfolioAction } from '../actions';
 import { SaveButton, Status, useSettingsAction } from '../settings-forms';
+import { OfferEditor } from './offer-editor';
 import styles from './portfolio.module.css';
 
 type BoxName =
@@ -104,16 +107,18 @@ export function PortfolioForm({
   site,
   website,
   proof,
+  offers,
   more,
   moreLabel,
   moreAlert,
 }: {
   saved: PortfolioValues;
   /** Null while website reading is switched off. */
-  site: { url: string; status: SiteStatus; drafts: SiteDrafts | null } | 'none' | null;
+  site: Site | 'none' | null;
   website: string;
   /** Adding one link or PDF. It saves by itself. */
   proof: ReactNode;
+  offers: { available: boolean; cards: OfferCard[] };
   more: ReactNode;
   moreLabel: string;
   moreAlert: boolean;
@@ -195,9 +200,17 @@ export function PortfolioForm({
         </div>
       </section>
 
+      {offers.available ? (
+        <section className={styles.group} aria-labelledby="offers">
+          <h2 id="offers">Offers</h2>
+          <p>People you meet can see these.</p>
+          <OfferEditor cards={offers.cards} drafts={drafts?.offers} form={form} />
+        </section>
+      ) : null}
+
       <section className={styles.group} aria-labelledby="for-assistant">
         <h2 id="for-assistant">Only for the assistant</h2>
-        <p>Not on the page. It uses this to write notes and answer questions.</p>
+        <p>The assistant can use this in notes and answers.</p>
         <div className={signal.settingsFormCard}>
           <div className={styles.boxes}>{ASSISTANT.map(field)}</div>
         </div>
@@ -214,7 +227,9 @@ export function PortfolioForm({
 
       <form id={form} action={action} onSubmit={() => setEdited(false)} className={styles.save}>
         {/* Only drafts that were on screen are settled by this Save. */}
-        {drafts ? <input type="hidden" name="drafts_shown" value="1" /> : null}
+        {drafts && site && site !== 'none' && site.startedAt ? (
+          <input type="hidden" name="drafts_shown" value={site.startedAt} />
+        ) : null}
         {/* "Saved." goes away as soon as something is not. */}
         {edited ? null : <Status state={state} />}
         <SaveButton label={drafts ? 'Keep' : 'Save'} full />

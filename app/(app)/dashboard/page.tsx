@@ -74,10 +74,9 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
     !requests.length &&
     !sharedDetails.length &&
     !bookings.length &&
-    !removals.length &&
-    !anyPanelFailed;
-  let firstRun = null;
-  if (empty) {
+    !removals.length;
+  let firstRun = empty && anyPanelFailed ? <FirstRun practice={false} steps={[]} /> : null;
+  if (empty && !anyPanelFailed) {
     // Setup is an extra: if it cannot be read, Today still opens.
     const [progress, setup] = await Promise.all([
       getSetupProgress(rep.userId, profile),
@@ -91,7 +90,9 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
       redirect('/welcome');
     firstRun = (
       <FirstRun
-        practice={Boolean(setup && setup !== 'unreadable' && setup.practice === 'ready')}
+        practice={Boolean(
+          setup && setup !== 'unreadable' && setup.finished && setup.practice === 'ready',
+        )}
         steps={setupSteps(profile, progress)}
       />
     );

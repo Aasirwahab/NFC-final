@@ -1,36 +1,32 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { prospectFonts } from '@/app/c/[code]/fonts';
-import { ProspectView } from '@/app/c/[code]/prospect-view';
-import { getBusinessProfile, getProfile, listPlaybookProblems } from '@/lib/db/rep';
+import { getBusinessProfile, getProfile } from '@/lib/db/rep';
 import { requireRep } from '@/lib/db/server';
-import { loadShowcase } from '@/lib/db/showcase';
 import { env } from '@/lib/env';
-import { PRACTICE_PERSON, practiceFollowup, practicePage } from '@/lib/rep/practice';
+import { loadOffers } from '@/lib/rep/offer-store';
+import { getSetup } from '@/lib/rep/onboarding-store';
+import { PRACTICE_PERSON, practicePreview } from '@/lib/rep/practice';
 import { closePracticeAction } from '../actions';
 import styles from '../welcome.module.css';
 
 export const metadata = { title: 'Practice', robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';
 
-/**
- * A rehearsal with a made-up person: their page, then the follow-up. Reads the rep's own details
- * and nothing else. The page below is the real prospect page, but inert: nothing on it can be
- * tapped, so nothing on it can send.
- */
 export default async function PracticePage({ searchParams }: PageProps<'/welcome/practice'>) {
   const { userId } = await requireRep();
   if (!env.ONBOARDING_ENABLED) redirect('/dashboard');
-  const [{ step }, profile, business, showcase, topics] = await Promise.all([
+  const setup = await getSetup(userId);
+  if (!setup?.finished || setup.practice !== 'ready') redirect('/dashboard');
+
+  const [{ step }, profile, business, { cards }] = await Promise.all([
     searchParams,
     getProfile(userId),
     getBusinessProfile(userId),
-    loadShowcase(userId),
-    listPlaybookProblems(userId),
+    loadOffers(userId),
   ]);
-  if (!profile) redirect('/welcome');
-  const rep = { profile, business, showcase, topics };
-  const followup = step === 'follow-up' ? practiceFollowup(rep) : null;
+  const name = profile?.full_name || 'Your name';
+  const preview = practicePreview(name, business?.company_name ?? null, cards);
+  const followup = step === 'follow-up' ? preview.followup : null;
 
   return (
     <div className={styles.screen}>
@@ -47,8 +43,7 @@ export default async function PracticePage({ searchParams }: PageProps<'/welcome
       {followup ? (
         <>
           <div className={styles.body}>
-            <h1>Then you follow up</h1>
-            <p>Your draft to {PRACTICE_PERSON.first}. With a real person, you send it.</p>
+            <h1>Draft for {PRACTICE_PERSON.first}</h1>
             <article className={styles.card} aria-label="Draft follow-up">
               <strong>{followup.subject}</strong>
               <p className={styles.letter}>{followup.text}</p>
@@ -68,16 +63,24 @@ export default async function PracticePage({ searchParams }: PageProps<'/welcome
       ) : (
         <>
           <div className={styles.body}>
-            <h1>What {PRACTICE_PERSON.first} sees</h1>
-            <p>{PRACTICE_PERSON.first} is made up. This is your real page.</p>
-            <div
-              data-rep-preview
-              inert
-              className={`${prospectFonts} ${styles.sheet}`}
-              aria-label={`${PRACTICE_PERSON.first}’s page`}
-            >
-              <ProspectView resolved={practicePage(rep)} preview />
-            </div>
+            <h1>{PRACTICE_PERSON.first}’s page</h1>
+            <p>{PRACTICE_PERSON.name} is made up.</p>
+            <article className={styles.card} aria-label="Sample prospect page">
+              <strong>{name}</strong>
+              <span>{[profile?.title, business?.company_name].filter(Boolean).join(' · ')}</span>
+              {business?.tagline ? <p>{business.tagline}</p> : null}
+              <span className={styles.sampleButton}>Save contact</span>
+              {preview.offer?.headline ? <strong>{preview.offer.headline}</strong> : null}
+              {preview.offer?.price ? <p>{preview.offer.price}</p> : null}
+              {preview.offer?.example ? <p>Try the example</p> : null}
+              {preview.offer?.steps.length ? (
+                <ol className={styles.sampleSteps}>
+                  {preview.offer.steps.map((step, index) => (
+                    <li key={index}>{step}</li>
+                  ))}
+                </ol>
+              ) : null}
+            </article>
           </div>
           <div className={styles.foot}>
             <Link href="/welcome/practice?step=follow-up" className={styles.main}>

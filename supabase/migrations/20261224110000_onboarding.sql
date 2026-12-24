@@ -1,4 +1,5 @@
 -- BEGIN ROLLBACK
+-- drop function if exists public.save_rep_offers(uuid, jsonb, text, text[], uuid);
 -- drop table if exists public.rep_setup;
 -- END ROLLBACK
 
@@ -6,8 +7,7 @@ set local lock_timeout = '5s';
 
 -- First-time setup: how far a rep has got, and what their website suggested.
 -- Read and written only while ONBOARDING_ENABLED is on. Additive: old code never touches it.
--- A rep with no row and an account already in use is never sent through setup (needsWelcome in
--- lib/rep/onboarding.ts), so nothing is backfilled.
+-- Pre-existing accounts keep their entry point.
 --
 --   step, finished_at   where to reopen the four screens; finished_at set = never shown again.
 --   practice            whether Today offers the made-up practice person. That person is NOT stored:
@@ -46,3 +46,78 @@ create policy rep_setup_owner on public.rep_setup
 -- Only the server's service client reads or writes this table (see 20261204090000).
 revoke all on table public.rep_setup from public, anon, authenticated;
 grant select, insert, update, delete on table public.rep_setup to service_role;
+
+insert into public.rep_setup (user_id, step, finished_at, practice)
+select id, 3, now(), 'removed' from auth.users
+on conflict (user_id) do nothing;
+
+-- The prospect-page migration owns headline, price and is_default. PL/pgSQL
+-- prepares these statements at first call.
+create function public.save_rep_offers(
+  p_user_id uuid,
+  p_cards jsonb,
+  p_default text,
+  p_topics text[],
+  p_remove uuid default null
+) returns void
+language plpgsql
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_card record;
+  v_default uuid;
+  v_current uuid;
+  v_started_at timestamptz := clock_timestamp();
+begin
+  perform pg_advisory_xact_lock(hashtextextended('rep_offers:' || p_user_id::text, 0));
+
+  select id into v_current from public.playbook_entries
+    where user_id = p_user_id and is_default
+    order by created_at, id limit 1;
+
+  if p_remove is not null then
+    delete from public.playbook_entries where user_id = p_user_id and id = p_remove;
+  end if;
+
+  if p_topics is not null then
+    insert into public.playbook_entries (user_id, problem, created_at)
+    select p_user_id, topic, v_started_at + position * interval '1 millisecond'
+    from unnest(p_topics) with ordinality as wanted(topic, position)
+    on conflict (user_id, lower(problem)) do nothing;
+
+    delete from public.playbook_entries as entry
+    where user_id = p_user_id and not exists (
+      select from unnest(p_topics) as wanted(topic) where lower(wanted.topic) = lower(entry.problem)
+    ) and why is null and cardinality(checks) = 0 and resource_url is null
+      and headline is null and price is null and not is_default;
+  end if;
+
+  for v_card in
+    select * from jsonb_to_recordset(p_cards)
+      as card(topic text, headline text, price text, example text, steps text[])
+  loop
+    insert into public.playbook_entries (user_id, problem, headline, price, resource_url, checks)
+    values (p_user_id, v_card.topic, nullif(v_card.headline, ''), nullif(v_card.price, ''),
+      nullif(v_card.example, ''), v_card.steps)
+    on conflict (user_id, lower(problem)) do update set
+      headline = excluded.headline, price = excluded.price,
+      resource_url = excluded.resource_url, checks = excluded.checks;
+  end loop;
+
+  select id into v_default from public.playbook_entries
+    where user_id = p_user_id
+      and (headline is not null or price is not null or resource_url is not null or cardinality(checks) > 0)
+    order by coalesce(lower(problem) = lower(p_default), false) desc,
+      coalesce(id = v_current, false) desc, created_at, id
+    limit 1;
+
+  update public.playbook_entries set is_default = false
+    where user_id = p_user_id and is_default and id is distinct from v_default;
+  update public.playbook_entries set is_default = true
+    where user_id = p_user_id and id = v_default and not is_default;
+end;
+$fn$;
+
+revoke execute on function public.save_rep_offers(uuid, jsonb, text, text[], uuid)
+  from public, anon, authenticated;
+grant execute on function public.save_rep_offers(uuid, jsonb, text, text[], uuid) to service_role;

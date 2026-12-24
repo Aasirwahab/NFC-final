@@ -4,8 +4,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { startTransition, useEffect, useRef, useState, type InputHTMLAttributes } from 'react';
 import { apiUpload } from '@/lib/http/client';
+import { type OfferCard, type OfferDraft } from '@/lib/rep/offer-fields';
 import { LAST_STEP, siteHost, TOPICS, type SiteStatus } from '@/lib/rep/onboarding';
 import { toSquareJpeg } from '../settings/photo-upload';
+import { OfferEditor } from '../settings/portfolio/offer-editor';
 import { saveStepAction, skipSetupAction, type StepResult } from './actions';
 import styles from './welcome.module.css';
 
@@ -16,7 +18,7 @@ import styles from './welcome.module.css';
 
 type Field = 'name' | 'role' | 'company' | 'booking' | 'linkedin' | 'website' | 'work' | 'contact';
 type Box = { name: Field; label: string } & InputHTMLAttributes<HTMLInputElement>;
-type Site = { url: string; status: SiteStatus; count: number };
+type Site = { url: string; status: SiteStatus; count: number; offers?: OfferDraft[] };
 
 const link = {
   inputMode: 'url',
@@ -60,7 +62,7 @@ export function SetupFlow({
   hasProfile,
   photoUrl,
   saved,
-  topics,
+  offers,
   site,
 }: {
   start: number;
@@ -68,10 +70,12 @@ export function SetupFlow({
   hasProfile: boolean;
   photoUrl: string | null;
   saved: Record<Field, string>;
-  topics: string[];
+  offers: { available: boolean; cards: OfferCard[] };
   site: Site | null;
 }) {
   const [step, setStep] = useState(start);
+  const [usedDraft, setUsedDraft] = useState(false);
+  const topics = offers.cards.map(({ topic }) => topic);
   const [values, setValues] = useState(saved);
   const [picked, setPicked] = useState(topics);
   const [own, setOwn] = useState(topics.filter((t) => !TOPICS.some((x) => sameTopic(x, t))));
@@ -82,7 +86,13 @@ export function SetupFlow({
   const [photoError, setPhotoError] = useState<string | null>(null);
   const waitingPhoto = useRef<Blob | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const formElement = useRef<HTMLFormElement>(null);
   const moved = useRef(false);
+  useSiteWatch(step >= 2 ? site?.status : undefined);
+  const chips = [...TOPICS, ...own];
+  for (const { topic } of site?.offers ?? []) {
+    if (!chips.some((current) => sameTopic(current, topic))) chips.push(topic);
+  }
 
   useEffect(() => {
     // A new screen starts at its top, and a screen reader hears its name.
@@ -100,7 +110,11 @@ export function SetupFlow({
   const formData = () => {
     const form = new FormData();
     for (const { name } of SCREENS[step]?.boxes ?? []) form.set(name, values[name]);
-    if (step === 2) for (const topic of withTyped()) form.append('topic', topic);
+    if (step === 2) {
+      for (const topic of withTyped()) form.append('topic', topic);
+      const input = formElement.current?.elements.namedItem('offers');
+      if (input instanceof HTMLInputElement) form.set('offers', input.value);
+    }
     return form;
   };
 
@@ -133,12 +147,12 @@ export function SetupFlow({
     }
   }
 
-  function run(action: typeof saveStepAction, next: number) {
+  function run(next: number, skip = false) {
     setBusy(true);
     startTransition(async () => {
       let result: StepResult;
       try {
-        result = await action(step, formData());
+        result = skip ? await skipSetupAction() : await saveStepAction(step, formData());
       } catch {
         result = { ok: false, errors: { form: 'You seem to be offline. Try again.' } };
       }
@@ -147,8 +161,10 @@ export function SetupFlow({
         setErrors(result.errors ?? {});
         return;
       }
-      if (step === 0 && waitingPhoto.current && values.name.trim()) send(waitingPhoto.current);
-      if (step === 2) addTyped();
+      if (skip) setValues(saved);
+      if (!skip && step === 0 && waitingPhoto.current && values.name.trim())
+        send(waitingPhoto.current);
+      if (!skip && step === 2) addTyped();
       go(next);
     });
   }
@@ -156,7 +172,7 @@ export function SetupFlow({
   function addTyped() {
     const topic = typed.trim();
     if (topic.length < 2) return;
-    const known = [...TOPICS, ...own].find((t) => sameTopic(t, topic));
+    const known = chips.find((t) => sameTopic(t, topic));
     if (!known) setOwn((list) => [...list, topic]);
     if (!picked.some((t) => sameTopic(t, topic))) setPicked((list) => [...list, known ?? topic]);
     setTyped('');
@@ -184,11 +200,12 @@ export function SetupFlow({
   const screen = SCREENS[step]!;
   return (
     <form
+      ref={formElement}
       className={styles.screen}
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (!busy) run(saveStepAction, step + 1);
+        if (!busy) run(step + 1);
       }}
     >
       <div className={styles.top}>
@@ -205,7 +222,7 @@ export function SetupFlow({
           type="button"
           className={styles.skip}
           disabled={busy}
-          onClick={() => run(skipSetupAction, LAST_STEP)}
+          onClick={() => run(LAST_STEP, true)}
         >
           Skip setup
         </button>
@@ -262,7 +279,7 @@ export function SetupFlow({
         {step === 2 ? (
           <>
             <div className={styles.chips} role="group" aria-label="Topics">
-              {[...TOPICS, ...own].map((topic) => (
+              {chips.map((topic) => (
                 <button
                   key={topic}
                   type="button"
@@ -293,6 +310,17 @@ export function SetupFlow({
             </div>
           </>
         ) : null}
+        {offers.available ? (
+          <details className={styles.topicOffers} hidden={step !== 2 || picked.length === 0}>
+            <summary>Offers for their page</summary>
+            <OfferEditor
+              cards={offers.cards}
+              drafts={site?.offers}
+              topics={picked}
+              onUseDraft={() => setUsedDraft(true)}
+            />
+          </details>
+        ) : null}
         {errors.form ? <Problem id="form-error">{errors.form}</Problem> : null}
       </div>
 
@@ -308,7 +336,7 @@ export function SetupFlow({
           </button>
         ) : null}
         <button type="submit" className={styles.main} disabled={busy}>
-          {busy ? 'Saving…' : step === 2 ? 'Finish' : 'Next'}
+          {busy ? 'Saving…' : step === 2 ? (usedDraft ? 'Keep & finish' : 'Finish') : 'Next'}
         </button>
       </div>
     </form>
@@ -379,7 +407,7 @@ function Ready({
         {photoError ? <Problem id="photo-error">{photoError}</Problem> : null}
         <WebsiteLine site={site} />
         <p>You can add the rest later.</p>
-        <Link href="/dashboard" className={styles.main}>
+        <Link href="/welcome/practice" className={styles.main}>
           Open your app
         </Link>
       </div>
@@ -394,7 +422,6 @@ function Ready({
 
 /** What came of reading their website. Never in the way: the main button works whatever it says. */
 function WebsiteLine({ site }: { site: Site | null }) {
-  useSiteWatch(site?.status);
   if (!site || site.status === 'kept') return null;
   const host = siteHost(site.url);
   if (site.status === 'ready')

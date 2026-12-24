@@ -133,19 +133,14 @@ export async function writeWorkLink(db: Db, userId: string, url: string | null):
 }
 
 /**
- * The topics picked in first-time setup, saved as playbook entries with nothing written yet.
- * Unpicking one removes it only while it is still empty: anything the rep wrote stays.
+ * Fallback before the offer columns are joined. Add plain topics without touching existing rows.
  */
 export async function writeTopics(db: Db, userId: string, topics: string[]): Promise<boolean> {
   const entries = readMany(
     'setup topics read',
-    await db
-      .from('playbook_entries')
-      .select('id, problem, why, checks, resource_url')
-      .eq('user_id', userId),
+    await db.from('playbook_entries').select('problem').eq('user_id', userId),
   );
   const key = (text: string) => text.trim().toLowerCase();
-  const wanted = new Set(topics.map(key));
   const have = new Set(entries.map(({ problem }) => key(problem)));
   const start = Date.now();
   // One millisecond apart: the capture screen lists them oldest first, in the order picked.
@@ -156,14 +151,7 @@ export async function writeTopics(db: Db, userId: string, topics: string[]): Pro
       problem,
       created_at: new Date(start + i).toISOString(),
     }));
-  const dropped = entries
-    .filter((e) => !wanted.has(key(e.problem)) && !e.why && !e.checks.length && !e.resource_url)
-    .map(({ id }) => id);
-  const results = await Promise.all([
-    added.length ? db.from('playbook_entries').insert(added) : { error: null },
-    dropped.length
-      ? db.from('playbook_entries').delete().eq('user_id', userId).in('id', dropped)
-      : { error: null },
-  ]);
-  return results.every(({ error }) => !error);
+  if (!added.length) return true;
+  const { error } = await db.from('playbook_entries').insert(added);
+  return !error;
 }
