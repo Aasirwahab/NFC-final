@@ -66,6 +66,17 @@ export function AutopilotLists({
                         <bdi>{need.name}</bdi>
                       </Link>
                       <small>{copy.text}</small>
+                      {need.email &&
+                      [
+                        'unconfirmed_address',
+                        'needs_approval',
+                        'unknown_address',
+                        'doubtful_name',
+                      ].includes(need.reason) ? (
+                        <small className="break-all">
+                          <bdi>{need.email}</bdi>
+                        </small>
+                      ) : null}
                     </span>
                     <NeedButton target={target(need)} copy={copy} />
                   </div>

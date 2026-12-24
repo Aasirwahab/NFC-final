@@ -1,8 +1,30 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/lib/env', () => ({ env: {} }));
-vi.mock('@/lib/db/service', () => ({ serviceClient: () => ({}) }));
+const testData = vi.hoisted(() => ({
+  secret: 'local-test-secret-made-up-1234567890',
+  optOutReason: null as string | null,
+  optOut: vi.fn(),
+}));
+vi.mock('@/lib/env', () => ({ env: { AUTOPILOT_SECRET_KEY: testData.secret } }));
+vi.mock('@/lib/autopilot/service', () => ({ optOut: testData.optOut }));
+vi.mock('@/lib/db/rep', () => ({ getProfile: async () => ({ full_name: 'Sam Example' }) }));
+vi.mock('@/lib/db/service', () => ({
+  serviceClient: () => ({
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data: testData.optOutReason ? { reason: testData.optOutReason } : null,
+              error: null,
+            }),
+          }),
+        }),
+      }),
+    }),
+  }),
+}));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => {} }) }));
 vi.mock('next/link', () => ({
   default: ({ href, children }: { href: string; children: React.ReactNode }) => (
@@ -11,6 +33,10 @@ vi.mock('next/link', () => ({
 }));
 
 import { AutopilotLists, foldMailbox, goingOut, resultLine } from '@/app/(app)/autopilot/lists';
+import OptOutPage from '@/app/u/[token]/page';
+import { optOutToken } from '@/lib/mailbox/crypto';
+import { AutopilotCard } from '@/app/(app)/settings/follow-up/autopilot-card';
+import { AutopilotToday } from '@/app/(app)/autopilot/today-row';
 import { clock, minuteOf, needCopy, whenLabel } from '@/lib/autopilot/copy';
 import { HOLD_REASONS } from '@/lib/autopilot/types';
 import { countResults, reallyGoing, sortSends, type AutopilotView } from '@/lib/autopilot/view';
@@ -26,6 +52,7 @@ const row = (patch: object = {}) => ({
   version: 1,
   subject: 'Good to meet you',
   body: 'Hi Tom',
+  to_email: 'tom@example.com',
   sessions: { prospect_name: 'Tom Smith', prospect_company: null },
   ...patch,
 });
@@ -132,4 +159,84 @@ it('shows the message, Stop and Edit, and one Reconnect for a signed-out mailbox
   expect(html).toContain('>Edit</button>');
   expect(html).toContain('>Approve</button>');
   expect(html).not.toContain('<b>Hi</b>');
+});
+
+it('shows one pretend connect button and lets the rep switch off while reconnect is needed', () => {
+  const connect = renderToStaticMarkup(
+    <AutopilotCard providers={['fake']} connection={null} enabled={false} sendMinute={540} />,
+  );
+  expect(connect).toContain('Connect Test mailbox');
+  expect(connect).not.toContain('type="checkbox"');
+  const disconnected = renderToStaticMarkup(
+    <AutopilotCard
+      providers={['fake']}
+      connection={{ provider: 'fake', address: 'rep@example.com', status: 'disconnected' }}
+      enabled
+      sendMinute={540}
+    />,
+  );
+  expect(disconnected).toContain('signed out');
+  expect(disconnected).toContain('Connect Test mailbox');
+  expect(disconnected).toMatch(/<input[^>]+type="checkbox"[^>]*checked/);
+  const switchedOff = renderToStaticMarkup(
+    <AutopilotCard
+      providers={['fake']}
+      connection={{ provider: 'fake', address: 'rep@example.com', status: 'connected' }}
+      enabled={false}
+      sendMinute={540}
+    />,
+  );
+  expect(switchedOff).toContain('Send my follow-ups');
+  expect(switchedOff).toMatch(/type="checkbox"/);
+  expect(switchedOff).not.toMatch(/<input[^>]+checked/);
+});
+
+it('shows three approval previews, the exact address to confirm, and the sent results', () => {
+  const view: AutopilotView = {
+    settings: { ...on, sendMinute: 540, approvedCount: 0 },
+    connection: null,
+    results: { sent: 6, replied: 1, booked: 1 },
+    ...sortSends(
+      [
+        ...Array.from({ length: 3 }, () =>
+          row({ state: 'held', reason: 'needs_approval', due_at: null }),
+        ),
+        row({ state: 'held', reason: 'unconfirmed_address', to_email: 'check-this@example.com' }),
+      ],
+      NOW,
+    ),
+  };
+  const html = renderToStaticMarkup(
+    <>
+      <AutopilotToday
+        read={{ ok: true, value: view }}
+        now={new Date(NOW)}
+        timeZone="Europe/London"
+      />
+      <AutopilotLists view={view} now={NOW} timeZone="Europe/London" />
+    </>,
+  );
+  expect(html.match(/>Approve<\/button>/g)).toHaveLength(3);
+  expect(html).toContain('check-this@example.com');
+  expect(html).toContain('Confirm their email');
+  expect(html).toContain('Sent 6 · 1 replied · 1 booked');
+});
+
+it('shows a public Stop emails button before opting out and a confirmation afterwards', async () => {
+  const token = optOutToken(
+    testData.secret,
+    '22222222-2222-4222-8222-222222222222',
+    'ab'.repeat(32),
+  );
+  const props = { params: Promise.resolve({ token }), searchParams: Promise.resolve({}) };
+  testData.optOutReason = null;
+  const before = renderToStaticMarkup(await OptOutPage(props));
+  expect(before).toContain('Stop emails from Sam?');
+  expect(before).toContain('>Stop emails</button>');
+  expect(testData.optOut).not.toHaveBeenCalled();
+
+  testData.optOutReason = 'opted_out';
+  const after = renderToStaticMarkup(await OptOutPage(props));
+  expect(after).toContain('>Done</h1>');
+  expect(after).not.toContain('>Stop emails</button>');
 });

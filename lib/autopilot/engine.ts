@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { optOutToken } from '@/lib/mailbox/crypto';
 import type { Mailbox } from '@/lib/mailbox/types';
 import { chooseAddress, decide } from './decide';
-import { composeDraft, renderMessage, sameRecipient, sourceKey } from './message';
+import { composeDraft, recipientKey, renderMessage, sameRecipient, sourceKey } from './message';
 import { LATE_MS, nextSlot, NUDGE_AFTER_DAYS, PREVIEW_MS } from './schedule';
 import type { Facts, SendKind, SendRow } from './types';
 
@@ -10,8 +11,8 @@ import type { Facts, SendKind, SendRow } from './types';
  * run this exact code over the real SQL functions.
  *
  * The order that keeps it safe: read everything, decide, open the mailbox, then ask the database to
- * claim the row (which checks it all again under locks), and only then send. After a claim there
- * is exactly one send call, whatever happens next.
+ * reserve the row, then recheck it under the same locks at dispatch. The provider is called only
+ * after dispatch. A reservation can still be cancelled, and each attempt has its own finish token.
  */
 
 export type SavePlan = {
@@ -45,21 +46,27 @@ export type AutopilotStore = {
     version: number;
     detailsRevision: number;
     to: string;
+    connectionId: string;
+    from: string;
+    attemptId: string;
+    snapshot: string;
+    dispatch?: boolean;
   }): Promise<string>;
   finish(
     sendId: string,
     userId: string,
+    attemptId: string | null,
     outcome: FinishOutcome,
     providerId?: string | null,
   ): Promise<boolean>;
   signal(sessionId: string, userId: string, signal: 'replied' | 'bounced'): Promise<boolean>;
-  mailboxLost(userId: string): Promise<void>;
+  mailboxLost(userId: string, connectionId: string): Promise<void>;
 };
 
 export type EngineDeps = {
   store: AutopilotStore;
   /** The rep's mailbox ready to send. Null only when it is signed out for good; a passing fault throws. */
-  openMailbox(userId: string): Promise<Mailbox | null>;
+  openMailbox(userId: string): Promise<(Mailbox & { connectionId: string }) | null>;
   secret: string;
   appUrl: string;
   now(): number;
@@ -115,12 +122,27 @@ export async function planSend(
       return { kind: 'wait' };
 
     const address = chooseAddress(session);
-    const mailbox =
-      kind === 'nudge' && facts.mailbox?.status === 'connected'
-        ? await deps.openMailbox(userId)
-        : null;
-    const seesReplies = Boolean(mailbox?.capabilities.seesReplies && mailbox.outcome);
-    const open = !session.followup_outcome && !facts.do_not_contact;
+    const firstRecipientMatches =
+      address &&
+      sameRecipient(
+        facts.first?.source_key ?? null,
+        recipientKey(session.prospect_name, address.email),
+      );
+    const connected = facts.mailbox?.status === 'connected' ? facts.mailbox : null;
+    const checkMailbox = kind === 'nudge' && firstRecipientMatches && connected;
+    const mailbox = checkMailbox ? await deps.openMailbox(userId) : null;
+    if (checkMailbox && !mailbox) {
+      await store.mailboxLost(userId, checkMailbox.id);
+      continue;
+    }
+    const seesReplies = Boolean(
+      mailbox?.capabilities.seesReplies &&
+      mailbox.outcome &&
+      mailbox.connectionId === facts.mailbox?.id &&
+      mailbox.address === facts.mailbox.address,
+    );
+    const open =
+      !session.followup_outcome && !facts.do_not_contact && !facts.booked && !facts.asked;
     if (seesReplies && open && (await heardBack(deps, mailbox!, facts, address?.email))) continue;
 
     const draft = composeDraft(kind, facts);
@@ -217,7 +239,7 @@ export async function sendOne(
     // nobody can say whether its message left: never send it again.
     if (age < SENDING_STALE_MS)
       return { kind: 'wait', seconds: Math.ceil((SENDING_STALE_MS - age) / 1000) + 5 };
-    await store.finish(sendId, userId, 'unsure');
+    await store.finish(sendId, userId, row.attempt_id, 'unsure');
     deps.log('autopilot_send', { sendId, result: 'unsure_after_crash' });
     return { kind: 'done', result: 'unsure' };
   }
@@ -248,16 +270,25 @@ export async function sendOne(
     : current.source_key === key;
   if (!fresh) return replan('changed');
 
+  const preliminary = decide(row.kind, facts, {
+    now,
+    approved: Boolean(current.approved_at),
+    seesReplies: true, // The adapter is checked below for nudges.
+  });
+  if (preliminary.action !== 'send') return replan(preliminary.reason);
+
   const mailbox = facts.mailbox.status === 'connected' ? await deps.openMailbox(userId) : null;
   if (!mailbox) {
-    await store.mailboxLost(userId);
+    await store.mailboxLost(userId, facts.mailbox.id);
     return replan('mailbox');
   }
+  if (mailbox.connectionId !== facts.mailbox.id || mailbox.address !== facts.mailbox.address)
+    return replan('mailbox_changed');
   const seesReplies = Boolean(mailbox.capabilities.seesReplies && mailbox.outcome);
   if (row.kind === 'nudge' && seesReplies && (await heardBack(deps, mailbox, facts, address.email)))
     return { kind: 'done', result: 'heard_back' };
   const decision = decide(row.kind, facts, {
-    now,
+    now: deps.now(),
     approved: Boolean(current.approved_at),
     seesReplies,
   });
@@ -273,16 +304,28 @@ export async function sendOne(
     replyToMessageId: row.kind === 'nudge' ? facts.first?.idempotency_key : null,
   });
 
-  const claimed = await store.claim({
+  const attemptId = randomUUID();
+  const claim = {
     sendId,
     userId,
     version: row.version,
     detailsRevision: facts.session.details_revision,
     to: address.email,
-  });
+    connectionId: mailbox.connectionId,
+    from: mailbox.address,
+    attemptId,
+    snapshot: facts.send_snapshot,
+  };
+  const claimed = await store.claim(claim);
   if (claimed === 'not_due') return { kind: 'wait', seconds: 30 };
   if (claimed === 'gone' || claimed === 'not_planned') return { kind: 'done', result: claimed };
   if (claimed !== 'claimed') return replan(claimed);
+
+  const dispatch = await store.claim({ ...claim, dispatch: true });
+  if (dispatch !== 'dispatched') {
+    await store.finish(sendId, userId, attemptId, 'not_sent');
+    return replan(dispatch);
+  }
 
   // ---- from here on: one call, and its answer is written down.
   const outcome = await mailbox
@@ -299,7 +342,7 @@ export async function sendOne(
   const providerId = outcome.status === 'sent' ? (outcome.providerId ?? null) : null;
   for (let attempt = 1; ; attempt++) {
     try {
-      await store.finish(sendId, userId, finished, providerId);
+      await store.finish(sendId, userId, attemptId, finished, providerId);
       break;
     } catch (error) {
       // Still unwritten after this, the row stays 'sending' and ends as 'unsure', never sent again.

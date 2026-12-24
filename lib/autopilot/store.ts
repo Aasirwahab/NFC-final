@@ -9,7 +9,7 @@ import type { Facts, SendRow } from './types';
 export type AutopilotDb = {
   rpc(name: string, args: Record<string, unknown>): Promise<unknown>;
   readSend(sendId: string, userId: string): Promise<SendRow | null>;
-  mailboxLost(userId: string): Promise<void>;
+  mailboxLost(userId: string, connectionId: string): Promise<void>;
 };
 
 export function autopilotStore(db: AutopilotDb): AutopilotStore {
@@ -47,12 +47,18 @@ export function autopilotStore(db: AutopilotDb): AutopilotStore {
         p_version: args.version,
         p_details_revision: args.detailsRevision,
         p_to_email: args.to,
+        p_connection_id: args.connectionId,
+        p_from_email: args.from,
+        p_attempt_id: args.attemptId,
+        p_dispatch: args.dispatch ?? false,
+        p_send_snapshot: args.snapshot,
       })) as string;
     },
-    async finish(sendId, userId, outcome, providerId = null) {
+    async finish(sendId, userId, attemptId, outcome, providerId = null) {
       return (await db.rpc('autopilot_finish', {
         p_send_id: sendId,
         p_user_id: userId,
+        p_attempt_id: attemptId,
         p_outcome: outcome,
         p_provider_message_id: providerId,
       })) as boolean;

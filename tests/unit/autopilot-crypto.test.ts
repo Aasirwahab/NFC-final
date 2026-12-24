@@ -38,3 +38,12 @@ describe('opt-out tokens', () => {
     expect(readOptOutToken(`${key}x`, token)).toBeNull();
   });
 });
+
+it('rejects noncanonical encodings of a signed opt-out token', () => {
+  const secret = 'made-up-test-key-only-1234567890';
+  const token = optOutToken(secret, '22222222-2222-4222-8222-222222222222', 'ab'.repeat(32));
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const alias = token.slice(0, -1) + alphabet[alphabet.indexOf(token.at(-1)!) + 1];
+  expect(Buffer.from(alias, 'base64url')).toEqual(Buffer.from(token, 'base64url'));
+  expect(readOptOutToken(secret, alias)).toBeNull();
+});

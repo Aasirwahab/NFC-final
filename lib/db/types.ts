@@ -72,9 +72,11 @@ export type Database = {
           due_at: string | null;
           subject: string | null;
           body: string | null;
+          to_email: string | null;
           to_hash: string | null;
           source_key: string | null;
           edited_at: string | null;
+          counted_approval: boolean;
           approved_at: string | null;
           rep_hold: boolean;
           cleared: string[];
@@ -82,6 +84,9 @@ export type Database = {
           version: number;
           idempotency_key: string;
           provider_message_id: string | null;
+          attempt_id: string | null;
+          dispatched_at: string | null;
+          sending_connection_id: string | null;
           sending_at: string | null;
           sent_at: string | null;
           created_at: string;
@@ -97,9 +102,11 @@ export type Database = {
           due_at?: string | null;
           subject?: string | null;
           body?: string | null;
+          to_email?: string | null;
           to_hash?: string | null;
           source_key?: string | null;
           edited_at?: string | null;
+          counted_approval?: boolean;
           approved_at?: string | null;
           rep_hold?: boolean;
           cleared?: string[];
@@ -107,6 +114,9 @@ export type Database = {
           version?: number;
           idempotency_key?: string;
           provider_message_id?: string | null;
+          attempt_id?: string | null;
+          dispatched_at?: string | null;
+          sending_connection_id?: string | null;
           sending_at?: string | null;
           sent_at?: string | null;
           created_at?: string;
@@ -122,9 +132,11 @@ export type Database = {
           due_at?: string | null;
           subject?: string | null;
           body?: string | null;
+          to_email?: string | null;
           to_hash?: string | null;
           source_key?: string | null;
           edited_at?: string | null;
+          counted_approval?: boolean;
           approved_at?: string | null;
           rep_hold?: boolean;
           cleared?: string[];
@@ -132,6 +144,9 @@ export type Database = {
           version?: number;
           idempotency_key?: string;
           provider_message_id?: string | null;
+          attempt_id?: string | null;
+          dispatched_at?: string | null;
+          sending_connection_id?: string | null;
           sending_at?: string | null;
           sent_at?: string | null;
           created_at?: string;
@@ -1141,6 +1156,7 @@ export type Database = {
       };
       mailbox_connections: {
         Row: {
+          connection_id: string;
           user_id: string;
           provider: string;
           address: string;
@@ -1152,6 +1168,7 @@ export type Database = {
           updated_at: string;
         };
         Insert: {
+          connection_id?: string;
           user_id: string;
           provider: string;
           address: string;
@@ -1163,6 +1180,7 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          connection_id?: string;
           user_id?: string;
           provider?: string;
           address?: string;

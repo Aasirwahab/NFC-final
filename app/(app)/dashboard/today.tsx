@@ -100,6 +100,7 @@ export function Today({
   rep,
   due = [],
   followups = [],
+  autopilotPlanned = [],
 }: {
   due?: DueFollowup[];
   owner?: string;
@@ -112,6 +113,7 @@ export function Today({
   setupWarnings?: string[];
   rep?: { name?: string | null; photoUrl?: string | null };
   followups?: FollowupItem[];
+  autopilotPlanned?: string[];
 }) {
   const dateContext = boardDateContext(now, timezone);
   const formatTimestamp = boardTimestamp(dateContext);
@@ -146,10 +148,12 @@ export function Today({
     mode === 'live'
       ? lead.eventId === event?.id && isToday(lead)
       : now.getTime() - lead.registeredAt <= 7 * 86_400_000;
+  const planned = new Set(autopilotPlanned);
   // Everything is filled in but nothing was sent: the follow-up itself is the work.
   const toSend = leads.filter(
     (lead) =>
       inView(lead) &&
+      !planned.has(lead.id) &&
       !lead.dropped &&
       !lead.booked &&
       !lead.state.sent &&
@@ -160,7 +164,10 @@ export function Today({
     reply: replyNow,
     due: [...dueByLead.keys()].map((id) => ({ id })),
     booking: leads
-      .filter(({ booked, cardProps }) => openedNotBooked(cardProps.session, booked, now.getTime()))
+      .filter(
+        ({ id, booked, cardProps }) =>
+          !planned.has(id) && openedNotBooked(cardProps.session, booked, now.getTime()),
+      )
       .sort(
         (a, b) =>
           Date.parse(b.cardProps.session.bookingOpenedAt!) -

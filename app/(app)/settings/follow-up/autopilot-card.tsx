@@ -61,25 +61,29 @@ export function AutopilotCard({
             {RESULT[result]}
           </p>
         ) : null}
-        {connected ? (
-          <>
-            <label className={signal.strictRow}>
-              <span>
-                <span className="text-ink font-medium">Send my follow-ups</span>
-                <span className="text-ink-3 block">
+        {connected || enabled ? (
+          <label className={signal.strictRow}>
+            <span>
+              <span className="text-ink font-medium">Send my follow-ups</span>
+              {connected ? (
+                <span className="text-ink-3 block break-all">
                   From <bdi>{connection.address}</bdi>
                 </span>
-              </span>
-              <input
-                type="checkbox"
-                className="accent-accent size-6 shrink-0"
-                checked={enabled}
-                disabled={busy}
-                onChange={(event) =>
-                  save(event.target.checked ? { enabled: true, paused: false } : { enabled: false })
-                }
-              />
-            </label>
+              ) : null}
+            </span>
+            <input
+              type="checkbox"
+              className="accent-accent size-6 shrink-0"
+              checked={enabled}
+              disabled={busy}
+              onChange={(event) =>
+                save(event.target.checked ? { enabled: true, paused: false } : { enabled: false })
+              }
+            />
+          </label>
+        ) : null}
+        {connected ? (
+          <>
             {enabled ? (
               <div className={signal.strictRow}>
                 <label htmlFor="autopilot-time">Send at</label>

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeMailboxAllowed, newOutbox, openFakeMailbox } from '@/lib/mailbox/fake';
-import { callMailApi, MAIL_HOSTS, type MailApi, type MailApiRequest } from '@/lib/http/mail-api';
+import { callMailApi, type MailApi, type MailApiRequest } from '@/lib/http/mail-api';
 import { buildMime } from '@/lib/mailbox/mime';
 import { exchangeCode, refreshTokens, sendVia, SignedOutError } from '@/lib/mailbox/providers';
 import type { MailMessage } from '@/lib/mailbox/types';
@@ -17,6 +17,7 @@ const m = vi.hoisted(() => ({
     AUTOPILOT_FAKE_MAILBOX: false,
   },
   saved: [] as Record<string, unknown>[],
+  saveError: null as string | null,
 }));
 vi.mock('@/lib/env', () => ({ env: m.env }));
 vi.mock('@/lib/db/service', () => ({
@@ -24,13 +25,13 @@ vi.mock('@/lib/db/service', () => ({
     from: () => ({
       upsert: async (row: Record<string, unknown>) => {
         m.saved.push(row);
-        return { error: null };
+        return { error: m.saveError ? { message: m.saveError } : null };
       },
     }),
   }),
 }));
 
-import { availableProviders, finishConnect, startConnect } from '@/lib/mailbox';
+import { availableProviders, connectFake, finishConnect, startConnect } from '@/lib/mailbox';
 
 const message: MailMessage = {
   from: { name: 'Sam Rivera', address: 'sam@examplefleet.co.uk' },
@@ -91,7 +92,9 @@ describe('what an answer means', () => {
       const { http, calls } = answering(200);
       await sendVia(http, provider, 'secret-token', message);
       expect(calls).toHaveLength(1);
-      expect(MAIL_HOSTS.has(new URL(calls[0]!.url).hostname)).toBe(true);
+      expect(new URL(calls[0]!.url).hostname).toBe(
+        provider === 'google' ? 'gmail.googleapis.com' : 'graph.microsoft.com',
+      );
       expect(calls[0]!.url + calls[0]!.body).not.toContain('secret-token');
     }
   });
@@ -277,7 +280,6 @@ describe('the network call (stubbed: no real service)', () => {
     ])
       await expect(call(url), url).rejects.toMatchObject({ reason: 'host_not_allowed' });
     expect(stub).not.toHaveBeenCalled();
-    expect([...MAIL_HOSTS]).toHaveLength(4);
   });
 
   it('never follows a redirect, always has a deadline, and passes any status back', async () => {
@@ -302,7 +304,18 @@ describe('the network call (stubbed: no real service)', () => {
     );
     await expect(call('https://graph.microsoft.com/x')).rejects.toMatchObject({
       reason: 'timeout',
-      message: 'no answer within 5ms',
+      message: 'mail API timed out',
     });
   });
+});
+
+it('does not expose database diagnostics when saving a mailbox fails', async () => {
+  m.env.AUTOPILOT_FAKE_MAILBOX = true;
+  m.saveError = 'database details included fake-token and fake-private-address@example.com';
+  try {
+    await expect(connectFake('a-rep', 'rep@example.com')).rejects.toThrow(/^mailbox save failed$/);
+  } finally {
+    m.saveError = null;
+    m.env.AUTOPILOT_FAKE_MAILBOX = false;
+  }
 });

@@ -1,5 +1,5 @@
 import 'server-only';
-import { timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { serviceClient } from '@/lib/db/service';
 import { env } from '@/lib/env';
 import { callMailApi } from '@/lib/http/mail-api';
@@ -51,15 +51,15 @@ export async function getConnection(userId: string): Promise<Connection | null> 
     .select('provider, address, status')
     .eq('user_id', userId)
     .maybeSingle();
-  if (error) throw new Error(`mailbox read failed: ${error.message}`);
+  if (error) throw new Error('mailbox read failed');
   return data as Connection | null;
 }
 
 const tokenContext = (userId: string, provider: string) => `${userId}:${provider}`;
 
-function sealedTokens(userId: string, provider: string, tokens: Tokens | null) {
+function sealedTokens(context: string, tokens: Tokens | null) {
   const sealed = (value: string | null | undefined) =>
-    value ? seal(secretKey(), 'mailbox-token', tokenContext(userId, provider), value) : null;
+    value ? seal(secretKey(), 'mailbox-token', context, value) : null;
   return {
     refresh_token_cipher: sealed(tokens?.refreshToken),
     access_token_cipher: sealed(tokens?.accessToken),
@@ -67,22 +67,27 @@ function sealedTokens(userId: string, provider: string, tokens: Tokens | null) {
   };
 }
 
+const connectionContext = (userId: string, provider: string, address: string, id: string) =>
+  JSON.stringify([userId, provider, address, id]);
+
 async function saveConnection(
   userId: string,
   provider: MailboxProviderId,
   address: string,
   tokens: Tokens | null,
 ) {
+  const id = randomUUID();
   const { error } = await serviceClient()
     .from('mailbox_connections')
     .upsert({
+      connection_id: id,
       user_id: userId,
       provider,
       address,
       status: 'connected',
-      ...sealedTokens(userId, provider, tokens),
+      ...sealedTokens(connectionContext(userId, provider, address, id), tokens),
     });
-  if (error) throw new Error(`mailbox save failed: ${error.message}`);
+  if (error) throw new Error('mailbox save failed');
 }
 
 export async function connectFake(userId: string, address: string) {
@@ -96,7 +101,7 @@ export async function disconnect(userId: string) {
     .from('mailbox_connections')
     .delete()
     .eq('user_id', userId);
-  if (error) throw new Error(`mailbox delete failed: ${error.message}`);
+  if (error) throw new Error('mailbox delete failed');
 }
 
 // ------------------------------------------------------------------ signing in
@@ -171,20 +176,24 @@ export async function finishConnect(
 const FRESH_MS = 2 * 60_000;
 
 /** Ready to send, or null when the rep must sign in again. A passing fault throws. */
-export async function openMailbox(userId: string, http = callMailApi): Promise<Mailbox | null> {
+export async function openMailbox(
+  userId: string,
+  http = callMailApi,
+): Promise<(Mailbox & { connectionId: string }) | null> {
   const { data: row, error } = await serviceClient()
     .from('mailbox_connections')
     .select('*')
     .eq('user_id', userId)
     .maybeSingle();
-  if (error) throw new Error(`mailbox read failed: ${error.message}`);
+  if (error) throw new Error('mailbox read failed');
   if (!row || row.status !== 'connected') return null;
-  if (row.provider === 'fake') return openFakeMailbox(row.address, env);
+  if (row.provider === 'fake')
+    return { ...openFakeMailbox(row.address, env), connectionId: row.connection_id };
 
   const provider = row.provider as OAuthProviderId;
   const oauth = client(provider);
   if (!oauth) throw new Error(`${provider} mail is not set up on this deployment`);
-  const context = tokenContext(userId, provider);
+  const context = connectionContext(userId, provider, row.address, row.connection_id);
   let access = open(secretKey(), 'mailbox-token', context, row.access_token_cipher);
   if (
     !access ||
@@ -196,22 +205,22 @@ export async function openMailbox(userId: string, http = callMailApi): Promise<M
     try {
       const tokens = await refreshTokens(http, provider, oauth, refresh);
       access = tokens.accessToken;
-      // An update, never an insert: a rep who disconnected meanwhile stays disconnected.
+      // Only update the connection and refresh token this call started with.
       const { data: kept, error: saveError } = await serviceClient()
         .from('mailbox_connections')
         .update(
-          sealedTokens(userId, provider, {
+          sealedTokens(context, {
             ...tokens,
             refreshToken: tokens.refreshToken ?? refresh,
           }),
         )
         .eq('user_id', userId)
-        .eq('provider', provider)
-        .eq('address', row.address)
+        .eq('connection_id', row.connection_id)
+        .eq('refresh_token_cipher', row.refresh_token_cipher!)
         .eq('status', 'connected')
         .select('user_id');
-      if (saveError) throw new Error(`mailbox save failed: ${saveError.message}`);
-      if (!kept?.length) return null;
+      if (saveError) throw new Error('mailbox save failed');
+      if (!kept?.length) throw new Error('mailbox changed during refresh');
     } catch (caught) {
       if (caught instanceof SignedOutError) return null;
       throw caught;
@@ -219,6 +228,7 @@ export async function openMailbox(userId: string, http = callMailApi): Promise<M
   }
   const token = access;
   return {
+    connectionId: row.connection_id,
     address: row.address,
     capabilities: { seesReplies: false },
     send: (message) => sendVia(http, provider, token, message),

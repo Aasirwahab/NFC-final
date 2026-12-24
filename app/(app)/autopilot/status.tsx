@@ -56,6 +56,11 @@ export async function AutopilotStatus({ sessionId }: { sessionId: string }) {
     <section className={`${signal.workRow} ${signal.workCard} px-3.5`} aria-label="Autopilot">
       <span>
         Autopilot<small>{text}</small>
+        {send.reason === 'unconfirmed_address' && send.email ? (
+          <small className="break-all">
+            <bdi>{send.email}</bdi>
+          </small>
+        ) : null}
       </span>
       {action}
     </section>

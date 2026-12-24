@@ -49,22 +49,30 @@ const store = autopilotStore({
         [id, userId],
       )
     )?.j ?? null,
-  mailboxLost: async (userId) => {
+  mailboxLost: async (userId, connectionId) => {
     await db.query(
-      `update public.mailbox_connections set status = 'disconnected' where user_id = $1`,
-      [userId],
+      `update public.mailbox_connections set status = 'disconnected' where user_id = $1 and connection_id = $2`,
+      [userId, connectionId],
     );
   },
 });
 
+const connection = (userId: string) =>
+  one<{ address: string; connectionId: string }>(
+    'select address, connection_id as "connectionId" from public.mailbox_connections where user_id = $1',
+    [userId],
+  );
+
 const makeDeps = (patch: Partial<EngineDeps> = {}): EngineDeps => ({
   store,
   openMailbox: async (userId) => {
-    const row = await one<{ address: string } | undefined>(
-      `select address from public.mailbox_connections where user_id = $1 and status = 'connected'`,
-      [userId],
-    );
-    return row && !signedOut ? openFakeMailbox(row.address, fakeVars, outbox, seesReplies) : null;
+    const row = await connection(userId);
+    return row && !signedOut
+      ? {
+          ...openFakeMailbox(row.address, fakeVars, outbox, seesReplies),
+          connectionId: row.connectionId,
+        }
+      : null;
   },
   secret,
   appUrl: 'https://app.example',
@@ -117,7 +125,7 @@ async function saveDetails(id: string, userId: string, details: Record<string, u
     }),
   ]);
 }
-const plan = (
+const rawPlan = (
   sessionId: string,
   kind: SendKind = 'first',
   userId = rep.userId,
@@ -155,6 +163,22 @@ const act = (
     p_action: action,
     ...extra,
   });
+// Most cases start after the rep has confirmed the saved address. Exercise that same action here.
+const plan = async (
+  sessionId: string,
+  kind: SendKind = 'first',
+  userId = rep.userId,
+  deps = makeDeps(),
+) => {
+  const result = await rawPlan(sessionId, kind, userId, deps);
+  if (result.kind !== 'saved' || result.state !== 'held') return result;
+  const send = await row(sessionId, kind);
+  if (send.reason !== 'unconfirmed_address') return result;
+  expect(await act(sessionId, 'clear', { p_kind: kind, p_version: send.version }, userId)).toBe(
+    'ok',
+  );
+  return rawPlan(sessionId, kind, userId, deps);
+};
 const mails = () => outbox.calls.length;
 async function sentFirst(details: Record<string, unknown> = {}) {
   const id = await meet(rep, details);
@@ -172,7 +196,7 @@ const threeDaysOn = (id: string) =>
 
 beforeAll(async () => {
   db = await createTestDb();
-  rep = await seedFixture(db, { cards: 80 });
+  rep = await seedFixture(db, { cards: 110 });
   other = await seedFixture(db, { cards: 10 });
   await connect(rep.userId);
   await connect(other.userId);
@@ -187,8 +211,12 @@ beforeEach(async () => {
 });
 
 describe('planning', () => {
-  it('needs no tap: saving the details is what plans the message', async () => {
+  it('plans on save for an address the person gave themselves', async () => {
     const id = await meet();
+    await db.query(
+      'update public.sessions set prospect_submitted_email = prospect_email, prospect_consent_at = now() where id = $1',
+      [id],
+    );
     const jobs = await db.query(
       `select type, session_id from public.jobs where payload->>'session_id' = $1`,
       [id],
@@ -253,7 +281,11 @@ describe('planning', () => {
     expect(await act(id, 'clear', { p_version: r.version })).toBe('ok');
     await plan(id);
     r = await row(id);
-    expect(r).toMatchObject({ state: 'planned', reason: null, cleared: ['unknown_address'] });
+    expect(r).toMatchObject({
+      state: 'planned',
+      reason: null,
+      cleared: ['unknown_address', 'unconfirmed_address'],
+    });
     // What was settled was about that address only.
     await saveDetails(id, rep.userId, { prospect_email: 'tom.smith@another.example' });
     await plan(id);
@@ -345,6 +377,20 @@ describe('sending', () => {
     expect(mails()).toBe(1);
   });
 
+  it('still guards against a duplicate lead after Stop on an uncertain delivery', async () => {
+    const email = 'tom.uncertain@buildrite.co.uk';
+    const id = await meet(rep, { prospect_email: email });
+    await plan(id);
+    await dueNow(id);
+    outbox.next.push({ status: 'unsure' });
+    await send(id);
+    expect(await act(id, 'stop')).toBe('ok');
+    const duplicate = await meet(rep, { prospect_email: email });
+    await plan(duplicate);
+    expect(await row(duplicate)).toMatchObject({ state: 'held', reason: 'earlier_contact' });
+    expect(mails()).toBe(1);
+  });
+
   it('a crash after claiming but before sending is not guessed at either', async () => {
     const id = await meet();
     await plan(id);
@@ -406,6 +452,34 @@ describe('sending', () => {
     expect(await act(id, 'retry', { p_version: r.version })).toBe('ok');
     await plan(id);
     expect((await row(id)).state).toBe('planned');
+  });
+
+  it('cannot finish a new attempt by replaying the result of an older one', async () => {
+    const id = await meet();
+    await plan(id);
+    await dueNow(id);
+    const r = await row(id);
+    const box = await connection(rep.userId);
+    const first = {
+      sendId: r.id,
+      userId: rep.userId,
+      version: r.version,
+      detailsRevision: 1,
+      to: r.to_email!,
+      from: box.address,
+      connectionId: box.connectionId,
+      attemptId: crypto.randomUUID(),
+      snapshot: (await store.facts(id, rep.userId, 'first'))!.send_snapshot,
+    };
+    expect(await store.claim(first)).toBe('claimed');
+    expect(await store.claim({ ...first, dispatch: true })).toBe('dispatched');
+    expect(await store.finish(r.id, rep.userId, first.attemptId, 'not_sent')).toBe(true);
+    const second = { ...first, attemptId: crypto.randomUUID() };
+    expect(await store.claim(second)).toBe('claimed');
+    expect(await store.claim({ ...second, dispatch: true })).toBe('dispatched');
+    expect(await store.finish(r.id, rep.userId, first.attemptId, 'not_sent')).toBe(false);
+    expect(await store.claim({ ...first, attemptId: crypto.randomUUID() })).toBe('not_planned');
+    expect(await store.finish(r.id, rep.userId, second.attemptId, 'sent')).toBe(true);
   });
 
   it('a signed-out mailbox holds the message and asks for one reconnect', async () => {
@@ -544,6 +618,29 @@ describe('what lands between the plan and the send stops it', () => {
     expect((await row(id)).state).toBe('stopped');
   });
 
+  it.each(changes)('%s, after reservation and before dispatch', async (_, change, reason) => {
+    const email = `tom.smith.${crypto.randomUUID().slice(0, 6)}@buildrite.co.uk`;
+    const id = await meet(rep, { prospect_email: email });
+    await plan(id);
+    await dueNow(id);
+    await send(
+      id,
+      'first',
+      makeDeps({
+        store: {
+          ...store,
+          claim: async (args) => {
+            const result = await store.claim(args);
+            if (result === 'claimed') await change(id, email);
+            return result;
+          },
+        },
+      }),
+    );
+    expect(mails()).toBe(0);
+    expect(await row(id)).toMatchObject({ state: 'stopped', reason });
+  });
+
   it('the claim refuses by itself, even if nothing had stopped the row', async () => {
     const id = await meet();
     await plan(id);
@@ -554,8 +651,16 @@ describe('what lands between the plan and the send stops it', () => {
         id,
       ])
     ).e;
+    const box = await connection(rep.userId);
+    const claimArgs = {
+      connectionId: box.connectionId,
+      from: box.address,
+      attemptId: crypto.randomUUID(),
+      snapshot: (await store.facts(id, rep.userId, 'first'))!.send_snapshot,
+    };
     const claim = () =>
       store.claim({
+        ...claimArgs,
         sendId: r.id,
         userId: rep.userId,
         version: r.version,
@@ -590,6 +695,7 @@ describe('what lands between the plan and the send stops it', () => {
         version: r.version,
         detailsRevision: 1,
         to: 'someone@else.example',
+        ...claimArgs,
       }),
     ).toBe('changed');
     expect(
@@ -599,8 +705,10 @@ describe('what lands between the plan and the send stops it', () => {
         version: r.version,
         detailsRevision: 2,
         to: email,
+        ...claimArgs,
       }),
     ).toBe('changed');
+    claimArgs.snapshot = (await store.facts(id, rep.userId, 'first'))!.send_snapshot;
     expect(await claim()).toBe('claimed');
     expect(await claim()).toBe('not_planned');
   });
@@ -649,7 +757,11 @@ describe('editing', () => {
     await send(id, 'first', before);
     expect(mails()).toBe(0); // the old words did not go
     let answer: unknown;
-    const box = openFakeMailbox('rep@examplefleet.co.uk', fakeVars, outbox);
+    const mailbox = await connection(rep.userId);
+    const box = {
+      ...openFakeMailbox(mailbox.address, fakeVars, outbox),
+      connectionId: mailbox.connectionId,
+    };
     const during = makeDeps({
       openMailbox: async () => ({
         ...box,
@@ -729,6 +841,30 @@ describe('the first three need the rep', () => {
         )
       ).n,
     ).toBe(3);
+  });
+
+  it('counts a changed draft only once and still requires its fresh approval after the third tap', async () => {
+    await connect(rep.userId, 2);
+    const id = await meet();
+    await plan(id);
+    expect(await act(id, 'approve', { p_version: (await row(id)).version })).toBe('ok');
+    await plan(id);
+    await db.query(
+      "update public.sessions set enrichment_status = 'completed', generated_pitch = 'Here is a new note about your tools.' where id = $1",
+      [id],
+    );
+    await dueNow(id);
+    await send(id);
+    expect(await row(id)).toMatchObject({ state: 'held', reason: 'needs_approval' });
+    expect(await act(id, 'approve', { p_version: (await row(id)).version })).toBe('ok');
+    await plan(id);
+    expect((await row(id)).state).toBe('planned');
+    const count = await one<{ approved_count: number }>(
+      'select approved_count from public.autopilot_settings where user_id = $1',
+      [rep.userId],
+    );
+    expect(count.approved_count).toBe(3);
+    expect(mails()).toBe(0);
   });
 
   it('approval is for the words seen, not later ones', async () => {
@@ -836,6 +972,15 @@ describe('the nudge', () => {
     expect(more.rows).toHaveLength(2);
   });
 
+  it('asks for a reconnect before asking whether there was a reply', async () => {
+    const id = await sentFirst();
+    await threeDaysOn(id);
+    signedOut = true;
+    await plan(id, 'nudge');
+    expect(await row(id, 'nudge')).toMatchObject({ state: 'held', reason: 'mailbox' });
+    expect(mails()).toBe(1);
+  });
+
   it('an old "no reply yet" does not count', async () => {
     const id = await sentFirst();
     await threeDaysOn(id);
@@ -880,6 +1025,32 @@ describe('the nudge', () => {
     );
     expect(events.rows.map((e) => e.kind)).toEqual(['bounced', 'replied', 'sent', 'sent']);
   });
+
+  it.each(['reply', 'booking'])(
+    'does not nudge when the same person has a %s on a second lead',
+    async (outcome) => {
+      const email = `tom.${outcome}.duplicate@buildrite.co.uk`;
+      const id = await sentFirst({ prospect_email: email });
+      await threeDaysOn(id);
+      seesReplies = true;
+      await plan(id, 'nudge');
+      await dueNow(id, 'nudge');
+      const twin = await meet(rep, { prospect_email: email });
+      if (outcome === 'reply') {
+        await db.query("update public.sessions set followup_outcome = 'replied' where id = $1", [
+          twin,
+        ]);
+      } else {
+        await db.query('select public.mark_session_booked($1, $2)', [twin, rep.userId]);
+      }
+      await send(id, 'nudge');
+      expect(mails()).toBe(1);
+      expect(await row(id, 'nudge')).toMatchObject({
+        state: 'stopped',
+        reason: outcome === 'reply' ? 'replied' : 'booked',
+      });
+    },
+  );
 
   it('a booking after the first message ends it and is counted once', async () => {
     const id = await sentFirst();
@@ -964,9 +1135,13 @@ describe('one rep never sees or sends another’s', () => {
         version: r.version,
         detailsRevision: 1,
         to: 'x@y.co',
+        connectionId: crypto.randomUUID(),
+        from: 'rep@example.com',
+        snapshot: 'fake-snapshot',
+        attemptId: crypto.randomUUID(),
       }),
     ).toBe('gone');
-    expect(await store.finish(r.id, rep.userId, 'sent')).toBe(false);
+    expect(await store.finish(r.id, rep.userId, null, 'sent')).toBe(false);
     expect(await store.signal(id, rep.userId, 'replied')).toBe(false);
     expect(await plan(id)).toEqual({ kind: 'none' });
     expect(
@@ -1082,4 +1257,110 @@ describe('erasure and purge', () => {
         [rep.userId],
       ),
     ).rejects.toThrow(/check constraint/));
+});
+
+describe('handoff regressions', () => {
+  it('holds a rep-entered work address until the rep confirms the exact recipient', async () => {
+    const id = await meet(rep, { prospect_email: 'tom.confirm@buildrite.co.uk' });
+    await rawPlan(id);
+    expect(await row(id)).toMatchObject({ state: 'held', reason: 'unconfirmed_address' });
+    expect(await act(id, 'clear', { p_version: (await row(id)).version })).toBe('ok');
+    await plan(id);
+    expect((await row(id)).state).toBe('planned');
+    await saveDetails(id, rep.userId, {
+      prospect_name: 'Tom Jones',
+      prospect_email: 'tom.confirm@buildrite.co.uk',
+    });
+    await dueNow(id);
+    await send(id);
+    expect(await row(id)).toMatchObject({ state: 'held', reason: 'unconfirmed_address' });
+    expect(mails()).toBe(0);
+  });
+
+  it('does not use an old authenticated mailbox after a mailbox replacement at claim time', async () => {
+    const id = await meet();
+    await plan(id);
+    await dueNow(id);
+    try {
+      await send(
+        id,
+        'first',
+        makeDeps({
+          store: {
+            ...store,
+            claim: async (args) => {
+              await db.query(
+                "update public.mailbox_connections set address = 'new-sender@example.com' where user_id = $1",
+                [rep.userId],
+              );
+              return store.claim(args);
+            },
+          },
+        }),
+      );
+      expect(mails()).toBe(0);
+    } finally {
+      await db.query('update public.mailbox_connections set address = $2 where user_id = $1', [
+        rep.userId,
+        `rep-${rep.userId.slice(0, 8)}@examplefleet.co.uk`,
+      ]);
+    }
+  });
+
+  it('does not send to the old address after the prospect provides a different one', async () => {
+    const id = await meet();
+    await plan(id);
+    await dueNow(id);
+    await send(
+      id,
+      'first',
+      makeDeps({
+        store: {
+          ...store,
+          claim: async (args) => {
+            const result = await store.claim(args);
+            if (result === 'claimed')
+              await db.query(
+                "update public.sessions set prospect_submitted_email = 'tom.personal@gmail.com', prospect_consent_at = now() where id = $1",
+                [id],
+              );
+            return result;
+          },
+        },
+      }),
+    );
+    expect(mails()).toBe(0);
+    expect(await row(id)).toMatchObject({
+      state: 'held',
+      reason: 'unconfirmed_address',
+      to_email: 'tom.personal@gmail.com',
+    });
+  });
+
+  it('refuses a stale claim when consent for the selected address is removed', async () => {
+    const id = await meet(rep, { prospect_email: null });
+    await db.query(
+      "update public.sessions set prospect_submitted_email = 'tom.consent@gmail.com', prospect_consent_at = now() where id = $1",
+      [id],
+    );
+    await plan(id);
+    await dueNow(id);
+    await send(
+      id,
+      'first',
+      makeDeps({
+        store: {
+          ...store,
+          claim: async (args) => {
+            await db.query('update public.sessions set prospect_consent_at = null where id = $1', [
+              id,
+            ]);
+            return store.claim(args);
+          },
+        },
+      }),
+    );
+    expect(mails()).toBe(0);
+    expect(await row(id)).toMatchObject({ state: 'held', reason: 'no_email' });
+  });
 });

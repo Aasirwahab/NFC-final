@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addressKind, decide, nameIsDoubtful, NO_REPLY_VALID_MS } from '@/lib/autopilot/decide';
+import { recipientKey } from '@/lib/autopilot/message';
 import type { Decision, Facts, SendKind } from '@/lib/autopilot/types';
 import { baseFacts, sendRow, type FactsPatch } from '../helpers/autopilot';
 
@@ -10,9 +11,25 @@ const run = (
   kind: SendKind = 'first',
   ctx: Partial<Parameters<typeof decide>[2]> = {},
 ) =>
-  answer(decide(kind, baseFacts(patch), { now: NOW, approved: false, seesReplies: false, ...ctx }));
+  answer(
+    decide(
+      kind,
+      baseFacts({
+        send: sendRow({ cleared: ['unconfirmed_address'] }),
+        ...patch,
+      }),
+      { now: NOW, approved: false, seesReplies: false, ...ctx },
+    ),
+  );
 
-const firstSent = { first: sendRow({ state: 'sent', sent_at: '2027-01-09T09:00:00Z' }) };
+const firstSent = {
+  first: sendRow({
+    state: 'sent',
+    sent_at: '2027-01-09T09:00:00Z',
+    source_key: recipientKey('Tom Smith', 'tom.smith@buildrite.co.uk'),
+    cleared: ['unconfirmed_address'],
+  }),
+};
 const nudge = { ...firstSent, session: { followup_sent_at: '2027-01-09T09:00:00Z' } };
 const confirmed = (ago: number) => ({
   ...nudge,
@@ -62,6 +79,7 @@ describe('decide: the first message', () => {
       'hold:doubtful_name',
     ],
     ['free mail', { session: { prospect_email: 'tom.smith@gmail.com' } }, 'hold:personal_address'],
+    ['unconfirmed work address', { send: null }, 'hold:unconfirmed_address'],
     ['unknown domain', { session: { prospect_email: 'tom@example.org' } }, 'hold:unknown_address'],
     [
       'unconsented typed address',
@@ -86,9 +104,22 @@ describe('decide: the first message', () => {
       }),
     ).toBe('send'));
 
+  it('holds an address from the public form until the rep can corroborate it', () => {
+    const submitted = {
+      prospect_submitted_email: 'tom.smith@gmail.com',
+      prospect_consent_at: '2027-01-11T10:00:00Z',
+    };
+    expect(run({ session: submitted, send: null })).toBe('hold:unconfirmed_address');
+    expect(
+      run({ session: { ...submitted, prospect_email: 'tom.smith@gmail.com' }, send: null }),
+    ).toBe('send');
+  });
+
   it('goes once the rep settled the doubt, but only that one', () => {
     const unknown = { session: { prospect_email: 'tom@example.org' } };
-    expect(run({ ...unknown, send: sendRow({ cleared: ['unknown_address'] }) })).toBe('send');
+    expect(
+      run({ ...unknown, send: sendRow({ cleared: ['unknown_address', 'unconfirmed_address'] }) }),
+    ).toBe('send');
     expect(run({ ...unknown, send: sendRow({ cleared: ['doubtful_name'] }) })).toBe(
       'hold:unknown_address',
     );
@@ -130,6 +161,11 @@ describe('decide: the nudge', () => {
     expect(run(confirmed(3_600_000), 'nudge')).toBe('send');
     expect(run(confirmed(NO_REPLY_VALID_MS), 'nudge')).toBe('hold:reply_unknown');
   });
+  it('stops the nudge if the name changes even when the address does not', () => {
+    const changed = { ...nudge, session: { ...nudge.session, prospect_name: 'Tom Jones' } };
+    expect(run(changed, 'nudge', { seesReplies: true })).toBe('stop:recipient_changed');
+  });
+
   it('never goes without a first message', () => {
     expect(run({}, 'nudge')).toBe('stop:no_first');
     expect(run({ first: sendRow({ state: 'stopped' }) }, 'nudge')).toBe('stop:no_first');

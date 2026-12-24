@@ -13,10 +13,13 @@ type Context = { params: Promise<{ token: string }> };
  * It works even while AUTOPILOT_ENABLED is off: switching the feature off must not break the way
  * out of an email already sent. Without a valid token there is nothing here.
  */
-export async function POST(_request: Request, context: Context) {
+export async function POST(request: Request, context: Context) {
   const { token } = await context.params;
   const who = env.AUTOPILOT_SECRET_KEY ? readOptOutToken(env.AUTOPILOT_SECRET_KEY, token) : null;
   if (!who) return fail('not_found', 404);
+  const form = await request.formData().catch(() => null);
+  const values = form?.getAll('List-Unsubscribe');
+  if (values?.length !== 1 || values[0] !== 'One-Click') return fail('invalid_request', 400);
   await optOut(who.userId, who.addressHash);
   return new Response(null, { status: 204 });
 }

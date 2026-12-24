@@ -119,9 +119,15 @@ const sha = (text: string) => createHash('sha256').update(text).digest('hex').sl
  * What a stored text was written for: who (name and address), then the words. When the "who" part
  * moves, even the rep's own edited words are out of date; when only the words part moves, they stay.
  */
+export const recipientKey = (name: string | null, to: string) =>
+  sha(JSON.stringify([name?.trim().normalize('NFC') ?? '', to.toLowerCase()]));
+
 export function sourceKey(f: Facts, to: string, draft: Draft): string {
-  const who = sha(`${firstWord(f.session.prospect_name) ?? ''}\n${to.toLowerCase()}`);
-  return `${who}.${sha(`${draft.subject}\n${draft.body}`)}`;
+  const who = recipientKey(f.session.prospect_name, to);
+  const words = sha(
+    JSON.stringify([draft.subject, draft.body, f.mailbox?.address, f.mailbox?.provider]),
+  );
+  return `${who}.${words}`;
 }
 export const sameRecipient = (a: string | null, b: string) => a?.split('.')[0] === b.split('.')[0];
 

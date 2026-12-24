@@ -1,30 +1,20 @@
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
-import { loadAutopilot, type AutopilotView } from '@/lib/autopilot/view';
+import type { AutopilotView } from '@/lib/autopilot/view';
 import signal from '../signal.module.css';
 import { foldMailbox, goingOut, resultLine } from './lists';
 
 /** Autopilot's one row on Today. Nothing for a rep who has not switched it on. */
-export async function AutopilotToday({
-  userId,
+export function AutopilotToday({
+  read,
   timeZone,
   now,
 }: {
-  userId: string;
+  read: { ok: true; value: AutopilotView | null } | { ok: false };
   timeZone: string;
   now: Date;
 }) {
-  let view: AutopilotView | null;
-  try {
-    view = await loadAutopilot(userId, now.getTime());
-  } catch (error) {
-    // Today must open whatever happens here, but never as if nothing were waiting.
-    console.error(
-      JSON.stringify({
-        event: 'autopilot_today_failed',
-        error: error instanceof Error ? error.message : String(error),
-      }),
-    );
+  if (!read.ok) {
     return (
       <Link href="/autopilot" className={`${signal.settingsRow} ${signal.workCard} px-3.5`}>
         <span>
@@ -33,6 +23,7 @@ export async function AutopilotToday({
       </Link>
     );
   }
+  const view = read.value;
   if (!view?.settings.enabled) return null;
   const { items, mailbox } = foldMailbox(view.needs);
   const needs = items.length + (mailbox ? 1 : 0);

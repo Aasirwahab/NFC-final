@@ -17,16 +17,19 @@ export const sendRow = (patch: Partial<SendRow> = {}): SendRow => ({
   due_at: '2027-01-12T09:00:00Z',
   subject: 'Good to meet you',
   body: 'Hi Tom',
+  to_email: null,
   to_hash: 'a'.repeat(64),
   source_key: null,
   edited_at: null,
   approved_at: null,
+  counted_approval: false,
   rep_hold: false,
   cleared: [],
   no_reply_confirmed_at: null,
   version: 1,
   idempotency_key: '44444444-4444-4444-8444-444444444444',
   provider_message_id: null,
+  attempt_id: null,
   sending_at: null,
   sent_at: null,
   ...patch,
@@ -35,6 +38,7 @@ export const sendRow = (patch: Partial<SendRow> = {}): SendRow => ({
 /** A lead with nothing in the way: a work address, a topic, a mailbox, three approvals. */
 export function baseFacts(patch: FactsPatch = {}): Facts {
   const base: Facts = {
+    send_snapshot: 'fake-snapshot',
     session: {
       id: '11111111-1111-4111-8111-111111111111',
       user_id: '22222222-2222-4222-8222-222222222222',
@@ -88,7 +92,12 @@ export function baseFacts(patch: FactsPatch = {}): Facts {
       approved_count: 3,
       paused_at: null,
     },
-    mailbox: { provider: 'fake', address: 'sam@examplefleet.co.uk', status: 'connected' },
+    mailbox: {
+      id: '55555555-5555-4555-8555-555555555555',
+      provider: 'fake',
+      address: 'sam@examplefleet.co.uk',
+      status: 'connected',
+    },
     send: null,
     first: null,
   };

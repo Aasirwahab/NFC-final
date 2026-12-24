@@ -29,13 +29,11 @@ const callback = withRep(async (rep, request, context: Context) => {
   let result: ConnectResult;
   try {
     result = await finishConnect(rep.userId, provider, { code, state, cookie });
-  } catch (error) {
-    // The message is ours and names no code or token.
+  } catch {
     console.error(
       JSON.stringify({
         event: 'mailbox_connect_failed',
         provider,
-        error: error instanceof Error ? error.message : 'unknown',
       }),
     );
     return back('failed');

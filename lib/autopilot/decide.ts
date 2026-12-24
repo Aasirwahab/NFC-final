@@ -2,6 +2,7 @@ import { domainFromEmail, domainFromWebsite, companyWords } from '@/lib/enrich/d
 import { hasConversation } from '@/lib/domain/pitch';
 import { cardServesPage, isHeld } from '@/lib/domain/render-state';
 import { emailHref } from '@/lib/landing/contact-links';
+import { recipientKey, sameRecipient } from './message';
 import { APPROVALS_NEEDED, type Decision, type Facts, type SendKind } from './types';
 
 /**
@@ -126,7 +127,13 @@ export function decide(
   if (!talked) return hold('no_topic');
   const address = chooseAddress(session);
   if (!address) return hold('no_email');
-  if (!cleared.includes('doubtful_name') && nameIsDoubtful(session.prospect_name, address.email))
+  const firstRecipientMatches =
+    kind === 'nudge' &&
+    sameRecipient(f.first?.source_key ?? null, recipientKey(session.prospect_name, address.email));
+  if (kind === 'nudge' && !firstRecipientMatches) return stop('recipient_changed');
+  const clearedForRecipient = (reason: string) =>
+    cleared.includes(reason) || (firstRecipientMatches && f.first?.cleared.includes(reason));
+  if (!clearedForRecipient('doubtful_name') && nameIsDoubtful(session.prospect_name, address.email))
     return hold('doubtful_name');
   if (!address.own) {
     const type = addressKind(address.email, {
@@ -135,8 +142,14 @@ export function decide(
       website: session.prospect_website,
     });
     if (type === 'personal') return hold('personal_address');
-    if (type === 'unknown' && !cleared.includes('unknown_address')) return hold('unknown_address');
+    if (type === 'unknown' && !clearedForRecipient('unknown_address'))
+      return hold('unknown_address');
   }
+  // The public form records consent. The saved notes corroborate the address, or the rep checks it.
+  const corroborated =
+    address.own && session.prospect_email?.trim().toLowerCase() === address.email.toLowerCase();
+  if (!corroborated && !clearedForRecipient('unconfirmed_address'))
+    return hold('unconfirmed_address');
   if (
     kind === 'first' &&
     (f.earlier_contact || f.handed_off) &&
@@ -151,6 +164,7 @@ export function decide(
     const said = Date.parse(send?.no_reply_confirmed_at ?? '');
     if (!(ctx.now - said < NO_REPLY_VALID_MS)) return hold('reply_unknown');
   }
-  if (settings.approved_count < APPROVALS_NEEDED && !ctx.approved) return hold('needs_approval');
+  if (!ctx.approved && (settings.approved_count < APPROVALS_NEEDED || send?.counted_approval))
+    return hold('needs_approval');
   return { action: 'send' };
 }

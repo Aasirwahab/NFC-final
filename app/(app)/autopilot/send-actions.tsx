@@ -26,13 +26,15 @@ function useAction(target: Target) {
     } catch (caught) {
       const code = caught instanceof ApiError ? caught.code : null;
       setError(
-        code === 'sending' || code === 'sent'
-          ? 'Too late. It has gone.'
-          : code === 'changed' || code === 'gone' || code === 'invalid'
-            ? 'This has changed. Look again.'
-            : caught instanceof NetworkError
-              ? caught.message
-              : "Couldn't save. Try again.",
+        code === 'sending'
+          ? 'The send has started.'
+          : code === 'sent'
+            ? 'It has already gone.'
+            : code === 'changed' || code === 'gone' || code === 'invalid'
+              ? 'This has changed. Look again.'
+              : caught instanceof NetworkError
+                ? caught.message
+                : "Couldn't save. Try again.",
       );
       if (code) router.refresh();
       return false;

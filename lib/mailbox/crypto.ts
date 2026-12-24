@@ -75,7 +75,7 @@ export function readOptOutToken(
 ): { userId: string; addressHash: string } | null {
   if (!/^[\w-]{86}$/.test(token)) return null;
   const raw = Buffer.from(token, 'base64url');
-  if (raw.length !== 48 + MAC_BYTES) return null;
+  if (raw.length !== 48 + MAC_BYTES || raw.toString('base64url') !== token) return null;
   const payload = raw.subarray(0, 48);
   const mac = createHmac('sha256', derive(secret, 'opt-out')).update(payload).digest();
   if (!timingSafeEqual(mac.subarray(0, MAC_BYTES), raw.subarray(48))) return null;

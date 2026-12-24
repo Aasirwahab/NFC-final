@@ -26,6 +26,8 @@ export function needCopy(reason: string, sessionId: string): NeedCopy {
       };
     case 'unknown_address':
       return { text: 'Work or personal email?', button: "It's work", action: 'clear' };
+    case 'unconfirmed_address':
+      return { text: 'Confirm their email', button: 'Confirm', action: 'clear' };
     case 'earlier_contact':
       return { text: 'You may have written before', button: 'Send anyway', action: 'clear' };
     case 'page_review':
@@ -62,6 +64,7 @@ export const stoppedText: Record<string, string> = {
   booked: 'They booked',
   opted_out: 'They asked for no more emails',
   bounced: 'Their address bounced',
+  recipient_changed: 'Recipient details changed',
   sent_by_hand: 'You wrote yourself',
   met_in_person: 'Met in person',
 };

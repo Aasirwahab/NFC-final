@@ -45,6 +45,11 @@ const request = (body: unknown = {}, method = 'POST', origin = 'https://app.exam
     headers: { origin, 'content-type': 'application/json' },
     ...(method === 'GET' ? {} : { body: JSON.stringify(body) }),
   });
+const oneClick = (value = 'One-Click') =>
+  new Request('https://app.example/x', {
+    method: 'POST',
+    body: new URLSearchParams({ 'List-Unsubscribe': value }),
+  });
 const provider = { params: Promise.resolve({ provider: 'google' }) };
 const token = (value: string) => ({ params: Promise.resolve({ token: value }) });
 
@@ -83,11 +88,11 @@ describe('switched off', () => {
   it('leaves the way out of an email already sent, and nothing without its token', async () => {
     m.env.AUTOPILOT_ENABLED = false;
     const valid = optOutToken(key, rep, 'ab'.repeat(32));
-    expect((await unsubscribe.POST(request(), token(valid))).status).toBe(204);
+    expect((await unsubscribe.POST(oneClick(), token(valid))).status).toBe(204);
     expect(m.optOut).toHaveBeenCalledExactlyOnceWith(rep, 'ab'.repeat(32));
-    expect((await unsubscribe.POST(request(), token('A'.repeat(86)))).status).toBe(404);
+    expect((await unsubscribe.POST(oneClick(), token('A'.repeat(86)))).status).toBe(404);
     m.env.AUTOPILOT_SECRET_KEY = undefined;
-    expect((await unsubscribe.POST(request(), token(valid))).status).toBe(404);
+    expect((await unsubscribe.POST(oneClick(), token(valid))).status).toBe(404);
     expect(m.optOut).toHaveBeenCalledOnce();
   });
 });
@@ -98,6 +103,18 @@ describe('switched on', () => {
     const response = await unsubscribe.GET(request(null, 'GET'), token(valid));
     expect(response.headers.get('location')).toBe(`https://app.example/u/${valid}`);
     expect(m.optOut).not.toHaveBeenCalled();
+  });
+
+  it('only honors the one-click POST field, including from multipart email clients', async () => {
+    const valid = optOutToken(key, rep, 'ab'.repeat(32));
+    for (const wrong of [request(), oneClick('Preview')])
+      expect((await unsubscribe.POST(wrong, token(valid))).status).toBe(400);
+    expect(m.optOut).not.toHaveBeenCalled();
+    const form = new FormData();
+    form.set('List-Unsubscribe', 'One-Click');
+    const post = new Request('https://app.example/x', { method: 'POST', body: form });
+    expect((await unsubscribe.POST(post, token(valid))).status).toBe(204);
+    expect(m.optOut).toHaveBeenCalledOnce();
   });
 
   it('needs a signed-in rep and our own page', async () => {
@@ -152,4 +169,22 @@ describe('switched on', () => {
     m.providers.mockReturnValue(['fake']);
     expect((await mailbox.POST(request())).status).toBe(200);
   });
+});
+
+it('keeps OAuth codes and unsubscribe tokens out of Next request logs', async () => {
+  const { default: config } = await import('@/next.config');
+  const incoming = config.logging && config.logging.incomingRequests;
+  const ignore = typeof incoming === 'object' ? (incoming.ignore ?? []) : [];
+  for (const path of [
+    '/api/autopilot/mailbox/google/callback?code=fake-code',
+    '/api/autopilot/mailbox/microsoft/callback?code=fake-code',
+    '/u/fake-token',
+    '/api/autopilot/unsubscribe/fake-token',
+  ]) {
+    expect(
+      ignore.some((pattern) => pattern.test(path)),
+      path,
+    ).toBe(true);
+  }
+  expect(ignore.some((pattern) => pattern.test('/dashboard'))).toBe(false);
 });

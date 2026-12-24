@@ -7,7 +7,7 @@
  * carries a reason only: never the address called, a token, a message or an answer.
  */
 
-export const MAIL_HOSTS: ReadonlySet<string> = new Set([
+const MAIL_HOSTS = new Set([
   'oauth2.googleapis.com',
   'gmail.googleapis.com',
   'login.microsoftonline.com',
@@ -36,26 +36,38 @@ export class MailApiError extends Error {
 
 /** Any status is an answer. Throws only when there was none. */
 export const callMailApi: MailApi = async (request) => {
-  const url = new URL(request.url);
-  if (url.protocol !== 'https:' || url.port || !MAIL_HOSTS.has(url.hostname)) {
+  const url = URL.parse(request.url);
+  if (
+    !url ||
+    url.protocol !== 'https:' ||
+    url.port ||
+    url.username ||
+    url.password ||
+    !MAIL_HOSTS.has(url.hostname)
+  ) {
     throw new MailApiError('host_not_allowed', 'not an allowed mail API host');
   }
+  let signal: AbortSignal | undefined;
   try {
+    signal = AbortSignal.timeout(request.timeoutMs);
     const response = await fetch(url, {
       method: request.method,
       headers: request.headers,
       body: request.body,
-      signal: AbortSignal.timeout(request.timeoutMs),
+      signal,
       cache: 'no-store',
       redirect: 'error',
     });
+    if (response.redirected || [301, 302, 303, 307, 308].includes(response.status)) {
+      throw new MailApiError('network', 'network error');
+    }
     const text = await response.text();
     return { status: response.status, json: parse(text) };
-  } catch (error) {
-    const timedOut = error instanceof Error && error.name === 'TimeoutError';
+  } catch {
+    const timedOut = signal?.aborted === true;
     throw new MailApiError(
       timedOut ? 'timeout' : 'network',
-      timedOut ? `no answer within ${request.timeoutMs}ms` : 'network error',
+      timedOut ? 'mail API timed out' : 'network error',
     );
   }
 };

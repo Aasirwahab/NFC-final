@@ -12,6 +12,7 @@ export const HOLD_REASONS = [
   'doubtful_name',
   'personal_address',
   'unknown_address',
+  'unconfirmed_address',
   'earlier_contact',
   'page_review',
   'mailbox',
@@ -29,7 +30,8 @@ export type StopReason =
   | 'booked'
   | 'met_in_person'
   | 'sent_by_hand'
-  | 'no_first';
+  | 'no_first'
+  | 'recipient_changed';
 
 export type Decision =
   | { action: 'send' }
@@ -37,7 +39,12 @@ export type Decision =
   | { action: 'stop'; reason: StopReason };
 
 /** Doubts a rep may settle with one tap. The rest need the missing thing itself. */
-export const CLEARABLE = ['doubtful_name', 'unknown_address', 'earlier_contact'] as const;
+export const CLEARABLE = [
+  'doubtful_name',
+  'unknown_address',
+  'unconfirmed_address',
+  'earlier_contact',
+] as const;
 
 /** Sends the rep approves by hand before any goes by itself. */
 export const APPROVALS_NEEDED = 3;
@@ -53,22 +60,26 @@ export type SendRow = {
   due_at: string | null;
   subject: string | null;
   body: string | null;
+  to_email: string | null;
   to_hash: string | null;
   source_key: string | null;
   edited_at: string | null;
   approved_at: string | null;
+  counted_approval: boolean;
   rep_hold: boolean;
   cleared: string[];
   no_reply_confirmed_at: string | null;
   version: number;
   idempotency_key: string;
   provider_message_id: string | null;
+  attempt_id: string | null;
   sending_at: string | null;
   sent_at: string | null;
 };
 
 /** What `autopilot_facts` returns (supabase/migrations/20261224100000_autopilot.sql). */
 export type Facts = {
+  send_snapshot: string;
   session: {
     id: string;
     user_id: string;
@@ -122,7 +133,7 @@ export type Facts = {
     approved_count: number;
     paused_at: string | null;
   } | null;
-  mailbox: { provider: string; address: string; status: string } | null;
+  mailbox: { id: string; provider: string; address: string; status: string } | null;
   send: SendRow | null;
   first: SendRow | null;
 };

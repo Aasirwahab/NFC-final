@@ -12,6 +12,7 @@ export type SendItem = {
   sessionId: string;
   kind: SendKind;
   name: string;
+  email: string | null;
   version: number;
   dueAt: number | null;
   subject: string;
@@ -35,6 +36,7 @@ type Row = {
   version: number;
   subject: string | null;
   body: string | null;
+  to_email: string | null;
   sessions: { prospect_name: string | null; prospect_company: string | null };
 };
 
@@ -51,6 +53,7 @@ export function sortSends(rows: Row[], now: number): { upcoming: SendItem[]; nee
       sessionId: row.session_id,
       kind: row.kind as SendKind,
       name: leadLabel(row.sessions),
+      email: row.to_email,
       version: row.version,
       dueAt,
       subject: row.subject ?? '',
@@ -89,7 +92,7 @@ export async function listSends(userId: string, now: number) {
     await serviceClient()
       .from('autopilot_sends')
       .select(
-        'session_id, kind, state, reason, due_at, version, subject, body, sessions!inner(prospect_name, prospect_company)',
+        'session_id, kind, state, reason, due_at, version, subject, body, to_email, sessions!inner(prospect_name, prospect_company)',
       )
       .eq('user_id', userId)
       .in('state', ['planned', 'held', 'failed'])
@@ -101,6 +104,27 @@ export async function listSends(userId: string, now: number) {
       .returns<Row[]>(),
   );
   return sortSends(rows, now);
+}
+
+export async function plannedAutopilotSessions(userId: string): Promise<string[]> {
+  if (!(await getAutopilotSettings(userId))?.enabled) return [];
+  const ids = new Set<string>();
+  const pageSize = 500;
+  let after: string | undefined;
+  for (;;) {
+    let read = serviceClient()
+      .from('autopilot_sends')
+      .select('id, session_id')
+      .eq('user_id', userId)
+      .in('state', ['planned', 'sending'])
+      .order('id')
+      .limit(pageSize);
+    if (after) read = read.gt('id', after);
+    const rows = readMany('autopilot plans read', await read);
+    for (const row of rows) ids.add(row.session_id);
+    if (rows.length < pageSize) return [...ids];
+    after = rows.at(-1)!.id;
+  }
 }
 
 export type Results = { sent: number; replied: number; booked: number };
@@ -174,6 +198,7 @@ export type LeadSend = {
   dueAt: number | null;
   sentAt: number | null;
   version: number;
+  email: string | null;
 };
 
 /** The latest message of one lead. */
@@ -182,7 +207,7 @@ export async function leadSend(userId: string, sessionId: string): Promise<LeadS
     'autopilot lead read',
     await serviceClient()
       .from('autopilot_sends')
-      .select('kind, state, reason, due_at, sent_at, version')
+      .select('kind, state, reason, due_at, sent_at, version, to_email')
       .eq('user_id', userId)
       .eq('session_id', sessionId),
   );
@@ -195,6 +220,7 @@ export async function leadSend(userId: string, sessionId: string): Promise<LeadS
         dueAt: row.due_at ? Date.parse(row.due_at) : null,
         sentAt: row.sent_at ? Date.parse(row.sent_at) : null,
         version: row.version,
+        email: row.to_email,
       }
     : null;
 }

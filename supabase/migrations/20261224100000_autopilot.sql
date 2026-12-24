@@ -10,8 +10,8 @@
 -- drop function if exists public.autopilot_save_settings(uuid, boolean, integer, boolean);
 -- drop function if exists public.autopilot_replan(uuid, text[]);
 -- drop function if exists public.autopilot_rep_action(uuid, uuid, text, text, integer, text, text);
--- drop function if exists public.autopilot_finish(uuid, uuid, text, text);
--- drop function if exists public.autopilot_claim_send(uuid, uuid, integer, integer, text);
+-- drop function if exists public.autopilot_finish(uuid, uuid, uuid, text, text);
+-- drop function if exists public.autopilot_claim_send(uuid, uuid, integer, integer, text, uuid, text, uuid, boolean, text);
 -- drop function if exists public.autopilot_save_plan(uuid, uuid, text, integer, integer, text, text,
 --   timestamptz, text, text, text, text, boolean, boolean);
 -- drop function if exists public.autopilot_facts(uuid, uuid, text);
@@ -66,6 +66,7 @@ create table public.autopilot_settings (
 
 create table public.mailbox_connections (
   user_id              uuid primary key references auth.users(id) on delete cascade,
+  connection_id        uuid not null default gen_random_uuid(),
   provider             text not null check (provider in ('google', 'microsoft', 'fake')),
   address              text not null check (char_length(address) between 3 and 254),
   status               text not null default 'connected'
@@ -98,11 +99,13 @@ create table public.autopilot_sends (
   due_at                timestamptz,
   subject               text check (char_length(subject) <= 200),
   body                  text check (char_length(body) <= 4000),
+  to_email              text check (char_length(to_email) <= 254),
   to_hash               text check (to_hash ~ '^[0-9a-f]{64}$'),
   -- What the text was written from; a different key at send time means "write it again".
   source_key            text,
   edited_at             timestamptz,
   approved_at           timestamptz,
+  counted_approval      boolean not null default false,
   rep_hold              boolean not null default false,
   -- Doubts the rep has settled for this address ("It's a work email").
   cleared               text[] not null default '{}',
@@ -112,6 +115,9 @@ create table public.autopilot_sends (
   idempotency_key       uuid not null default gen_random_uuid() unique,
   provider_message_id   text,
   sending_at            timestamptz,
+  attempt_id            uuid,
+  dispatched_at         timestamptz,
+  sending_connection_id uuid,
   sent_at               timestamptz,
   created_at            timestamptz not null default now(),
   updated_at            timestamptz not null default now(),
@@ -217,7 +223,7 @@ as $fn$
           jsonb_build_object('session_id', p_session_id, 'kind', p_kind), p_at);
 $fn$;
 
--- Ends everything still waiting for this lead. A message already leaving is not touched.
+-- Ends everything waiting for this lead up to the dispatch decision.
 create function public.autopilot_stop(p_session_id uuid, p_reason text)
 returns void
 language sql
@@ -225,7 +231,8 @@ set search_path = public, pg_temp
 as $fn$
   update public.autopilot_sends
      set state = 'stopped', reason = p_reason, version = version + 1
-   where session_id = p_session_id and state in ('planned', 'held', 'failed');
+   where session_id = p_session_id and
+         (state in ('planned', 'held', 'failed') or (state = 'sending' and dispatched_at is null));
 $fn$;
 
 -- Records an outcome, but only for a lead Autopilot has written to.
@@ -258,10 +265,17 @@ as $fn$
     select array_remove(array[
              public.autopilot_address_hash(p_user_id, s.prospect_email),
              public.autopilot_address_hash(p_user_id, s.prospect_submitted_email)], null) as hashes,
-           array_remove(array[lower(btrim(s.prospect_email)),
-                              lower(btrim(s.prospect_submitted_email))], null) as emails
+           array_remove(array[nullif(lower(btrim(s.prospect_email)), ''),
+                              nullif(lower(btrim(s.prospect_submitted_email)), '')], null) as emails
       from s
-  )
+  ), same_address as (
+    select o.id, o.followup_outcome
+      from s cross join addresses a
+      join public.sessions o on o.user_id = p_user_id
+     where o.id <> s.id and o.status = 'active' and o.erasure_requested_at is null
+       and (lower(btrim(o.prospect_email)) = any(a.emails)
+            or lower(btrim(o.prospect_submitted_email)) = any(a.emails))
+  ), facts as (
   select jsonb_build_object(
     'session', jsonb_build_object(
       'id', s.id, 'user_id', s.user_id, 'status', s.status,
@@ -284,9 +298,11 @@ as $fn$
       'followup_sent_at', s.followup_sent_at,
       'followup_outcome', s.followup_outcome),
     'booked', exists (select 1 from public.bookings b
-                       where b.session_id = s.id and b.status in ('confirmed', 'rescheduled')),
+                       where b.status in ('confirmed', 'rescheduled')
+                         and (b.session_id = s.id or b.session_id in (select id from same_address))),
     'asked', exists (select 1 from public.prospect_requests r
-                      where r.session_id = s.id and r.status in ('open', 'done')),
+                      where r.session_id = s.id and r.status in ('open', 'done'))
+             or exists (select 1 from same_address where followup_outcome = 'replied'),
     'do_not_contact', (select d.reason from public.do_not_contact d
                         where d.user_id = p_user_id and d.address_hash = any(a.hashes)
                         order by d.reason desc limit 1),
@@ -297,7 +313,8 @@ as $fn$
     'earlier_contact', exists (
         select 1 from public.autopilot_sends o
          where o.user_id = p_user_id and o.session_id <> s.id and o.to_hash = any(a.hashes)
-           and (o.state in ('sending', 'sent') or o.reason = 'unsure'))
+           and (o.state in ('sending', 'sent')
+                or (o.dispatched_at is not null and o.sending_at is not null)))
       or exists (
         select 1 from public.sessions o
          where o.user_id = p_user_id and o.id <> s.id
@@ -321,15 +338,20 @@ as $fn$
                           'send_minute', t.send_minute, 'approved_count', t.approved_count,
                           'paused_at', t.paused_at)
                    from public.autopilot_settings t where t.user_id = p_user_id),
-    'mailbox', (select jsonb_build_object('provider', m.provider, 'address', m.address, 'status', m.status)
+    'mailbox', (select jsonb_build_object('id', m.connection_id, 'provider', m.provider,
+                         'address', m.address, 'status', m.status)
                   from public.mailbox_connections m where m.user_id = p_user_id),
     'send', (select to_jsonb(x) from public.autopilot_sends x
               where x.session_id = s.id and x.kind = p_kind),
     'first', case when p_kind = 'nudge' then
                (select to_jsonb(x) from public.autopilot_sends x
                  where x.session_id = s.id and x.kind = 'first') end
+  ) as data
+  from s cross join addresses a
   )
-  from s cross join addresses a;
+  select data || jsonb_build_object(
+    'send_snapshot', encode(sha256(convert_to((data - 'send')::text, 'UTF8')), 'hex'))
+    from facts;
 $fn$;
 
 -- ------------------------------------------------------------------ plan
@@ -382,14 +404,14 @@ begin
            -- What the rep settled was about that name and address (the key's first part), not new ones.
            cleared = case when split_part(source_key, '.', 1) = split_part(p_source_key, '.', 1)
                           then cleared else '{}' end,
-           to_hash = v_hash, source_key = p_source_key, version = version + 1
+           to_email = p_to_email, to_hash = v_hash, source_key = p_source_key, version = version + 1
      where id = v_row.id
     returning * into v_row;
   else
     if p_expected_version is not null then return null; end if;
     insert into public.autopilot_sends
-      (session_id, user_id, kind, state, reason, due_at, subject, body, to_hash, source_key)
-    values (p_session_id, p_user_id, p_kind, p_state, p_reason, p_due_at, p_subject, p_body, v_hash,
+      (session_id, user_id, kind, state, reason, due_at, subject, body, to_email, to_hash, source_key)
+    values (p_session_id, p_user_id, p_kind, p_state, p_reason, p_due_at, p_subject, p_body, p_to_email, v_hash,
             p_source_key)
     returning * into v_row;
   end if;
@@ -404,14 +426,19 @@ end $fn$;
 
 -- ------------------------------------------------------------------ claim and finish
 
--- The last check before a message leaves, and the only way it can. Everything the database knows is
--- read again under the locks, then the row moves to 'sending'. 'claimed', or why not.
+-- Reserve a planned send or authorize its reserved attempt for dispatch. Both calls recheck the
+-- lead and the mailbox under the locks. Stop and closing signals can still cancel a reservation.
 create function public.autopilot_claim_send(
   p_send_id          uuid,
   p_user_id          uuid,
   p_version          integer,
   p_details_revision integer,
-  p_to_email         text
+  p_to_email         text,
+  p_connection_id    uuid,
+  p_from_email       text,
+  p_attempt_id       uuid,
+  p_dispatch         boolean,
+  p_send_snapshot    text
 ) returns text
 language plpgsql
 security definer
@@ -425,7 +452,7 @@ declare
   v_hash text := public.autopilot_address_hash(p_user_id, p_to_email);
 begin
   select session_id into v_sid from public.autopilot_sends where id = p_send_id and user_id = p_user_id;
-  if v_sid is null then return 'gone'; end if;
+  if v_sid is null or p_attempt_id is null then return 'gone'; end if;
   perform public.lock_session_tree(v_sid); -- advisory locks before any row lock
   v_session := public.followup_own_session(v_sid, p_user_id);
   if v_session.id is null then return 'gone'; end if;
@@ -433,23 +460,41 @@ begin
 
   select * into v_send from public.autopilot_sends where id = p_send_id for update;
   if not found then return 'gone'; end if;
-  if v_send.state <> 'planned' then return 'not_planned'; end if;
+  if p_dispatch then
+    if v_send.state <> 'sending' or v_send.attempt_id is distinct from p_attempt_id
+       or v_send.dispatched_at is not null then return 'not_planned'; end if;
+  elsif v_send.state <> 'planned' then
+    return 'not_planned';
+  end if;
   if v_send.version <> p_version or v_session.details_revision <> p_details_revision then
     return 'changed';
   end if;
   if v_send.due_at > now() then return 'not_due'; end if;
-  -- The address must still be the one planned for, and still be on the lead.
-  if v_hash is null or v_hash <> v_send.to_hash
-     or (lower(btrim(p_to_email)) is distinct from lower(btrim(v_session.prospect_email))
-         and lower(btrim(p_to_email)) is distinct from lower(btrim(v_session.prospect_submitted_email)))
+  -- Recheck address provenance as well as the value. Consent can change without a details edit.
+  if v_hash is null or v_hash is distinct from v_send.to_hash then return 'changed'; end if;
+  if lower(btrim(p_to_email)) is distinct from lower(btrim(v_session.prospect_email))
+     and (v_session.prospect_consent_at is null
+          or lower(btrim(p_to_email)) is distinct from lower(btrim(v_session.prospect_submitted_email)))
+  then return 'changed'; end if;
+  if not coalesce(
+      v_session.prospect_consent_at is not null
+      and lower(btrim(p_to_email)) = lower(btrim(v_session.prospect_submitted_email))
+      and lower(btrim(p_to_email)) = lower(btrim(v_session.prospect_email)), false)
+     and not ('unconfirmed_address' = any(v_send.cleared) or exists (
+       select 1 from public.autopilot_sends
+        where session_id = v_sid and v_send.kind = 'nudge' and kind = 'first'
+          and state = 'sent' and to_hash = v_hash and 'unconfirmed_address' = any(cleared)))
   then return 'changed'; end if;
 
   select * into v_settings from public.autopilot_settings where user_id = p_user_id for share;
   if not found or not v_settings.enabled or v_settings.paused_at is not null then return 'off'; end if;
-  if v_send.approved_at is null and v_settings.approved_count < 3 then return 'needs_approval'; end if;
+  if v_send.approved_at is null and (v_settings.approved_count < 3 or v_send.counted_approval)
+  then return 'needs_approval'; end if;
   if v_send.rep_hold then return 'changed'; end if;
-  if not exists (select 1 from public.mailbox_connections
-                  where user_id = p_user_id and status = 'connected') then return 'mailbox'; end if;
+  perform 1 from public.mailbox_connections
+   where user_id = p_user_id and connection_id = p_connection_id and address = p_from_email
+     and status = 'connected' for share;
+  if not found then return 'mailbox'; end if;
 
   if public.followup_lead_closed(v_sid) or v_session.followup_outcome is not null
      or exists (select 1 from public.prospect_requests
@@ -467,10 +512,22 @@ begin
   if v_send.kind = 'first' and not ('earlier_contact' = any(v_send.cleared)) and exists (
     select 1 from public.autopilot_sends
      where user_id = p_user_id and session_id <> v_sid and to_hash = v_hash
-       and (state in ('sending', 'sent') or reason = 'unsure'))
+       and (state in ('sending', 'sent') or (dispatched_at is not null and sending_at is not null)))
   then return 'earlier_contact'; end if;
 
-  update public.autopilot_sends set state = 'sending', sending_at = now() where id = p_send_id;
+  -- Compare every input to the worker's decision. The send row itself is guarded by its
+  -- version and attempt ID and is excluded because reserving it is an expected change.
+  if (public.autopilot_facts(v_sid, p_user_id, v_send.kind)->>'send_snapshot')
+       is distinct from p_send_snapshot then return 'changed'; end if;
+
+  if p_dispatch then
+    update public.autopilot_sends set dispatched_at = now() where id = p_send_id;
+    return 'dispatched';
+  end if;
+  update public.autopilot_sends
+     set state = 'sending', sending_at = now(), attempt_id = p_attempt_id,
+         dispatched_at = null, sending_connection_id = p_connection_id
+   where id = p_send_id;
   return 'claimed';
 end $fn$;
 
@@ -481,7 +538,7 @@ end $fn$;
 --   unsure    it may have left. Never sent again; the rep looks in their Sent folder.
 --   mailbox   the mailbox no longer lets us in: certainly not sent.
 create function public.autopilot_finish(
-  p_send_id uuid, p_user_id uuid, p_outcome text, p_provider_message_id text default null
+  p_send_id uuid, p_user_id uuid, p_attempt_id uuid, p_outcome text, p_provider_message_id text default null
 ) returns boolean
 language plpgsql
 security definer
@@ -508,12 +565,13 @@ begin
          sent_at = case when p_outcome = 'sent' then now() end,
          sending_at = case when p_outcome in ('sent', 'unsure') then sending_at end,
          provider_message_id = coalesce(p_provider_message_id, provider_message_id)
-   where id = p_send_id and state = 'sending'
+   where id = p_send_id and state = 'sending' and attempt_id is not distinct from p_attempt_id
   returning * into v_send;
   if not found then return false; end if;
 
   if p_outcome = 'mailbox' then
-    update public.mailbox_connections set status = 'disconnected' where user_id = p_user_id;
+    update public.mailbox_connections set status = 'disconnected'
+     where user_id = p_user_id and connection_id = v_send.sending_connection_id;
   end if;
 
   -- The lead closed while the message was leaving: nothing may wait on it any more.
@@ -577,7 +635,9 @@ begin
     values (p_session_id, p_user_id, 'first', 'held', 'rep_hold', true);
     return 'ok';
   end if;
-  if v_row.state in ('sending', 'sent') then return v_row.state; end if;
+  if v_row.state = 'sent' or (
+    v_row.state = 'sending' and (v_row.dispatched_at is not null or p_action not in ('stop', 'hold'))
+  ) then return v_row.state; end if;
   if v_row.state = 'stopped' then return 'gone'; end if;
   -- Stop and Hold always work. Anything that lets a message go needs what the rep was looking at.
   if p_action not in ('stop', 'hold') and p_version is distinct from v_row.version then
@@ -588,7 +648,7 @@ begin
     update public.autopilot_sends set state = 'stopped', reason = 'rep', version = version + 1
      where id = v_row.id;
     v_plan := false;
-  elsif p_action = 'hold' and v_row.state in ('planned', 'held') then
+  elsif p_action = 'hold' and v_row.state in ('planned', 'held', 'sending') then
     update public.autopilot_sends
        set state = 'held', reason = 'rep_hold', rep_hold = true, version = version + 1
      where id = v_row.id;
@@ -597,11 +657,15 @@ begin
     update public.autopilot_sends set rep_hold = false, reason = 'checking', version = version + 1
      where id = v_row.id;
   elsif p_action = 'approve' and v_row.state = 'held' and v_row.reason = 'needs_approval' then
-    update public.autopilot_sends set approved_at = now(), reason = 'checking', version = version + 1
+    update public.autopilot_sends
+       set approved_at = now(), counted_approval = true, reason = 'checking', version = version + 1
      where id = v_row.id;
-    update public.autopilot_settings set approved_count = approved_count + 1 where user_id = p_user_id;
+    if not v_row.counted_approval then
+      update public.autopilot_settings set approved_count = approved_count + 1
+       where user_id = p_user_id and approved_count < 3;
+    end if;
   elsif p_action = 'clear' and v_row.state = 'held'
-        and v_row.reason in ('doubtful_name', 'unknown_address', 'earlier_contact') then
+        and v_row.reason in ('doubtful_name', 'unknown_address', 'unconfirmed_address', 'earlier_contact') then
     update public.autopilot_sends
        set cleared = array_append(cleared, v_row.reason), reason = 'checking', version = version + 1
      where id = v_row.id;
@@ -630,7 +694,7 @@ begin
     -- Back through the same door a normal send uses.
     update public.autopilot_sends set state = 'sending', reason = null, version = version + 1
      where id = v_row.id;
-    perform public.autopilot_finish(v_row.id, p_user_id, 'sent');
+    perform public.autopilot_finish(v_row.id, p_user_id, v_row.attempt_id, 'sent');
     v_plan := false;
   else
     return 'invalid';
@@ -779,7 +843,8 @@ begin
    where id = any(v_ids) and followup_outcome is distinct from 'dropped';
   -- Sends the trigger cannot reach, for example on a voided lead.
   update public.autopilot_sends set state = 'stopped', reason = 'opted_out', version = version + 1
-   where user_id = p_user_id and to_hash = p_address_hash and state in ('planned', 'held', 'failed');
+   where user_id = p_user_id and to_hash = p_address_hash and
+         (state in ('planned', 'held', 'failed') or (state = 'sending' and dispatched_at is null));
   return true;
 end $fn$;
 
@@ -806,7 +871,8 @@ begin
   else
     if new.followup_sent_at is not null and old.followup_sent_at is null then
       update public.autopilot_sends set state = 'stopped', reason = 'sent_by_hand', version = version + 1
-       where session_id = new.id and kind = 'first' and state in ('planned', 'held', 'failed');
+       where session_id = new.id and kind = 'first' and
+             (state in ('planned', 'held', 'failed') or (state = 'sending' and dispatched_at is null));
     end if;
     if new.followup_sent_at is null and new.details_revision > 0
        and (new.details_revision, new.enrichment_status, new.rep_pitch, new.pitch_approved_revision,
@@ -877,8 +943,8 @@ revoke execute on function
   public.autopilot_facts(uuid, uuid, text),
   public.autopilot_save_plan(uuid, uuid, text, integer, integer, text, text, timestamptz, text, text,
     text, text, boolean, boolean),
-  public.autopilot_claim_send(uuid, uuid, integer, integer, text),
-  public.autopilot_finish(uuid, uuid, text, text),
+  public.autopilot_claim_send(uuid, uuid, integer, integer, text, uuid, text, uuid, boolean, text),
+  public.autopilot_finish(uuid, uuid, uuid, text, text),
   public.autopilot_rep_action(uuid, uuid, text, text, integer, text, text),
   public.autopilot_replan(uuid, text[]),
   public.autopilot_save_settings(uuid, boolean, integer, boolean),
@@ -891,8 +957,8 @@ grant execute on function
   public.autopilot_facts(uuid, uuid, text),
   public.autopilot_save_plan(uuid, uuid, text, integer, integer, text, text, timestamptz, text, text,
     text, text, boolean, boolean),
-  public.autopilot_claim_send(uuid, uuid, integer, integer, text),
-  public.autopilot_finish(uuid, uuid, text, text),
+  public.autopilot_claim_send(uuid, uuid, integer, integer, text, uuid, text, uuid, boolean, text),
+  public.autopilot_finish(uuid, uuid, uuid, text, text),
   public.autopilot_rep_action(uuid, uuid, text, text, integer, text, text),
   public.autopilot_replan(uuid, text[]),
   public.autopilot_save_settings(uuid, boolean, integer, boolean),
