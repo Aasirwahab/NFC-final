@@ -14,12 +14,12 @@ type NamedRpc = {
   rpc(
     name: string,
     args: Record<string, unknown>,
-  ): PromiseLike<{ data: unknown; error: { message: string } | null }>;
+  ): PromiseLike<{ data: unknown; error: { code: string } | null }>;
 };
 
 export async function autopilotRpc(name: string, args: Record<string, unknown>): Promise<unknown> {
   const { data, error } = await (serviceClient() as unknown as NamedRpc).rpc(name, args);
-  if (error) throw new Error(`${name} failed`);
+  if (error) throw new Error(`${name} failed`, { cause: error.code });
   return data;
 }
 

@@ -105,17 +105,22 @@ describe('a draft says only what the website says', () => {
     ).toEqual({});
   });
 
-  it.each(['elsewhere', 'earlier'])('drops an FAQ quote found %s', (location) => {
-    const question = 'How long does setup take?';
-    const quote = 'Most vans are fitted within a week of ordering.';
-    const draft = raw({ questions: [{ question, answer: quote, quote }] });
-    const faq = { ...pages[0]!, text: question };
-    const sources =
-      location === 'elsewhere'
-        ? [faq, { url: faq.url + 'pricing', text: quote }]
-        : [{ ...faq, text: `${quote} ${question}` }];
-    expect(checkSiteDraft(draft, sources)).toEqual({});
-  });
+  it.each(['elsewhere', 'earlier', 'after the next question'])(
+    'drops an FAQ quote found %s',
+    (location) => {
+      const question = 'How long does setup take?';
+      const quote = 'Most vans are fitted within a week of ordering.';
+      const draft = raw({ questions: [{ question, answer: quote, quote }] });
+      const faq = { ...pages[0]!, text: question };
+      const sources =
+        location === 'elsewhere'
+          ? [faq, { url: faq.url + 'pricing', text: quote }]
+          : location === 'earlier'
+            ? [{ ...faq, text: `${quote} ${question}` }]
+            : [{ ...faq, text: `${question} When do you ship? ${quote}` }];
+      expect(checkSiteDraft(draft, sources)).toEqual({});
+    },
+  );
 });
 
 describe('without a model', () => {
@@ -156,14 +161,14 @@ describe('reading a website', () => {
   it('copies an explicit offer and uses the actual example link without visiting it', async () => {
     const url = 'https://northwind.example/';
     const fetchPage = site(`<main><h1>Fleet tracking</h1><p>Find any van in seconds.</p>
-      <p>From £25 per van.</p><a href="/fleet-demo">Fleet tracking demo</a></main>`);
+      <p>£25</p><a href="/fleet-demo">Fleet tracking demo</a></main>`);
     const { language } = model(
       raw({
         offers: [
           {
             topic: 'Fleet tracking',
             headline: 'Find any van in seconds.',
-            price: 'From £25 per van.',
+            price: '£25',
             example: url + 'fleet-demo',
             page: url,
           },
@@ -178,7 +183,7 @@ describe('reading a website', () => {
             {
               topic: 'Fleet tracking',
               headline: 'Find any van in seconds.',
-              price: 'From £25 per van.',
+              price: '£25',
               example: url + 'fleet-demo',
             },
           ],
@@ -200,6 +205,19 @@ describe('reading a website', () => {
     ['$499/mo</p><div>Billed annually</div><p>', '$499/mo'],
     ['$499</p><p>off your first year', '$499'],
     ['Customers saved $499.', 'Customers saved $499.'],
+    ['$499 annual', '$499 annual'],
+    ['$499 per unit', '$499 per unit'],
+    ['$499 excludes tax', '$499 excludes tax'],
+    ['$499 plus a fee', '$499 plus a fee'],
+    ['$499</p><p>Credit card required', '$499'],
+    ['Intro offer</p><p>$499', '$499'],
+    ['$499 after the trial', '$499 after the trial'],
+    ['$499</p><p>There is a setup charge', '$499'],
+    ['$499 in revenue', '$499 in revenue'],
+    ['$499 raised', '$499 raised'],
+    ['$499 ROI', '$499 ROI'],
+    ['$499 cashback', '$499 cashback'],
+    ['$499</p><p>Valid if you join this week', '$499'],
   ])('drops %s when drafted as %s', async (stated, price) => {
     const url = pages[0]!.url;
     const { language } = model(
@@ -214,7 +232,23 @@ describe('reading a website', () => {
     ).resolves.toEqual({ status: 'empty', drafts: null });
   });
 
-  it('keeps a complete price with a separately stated billing condition', async () => {
+  it('drops a standalone figure when its heading labels it as revenue', async () => {
+    const url = pages[0]!.url;
+    const { language } = model(
+      raw({
+        offers: [{ topic: 'Revenue', price: '$499', headline: null, example: null, page: url }],
+      }),
+    );
+    await expect(
+      readCompanySite({
+        url,
+        fetchPage: site('<main><h2>Revenue</h2><p>$499</p></main>'),
+        model: async () => language,
+      }),
+    ).resolves.toEqual({ status: 'empty', drafts: null });
+  });
+
+  it('drops even a complete price with a separately stated billing condition', async () => {
     const url = pages[0]!.url;
     const price = '$499/mo Billed annually for the first year.';
     const { language } = model(
@@ -228,10 +262,26 @@ describe('reading a website', () => {
           <div><h2>Pro</h2><p>$999/mo</p></div>`),
         model: async () => language,
       }),
-    ).resolves.toEqual({
-      status: 'ready',
-      drafts: { offers: [{ topic: 'Starter', price, headline: '', example: '' }] },
-    });
+    ).resolves.toEqual({ status: 'empty', drafts: null });
+  });
+
+  it('drops an offer whose heading repeats beyond the first 24 sections', async () => {
+    const url = pages[0]!.url;
+    const { language } = model(
+      raw({
+        offers: [{ topic: 'Starter', price: '$499', headline: null, example: null, page: url }],
+      }),
+    );
+    const fillers = Array.from({ length: 23 }, (_, i) => `<h2>Offer ${i}</h2>`).join('');
+    await expect(
+      readCompanySite({
+        url,
+        fetchPage: site(
+          `<main><h2>Starter</h2><p>$499</p>${fillers}<h2>Starter</h2><p>$999</p></main>`,
+        ),
+        model: async () => language,
+      }),
+    ).resolves.toEqual({ status: 'empty', drafts: null });
   });
 
   it.each([

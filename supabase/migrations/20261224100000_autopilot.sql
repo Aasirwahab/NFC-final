@@ -4,7 +4,7 @@
 -- drop trigger if exists sessions_autopilot on public.sessions;
 -- drop function if exists public.autopilot_on_request(), public.autopilot_on_booking(),
 --   public.autopilot_on_session_change();
--- drop function if exists public.autopilot_opt_out(uuid, text);
+-- drop function if exists public.autopilot_opt_out(uuid, text, boolean);
 -- drop function if exists public.autopilot_record_signal(uuid, uuid, text);
 -- drop function if exists public.autopilot_set_due(uuid, timestamptz);
 -- drop function if exists public.autopilot_save_settings(uuid, boolean, integer, boolean);
@@ -15,7 +15,8 @@
 -- drop function if exists public.autopilot_save_plan(uuid, uuid, text, integer, integer, text, text,
 --   timestamptz, text, text, text, text, boolean, boolean);
 -- drop function if exists public.autopilot_facts(uuid, uuid, text);
--- drop function if exists public.autopilot_stop(uuid, text), public.autopilot_note(uuid, text);
+-- drop function if exists public.autopilot_rep_email(public.sessions);
+-- drop function if exists public.autopilot_stop(uuid, text, uuid), public.autopilot_note(uuid, text);
 -- drop function if exists public.autopilot_queue_plan(uuid, uuid, text, timestamptz);
 -- drop function if exists public.autopilot_lock_address(text);
 -- drop table if exists public.autopilot_events, public.autopilot_sends, public.do_not_contact,
@@ -224,7 +225,7 @@ as $fn$
 $fn$;
 
 -- Ends everything waiting for this lead up to the dispatch decision.
-create function public.autopilot_stop(p_session_id uuid, p_reason text)
+create function public.autopilot_stop(p_session_id uuid, p_reason text, p_keep_send_id uuid default null)
 returns void
 language sql
 set search_path = public, pg_temp
@@ -232,6 +233,7 @@ as $fn$
   update public.autopilot_sends
      set state = 'stopped', reason = p_reason, version = version + 1
    where session_id = p_session_id and
+         id is distinct from p_keep_send_id and
          (state in ('planned', 'held', 'failed') or (state = 'sending' and dispatched_at is null));
 $fn$;
 
@@ -250,6 +252,12 @@ $fn$;
 
 -- ------------------------------------------------------------------ facts
 
+-- The finder migration adds its accepted addresses as a fallback here.
+create function public.autopilot_rep_email(p_session public.sessions)
+returns text language sql stable set search_path = public, pg_temp as $$
+  select nullif(btrim(p_session.prospect_email), '');
+$$;
+
 -- Everything the decision needs, read in one statement. Null when the lead is not the rep's.
 -- The rep's typed notes are left out: only whether there is a conversation is reported.
 create function public.autopilot_facts(p_session_id uuid, p_user_id uuid, p_kind text)
@@ -260,12 +268,13 @@ security definer
 set search_path = public, pg_temp
 as $fn$
   with s as (
-    select * from public.sessions where id = p_session_id and user_id = p_user_id
+    select lead.*, public.autopilot_rep_email(lead) as rep_email
+    from public.sessions lead where id = p_session_id and user_id = p_user_id
   ), addresses as (
     select array_remove(array[
-             public.autopilot_address_hash(p_user_id, s.prospect_email),
+             public.autopilot_address_hash(p_user_id, s.rep_email),
              public.autopilot_address_hash(p_user_id, s.prospect_submitted_email)], null) as hashes,
-           array_remove(array[nullif(lower(btrim(s.prospect_email)), ''),
+           array_remove(array[lower(s.rep_email),
                               nullif(lower(btrim(s.prospect_submitted_email)), '')], null) as emails
       from s
   ), same_address as (
@@ -273,7 +282,7 @@ as $fn$
       from s cross join addresses a
       join public.sessions o on o.user_id = p_user_id
      where o.id <> s.id and o.status = 'active' and o.erasure_requested_at is null
-       and (lower(btrim(o.prospect_email)) = any(a.emails)
+       and (lower(public.autopilot_rep_email(o)) = any(a.emails)
             or lower(btrim(o.prospect_submitted_email)) = any(a.emails))
   ), facts as (
   select jsonb_build_object(
@@ -285,7 +294,7 @@ as $fn$
       'details_completed_at', s.details_completed_at,
       'prospect_name', s.prospect_name,
       'prospect_company', s.prospect_company,
-      'prospect_email', s.prospect_email,
+      'prospect_email', s.rep_email,
       'prospect_submitted_email', s.prospect_submitted_email,
       'prospect_consent_at', s.prospect_consent_at,
       'prospect_website', s.prospect_website,
@@ -322,7 +331,7 @@ as $fn$
            and (o.followup_sent_at is not null or o.followup_outcome is not null
                 or exists (select 1 from public.bookings b where b.session_id = o.id
                              and b.status in ('confirmed', 'rescheduled')))
-           and (lower(btrim(o.prospect_email)) = any(a.emails)
+           and (lower(public.autopilot_rep_email(o)) = any(a.emails)
                 or lower(btrim(o.prospect_submitted_email)) = any(a.emails))),
     'card', (select jsonb_build_object('code', c.code, 'status', c.status,
                       'written_at', c.written_at, 'verified_at', c.verified_at,
@@ -451,6 +460,7 @@ declare
   v_send public.autopilot_sends;
   v_settings public.autopilot_settings;
   v_hash text := public.autopilot_address_hash(p_user_id, p_to_email);
+  v_rep_email text;
 begin
   select session_id into v_sid from public.autopilot_sends where id = p_send_id and user_id = p_user_id;
   if v_sid is null or p_attempt_id is null then return 'gone'; end if;
@@ -473,7 +483,8 @@ begin
   if v_send.due_at > now() then return 'not_due'; end if;
   -- Recheck address provenance as well as the value. Consent can change without a details edit.
   if v_hash is null or v_hash is distinct from v_send.to_hash then return 'changed'; end if;
-  if lower(btrim(p_to_email)) is distinct from lower(btrim(v_session.prospect_email))
+  v_rep_email := public.autopilot_rep_email(v_session);
+  if lower(btrim(p_to_email)) is distinct from lower(v_rep_email)
      and (v_session.prospect_consent_at is null
           or lower(btrim(p_to_email)) is distinct from lower(btrim(v_session.prospect_submitted_email)))
   then return 'changed'; end if;
@@ -502,7 +513,7 @@ begin
                  where session_id = v_sid and status in ('open', 'done')) then return 'closed'; end if;
   if exists (select 1 from public.do_not_contact
               where user_id = p_user_id and address_hash in (
-                v_hash, public.autopilot_address_hash(p_user_id, v_session.prospect_email),
+                v_hash, public.autopilot_address_hash(p_user_id, v_rep_email),
                 public.autopilot_address_hash(p_user_id, v_session.prospect_submitted_email)))
   then return 'do_not_contact'; end if;
   if v_send.kind = 'first' and v_session.followup_sent_at is not null then return 'closed'; end if;
@@ -577,12 +588,15 @@ begin
   end if;
 
   v_closed := public.followup_lead_closed(v_sid)
+    or exists (select 1 from public.prospect_requests
+                where session_id = v_sid and status in ('open', 'done'))
     or exists (select 1 from public.sessions
                 where id = v_sid and (status <> 'active' or erasure_requested_at is not null
                                       or followup_outcome is not null));
   -- The lead closed while the message was leaving: nothing may wait on it any more.
   if v_send.state in ('planned', 'held', 'failed') and v_closed then
-    perform public.autopilot_stop(v_sid, 'closed');
+    -- An uncertain result already cannot retry. Keep the rep's ability to mark it sent.
+    perform public.autopilot_stop(v_sid, 'closed', case when p_outcome = 'unsure' then v_send.id end);
     return true;
   end if;
 
@@ -593,9 +607,7 @@ begin
       -- The row above is already 'sent', so the trigger below does not take this for a send by hand.
       update public.sessions set followup_sent_at = coalesce(followup_sent_at, now())
        where id = v_sid and status = 'active' and erasure_requested_at is null;
-      if not v_closed and not exists (
-        select 1 from public.prospect_requests where session_id = v_sid and status in ('open', 'done')
-      ) then
+      if not v_closed then
         -- Looked at early on the third day, so the nudge can go at that day's send time.
         perform public.autopilot_queue_plan(v_sid, p_user_id, 'nudge',
                                             now() + interval '3 days' - interval '4 hours');
@@ -814,7 +826,7 @@ end $fn$;
 
 -- The person asked not to be written to. Works from the address hash in their link, so it holds
 -- even when the lead has since been erased. Safe to repeat.
-create function public.autopilot_opt_out(p_user_id uuid, p_address_hash text)
+create function public.autopilot_opt_out(p_user_id uuid, p_address_hash text, p_address_only boolean default false)
 returns boolean
 language plpgsql
 security definer
@@ -824,39 +836,50 @@ declare
   v_id uuid;
   v_ids uuid[];
   v_cards uuid[];
+  v_locked_ids uuid[];
+  v_locked_cards uuid[];
 begin
-  select array_agg(s.id order by s.id), array_agg(s.card_id order by s.id)
-    into v_ids, v_cards
-    from public.sessions s
-     where s.user_id = p_user_id
-       and (public.autopilot_address_hash(p_user_id, s.prospect_email) = p_address_hash
-            or public.autopilot_address_hash(p_user_id, s.prospect_submitted_email) = p_address_hash
-            or exists (select 1 from public.autopilot_sends a
-                        where a.session_id = s.id and a.to_hash = p_address_hash));
+  if p_address_only then
+    -- The address-level stop is still authoritative if lead edits keep racing the retry.
+    perform public.autopilot_lock_address(p_address_hash);
+  else
+    for pass in 1..2 loop
+      select array_agg(s.id order by s.id), array_agg(s.card_id order by s.id)
+        into v_ids, v_cards
+        from public.sessions s
+         where s.user_id = p_user_id
+           and (public.autopilot_address_hash(p_user_id, public.autopilot_rep_email(s)) = p_address_hash
+                or public.autopilot_address_hash(p_user_id, s.prospect_submitted_email) = p_address_hash
+                or exists (select 1 from public.autopilot_sends a
+                            where a.session_id = s.id and a.to_hash = p_address_hash));
 
-  -- Lock all cards before any session, then check that no binding changed while we waited.
-  for v_id in
-    select distinct card_id from unnest(v_cards) as card(card_id)
-     where card_id is not null order by card_id
-  loop
-    perform public.lock_card(v_id);
-  end loop;
-  for v_id in select id from unnest(v_ids) as lead(id) order by id loop
-    perform public.lock_session(v_id);
-  end loop;
-  if exists (
-    select 1 from unnest(v_ids, v_cards) as lead(id, card_id)
-      join public.sessions s on s.id = lead.id
-     where s.card_id is distinct from lead.card_id
-  ) then
-    raise exception 'session_card_changed' using errcode = '40001';
+      if pass = 1 then
+        v_locked_ids := v_ids;
+        v_locked_cards := v_cards;
+        -- Lock every card before any lead, then the address both reads protect.
+        for v_id in
+          select distinct card_id from unnest(v_cards) as card(card_id)
+           where card_id is not null order by card_id
+        loop
+          perform public.lock_card(v_id);
+        end loop;
+        for v_id in select id from unnest(v_ids) as lead(id) order by id loop
+          perform public.lock_session(v_id);
+        end loop;
+        perform public.autopilot_lock_address(p_address_hash);
+      elsif v_ids is distinct from v_locked_ids then
+        raise exception 'opt_out_leads_changed' using errcode = '40001';
+      elsif v_cards is distinct from v_locked_cards then
+        raise exception 'session_card_changed' using errcode = '40001';
+      end if;
+    end loop;
   end if;
-  perform public.autopilot_lock_address(p_address_hash);
 
   if not exists (select 1 from auth.users where id = p_user_id) then return false; end if;
   insert into public.do_not_contact(user_id, address_hash, reason)
   values (p_user_id, p_address_hash, 'opted_out')
   on conflict (user_id, address_hash) do update set reason = 'opted_out';
+  if p_address_only then return true; end if;
   -- 'dropped' is the app's opt-out: it also closes the by-hand follow-up.
   update public.sessions set followup_outcome = 'dropped'
    where id = any(v_ids) and followup_outcome is distinct from 'dropped';
@@ -949,10 +972,11 @@ create trigger prospect_requests_autopilot
 -- ------------------------------------------------------------------ grants
 
 revoke execute on function
+  public.autopilot_rep_email(public.sessions),
   public.autopilot_address_hash(uuid, text),
   public.autopilot_lock_address(text),
   public.autopilot_queue_plan(uuid, uuid, text, timestamptz),
-  public.autopilot_stop(uuid, text),
+  public.autopilot_stop(uuid, text, uuid),
   public.autopilot_note(uuid, text),
   public.autopilot_on_session_change(),
   public.autopilot_on_booking(),
@@ -969,7 +993,7 @@ revoke execute on function
   public.autopilot_save_settings(uuid, boolean, integer, boolean),
   public.autopilot_set_due(uuid, timestamptz),
   public.autopilot_record_signal(uuid, uuid, text),
-  public.autopilot_opt_out(uuid, text)
+  public.autopilot_opt_out(uuid, text, boolean)
   from public, anon, authenticated;
 grant execute on function
   public.autopilot_address_hash(uuid, text),
@@ -983,5 +1007,5 @@ grant execute on function
   public.autopilot_save_settings(uuid, boolean, integer, boolean),
   public.autopilot_set_due(uuid, timestamptz),
   public.autopilot_record_signal(uuid, uuid, text),
-  public.autopilot_opt_out(uuid, text)
+  public.autopilot_opt_out(uuid, text, boolean)
   to service_role;

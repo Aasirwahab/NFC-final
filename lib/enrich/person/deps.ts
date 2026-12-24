@@ -188,7 +188,7 @@ export async function confirmLeadProfileName(
       .maybeSingle(),
     db
       .from('sessions')
-      .select('prospect_name, prospect_website, linkedin_url')
+      .select('prospect_name, prospect_company, prospect_website, linkedin_url')
       .eq('id', sessionId)
       .eq('user_id', userId)
       .eq('status', 'active')
@@ -212,16 +212,24 @@ export async function confirmLeadProfileName(
     .eq('linkedin_url', session.linkedin_url)
     .eq('status', 'active')
     .is('erasure_requested_at', null)
-    .select('id, prospect_name, prospect_website, details_revision, linkedin_url');
+    .select(
+      'id, prospect_name, prospect_company, prospect_website, details_revision, linkedin_url',
+    );
   if (uError) throw new Error(`profile confirm failed: ${uError.code}`);
   const confirmed = updated?.[0];
   if (!confirmed) return 'changed';
-  if (onConfirmed && confirmed.prospect_website === session.prospect_website && row.profile_name) {
+  if (
+    onConfirmed &&
+    row.profile_name &&
+    confirmed.prospect_company === session.prospect_company &&
+    confirmed.prospect_website === session.prospect_website
+  ) {
     const { data: saved, error: confirmationError } = await db
       .from('lead_profile')
       .update({
         finder_confirmation: [
           confirmed.prospect_name,
+          confirmed.prospect_company,
           confirmed.prospect_website,
           confirmed.linkedin_url,
         ],

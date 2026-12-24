@@ -30,7 +30,7 @@ const newPhone = '+44 20 7946 0001';
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.getSetup.mockResolvedValue({ site });
-  mocks.saveReading.mockResolvedValue(undefined);
+  mocks.saveReading.mockResolvedValue(true);
 });
 
 describe('saving the contact shown during setup', () => {
@@ -125,7 +125,7 @@ describe('keeping website drafts from Portfolio', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       const { result, upsert, insert } = save('Northwind', 'Setup takes a week.');
-      await expect(result).resolves.toEqual({ saved: true });
+      await expect(result).resolves.toEqual({ saved: true, warning: 'Drafts were not dismissed.' });
       expect(upsert).toHaveBeenCalledWith(
         expect.objectContaining({ website: site.url }),
         expect.anything(),
@@ -138,5 +138,13 @@ describe('keeping website drafts from Portfolio', () => {
     } finally {
       log.mockRestore();
     }
+  });
+
+  it('warns when the draft row changed before it could be dismissed', async () => {
+    mocks.saveReading.mockResolvedValue(false);
+    await expect(save('Northwind').result).resolves.toEqual({
+      saved: true,
+      warning: 'Drafts were not dismissed.',
+    });
   });
 });

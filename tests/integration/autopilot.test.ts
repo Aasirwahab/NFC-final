@@ -211,6 +211,47 @@ beforeEach(async () => {
 });
 
 describe('planning', () => {
+  it('uses a finder address only between acceptance and removal, including at dispatch', async () => {
+    const email = 'tom.smith@finder-example.test';
+    const website = 'https://finder-example.test';
+    const id = await meet(rep, { prospect_email: null, prospect_website: website });
+    const { details_revision: revision } = await one<{ details_revision: number }>(
+      'select details_revision from sessions where id=$1',
+      [id],
+    );
+    expect(
+      await one(
+        "select enqueue_email_finder($1,$2,$3,'Tom Smith',$4,'tom smith','finder-example.test') as queued",
+        [id, rep.userId, revision, website],
+      ),
+    ).toEqual({ queued: true });
+    const { id: job } = await one<{ id: string }>(
+      "update jobs set status='running', attempts=1 where session_id=$1 and type='email_finder' returning id",
+      [id],
+    );
+    const scope = [id, rep.userId, job];
+    await db.query('select finish_email_finder($1,$2,$3,1,$4,now())', [...scope, email]);
+    await rawPlan(id);
+    expect(await row(id)).toMatchObject({ state: 'held', reason: 'no_email', to_email: null });
+    await db.query('select review_found_email($1,$2,$3,true)', scope);
+    await plan(id);
+    expect(await row(id)).toMatchObject({ state: 'planned', to_email: email });
+    await dueNow(id);
+    const deps = makeDeps({
+      store: {
+        ...store,
+        claim: async (args) => {
+          if (args.dispatch) await db.query('select review_found_email($1,$2,$3,false)', scope);
+          return store.claim(args);
+        },
+      },
+    });
+    await send(id, 'first', deps);
+    expect(mails()).toBe(0);
+    await rawPlan(id);
+    expect(await row(id)).toMatchObject({ state: 'held', reason: 'no_email', to_email: null });
+  });
+
   it('plans on save for an address the person gave themselves', async () => {
     const id = await meet();
     await db.query(
@@ -356,6 +397,40 @@ describe('planning', () => {
     expect(mails()).toBe(1);
   });
 });
+
+it.each([
+  ['open', 'not_sent'],
+  ['done', 'mailbox'],
+  ['open', 'refused'],
+  ['done', 'unsure'],
+] as const)(
+  'stops the send when a %s request arrives before the %s result',
+  async (status, outcome) => {
+    const id = await meet();
+    await plan(id);
+    const attempt = crypto.randomUUID();
+    await db.query(
+      "update autopilot_sends set state='sending', sending_at=now(), dispatched_at=now(), attempt_id=$2 where session_id=$1",
+      [id, attempt],
+    );
+    await db.query(
+      `insert into prospect_requests(session_id, kind, channel, contact_value, consent_version, requester_token_hash, status, done_at)
+     values ($1, 'details', 'email', 'tom@example.test', 'v1', repeat('a',64), $2, case when $2='done' then now() end)`,
+      [id, status],
+    );
+    await db.query(
+      "insert into autopilot_sends(session_id,user_id,kind,state,reason) values ($1,$2,'nudge','held','reply_unknown')",
+      [id, rep.userId],
+    );
+    expect(await store.finish((await row(id)).id, rep.userId, attempt, outcome)).toBe(true);
+    expect(await row(id)).toMatchObject(
+      outcome === 'unsure'
+        ? { state: 'failed', reason: 'unsure' }
+        : { state: 'stopped', reason: 'closed' },
+    );
+    expect(await row(id, 'nudge')).toMatchObject({ state: 'stopped', reason: 'closed' });
+  },
+);
 
 describe('sending', () => {
   it.each(['a booking', 'an erasure request'])(
@@ -1274,6 +1349,40 @@ describe('the way out', () => {
       await db.exec('rollback');
     }
   });
+
+  it.each(['joins', 'leaves'])(
+    'retries when a lead %s the address set while locks are taken',
+    async (change) => {
+      const email = 'tom.match.race@buildrite.co.uk';
+      const first = await meet(rep, { prospect_email: email });
+      const second = await meet(rep, { prospect_email: change === 'leaves' ? email : null });
+      await db.exec('begin');
+      try {
+        await db.query(
+          "select set_config('test.moved_lead', $1, true), set_config('test.new_email', $2, true)",
+          [second, change === 'joins' ? email : 'moved@buildrite.co.uk'],
+        );
+        await db.exec(`
+        create or replace function public.lock_session(p_session_id uuid) returns void
+        language sql as $$
+          update public.sessions set prospect_email = current_setting('test.new_email')
+          where id = current_setting('test.moved_lead')::uuid
+        $$;
+      `);
+        await expect(
+          db.query('select public.autopilot_opt_out($1, public.autopilot_address_hash($1, $2))', [
+            rep.userId,
+            email,
+          ]),
+        ).rejects.toMatchObject({ code: '40001' });
+      } finally {
+        await db.exec('rollback');
+      }
+      expect(await one('select followup_outcome from sessions where id=$1', [first])).toEqual({
+        followup_outcome: null,
+      });
+    },
+  );
 
   it('works from the link alone, covers every lead with the address, and can be repeated', async () => {
     const email = 'tom.out@buildrite.co.uk';

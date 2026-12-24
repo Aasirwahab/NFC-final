@@ -509,6 +509,31 @@ it('asks once per save attempt and keeps the no-contact message after further ed
   ).toBe(false);
 });
 
+it.each(['name', 'website', 'save'])('drops the scan receipt after %s', async (change) => {
+  vi.mocked(apiSend).mockResolvedValue(savedEdit());
+  const rep = liveForm({ prospect_email: 'ada@example.test' });
+  (rep.scanner().onScan as (scan: ScanFields, qr: boolean, receipt: string) => void)(
+    { ...NO_CARD, company: 'Example Co' },
+    false,
+    'fictional-receipt',
+  );
+  if (change === 'save') {
+    rep.click('Save');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.mocked(apiSend).mock.lastCall?.[2]).toHaveProperty(
+      'scan_receipt',
+      'fictional-receipt',
+    );
+    rep.edit('company', 'New Company');
+  } else {
+    rep.edit(change, change === 'name' ? 'Jo Example' : 'new.example');
+  }
+  rep.click('Save');
+  expect(vi.mocked(apiSend).mock.lastCall?.[2]).toBeDefined();
+  expect(vi.mocked(apiSend).mock.lastCall?.[2]).not.toHaveProperty('scan_receipt');
+  rep.unmount();
+});
+
 it.each([
   { prospect_submitted_email: 'ada@example.com' },
   { prospect_submitted_phone: '+44 7700 900123' },

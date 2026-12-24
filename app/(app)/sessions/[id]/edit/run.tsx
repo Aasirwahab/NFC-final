@@ -158,14 +158,27 @@ export function CaptureRun({
           offlineStore.acknowledged(owner, draft.id),
           offlineStore.get(owner, draft.id),
         ]);
-        if (!active) return;
+        if (!active || lastDraft.current !== draft) return;
         const reachable = people.current.find((person) => person.id === id)?.reachable;
-        if (local?.lastError === 'photos_kept' && local.revision >= draft.revision) {
+        if (
+          local &&
+          (local.revision > draft.revision ||
+            (local.revision === draft.revision && local.lastError === 'photos_kept'))
+        ) {
           if (!photosKept || local.revision !== draft.revision)
-            record(draft.id, name, local, reachable || !!local.joinedTo, local.joinedTo);
+            record(
+              draft.id,
+              local.fields.prospect_name || local.fields.prospect_company || name,
+              local,
+              reachable || !!local.joinedTo,
+              local.joinedTo,
+            );
           return;
         }
-        if (local?.photos.length || (ack?.revision !== draft.revision && !(photosKept && !local)))
+        if (
+          local?.photos.length ||
+          ((ack?.revision ?? 0) < draft.revision && !(photosKept && !local))
+        )
           return;
         const joinedId = ack?.joinedTo ?? draft.joinedTo;
         record(draft.id, name, null, reachable || !!joinedId, joinedId);

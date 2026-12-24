@@ -29,8 +29,8 @@ const nameWords = (name: string | null) =>
     .filter((word) => word && !['mr', 'mrs', 'ms', 'miss', 'dr', 'prof'].includes(word));
 
 /**
- * The address to write to: the one they typed themselves wins, then the one the rep saved. Null
- * when neither is a usable address. Nothing guessed or found by search is ever stored in these.
+ * Prefer the address they provided with consent. The database supplies the rep's saved address
+ * or an accepted finder result as the fallback.
  */
 export function chooseAddress(session: Facts['session']): { email: string; own: boolean } | null {
   const valid = (value: string | null) => emailHref(value)?.slice('mailto:'.length) ?? null;

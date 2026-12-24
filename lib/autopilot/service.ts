@@ -84,8 +84,14 @@ export async function saveSettings(
 export const mailboxConnected = (userId: string) =>
   autopilotRpc('autopilot_replan', { p_user_id: userId, p_reasons: ['mailbox'] });
 
-export const optOut = async (userId: string, addressHash: string): Promise<boolean> =>
-  (await autopilotRpc('autopilot_opt_out', {
-    p_user_id: userId,
-    p_address_hash: addressHash,
-  })) === true;
+export async function optOut(userId: string, addressHash: string): Promise<boolean> {
+  const scope = { p_user_id: userId, p_address_hash: addressHash };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return (await autopilotRpc('autopilot_opt_out', scope)) === true;
+    } catch (error) {
+      if (!(error instanceof Error) || error.cause !== '40001') throw error;
+    }
+  }
+  return (await autopilotRpc('autopilot_opt_out', { ...scope, p_address_only: true })) === true;
+}

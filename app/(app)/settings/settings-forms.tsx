@@ -101,7 +101,7 @@ export function Status({ state }: { state: SettingsState }) {
   if (state.saved) {
     return (
       <p className="bg-ok-bg text-ok rounded-lg px-3 py-2.5 text-sm font-medium" role="status">
-        Saved.
+        Saved.{state.warning ? ` ${state.warning}` : null}
       </p>
     );
   }

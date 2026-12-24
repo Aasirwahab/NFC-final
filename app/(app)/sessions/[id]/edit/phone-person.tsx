@@ -157,7 +157,7 @@ export function PhonePerson({
           set((f) => ({ ...f, prospect_email: ownEmail, capture_email_shared: true }));
         }
         try {
-          const local = await offlineStore.putDraft(
+          draftVersion.current = await offlineStore.putDraft(
             {
               ...person,
               fields: {
@@ -169,14 +169,8 @@ export function PhonePerson({
               photos,
               revision: draftVersion.current?.revision,
             },
-            { expected: 0 },
+            { expected: 0, duplicate: match },
           );
-          draftVersion.current = await offlineStore.update(local.owner, local.id, (entry) => ({
-            ...entry,
-            duplicate: match,
-            state: 'needs_attention',
-            lastError: 'duplicate_lead',
-          }));
         } catch {
           show('Could not keep a copy on this phone.');
         }

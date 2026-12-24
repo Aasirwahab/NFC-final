@@ -217,9 +217,15 @@ export function createOfflineStore(
 
   async function putDraft(
     input: DraftInput,
-    operation?: { expected: number; token?: string; resume?: boolean },
+    operation?: {
+      expected: number;
+      token?: string;
+      resume?: boolean;
+      duplicate?: CaptureDuplicate;
+    },
   ) {
     const { owner, id, fields, photos, captured_at, revision } = input;
+    const duplicate = operation?.duplicate;
     // The first observer must see the exact operation whose response was lost.
     const commit = (receipt?: number) =>
       write(owner, id, (entry, store) => {
@@ -243,8 +249,8 @@ export function createOfflineStore(
           captured_at,
           revision: nextRevision,
           eventId: entry ? entry.eventId : receipt === undefined ? input.eventId : undefined,
-          state: keepAttention ? entry.state : 'waiting',
-          lastError: keepAttention ? entry.lastError : null,
+          state: duplicate ? 'needs_attention' : keepAttention ? entry.state : 'waiting',
+          lastError: duplicate ? 'duplicate_lead' : keepAttention ? entry.lastError : null,
           attempts: 0,
           nextTry: 0,
           serverRevision: entry?.serverRevision ?? receipt ?? operation?.expected ?? 0,
@@ -261,6 +267,10 @@ export function createOfflineStore(
                 }
               : undefined),
         };
+        if (duplicate) {
+          next.duplicate = duplicate;
+          next.pending = undefined;
+        }
         store.put(next);
         return next;
       });

@@ -40,6 +40,7 @@ import { startReading } from './site-reading';
 export type SettingsState = {
   error?: string;
   saved?: boolean;
+  warning?: string;
   /** What the rep typed, handed back on an error so the form keeps it (client-added). */
   values?: Record<string, string>;
 };
@@ -248,21 +249,25 @@ export async function savePortfolioAction(
 
   // Kept, edited or cleared: the rep has decided, so the drafts are finished with.
   const site = setup?.site;
+  let dismissed = true;
   if (site?.drafts && site.startedAt && formData.get('drafts_shown') === site.startedAt) {
-    await saveReading(
+    dismissed = await saveReading(
       rep.userId,
       { url: site.url, startedAt: site.startedAt },
       {
         status: 'kept',
         drafts: null,
       },
-    ).catch(() => console.error(JSON.stringify({ event: 'portfolio_drafts_mark_kept_failed' })));
+    ).catch(() => {
+      console.error(JSON.stringify({ event: 'portfolio_drafts_mark_kept_failed' }));
+      return false;
+    });
   }
 
   revalidatePath('/settings');
   revalidatePath('/settings/card');
   revalidatePath('/settings/portfolio');
-  return { saved: true };
+  return dismissed ? { saved: true } : { saved: true, warning: 'Drafts were not dismissed.' };
 }
 
 /** Portfolio: read the rep's own company website once more. Drafts only, nothing is published. */

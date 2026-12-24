@@ -131,6 +131,75 @@ it('offers a duplicate when the phone reads a previously synced photo-only captu
   ).toEqual([{ result: { joinedId: known } }]);
 });
 
+it.each<[string, string]>([
+  [
+    'joined_lead_captures',
+    "insert into joined_lead_captures values (gen_random_uuid(), $1, gen_random_uuid(), now(), null, '{}')",
+  ],
+  [
+    'bookings',
+    "insert into bookings (session_id, provider_event_id, status) values ($1, gen_random_uuid()::text, 'cancelled')",
+  ],
+  [
+    'followup_drafts',
+    "insert into followup_drafts (session_id, channel, draft_text) values ($1, 'email', 'Example')",
+  ],
+  [
+    'followup_draft_versions',
+    `with draft as (
+       insert into followup_drafts (session_id, channel, draft_text) values ($2, 'email', 'Example') returning id
+     )
+     insert into followup_draft_versions (session_id, draft_id, channel, origin, body, gate_status)
+     select $1, id, 'email', 'own', 'Example', 'unchecked' from draft`,
+  ],
+  [
+    'followup_events',
+    "insert into followup_events (session_id, kind) values ($1, 'marked_replied')",
+  ],
+  [
+    'followup_reminders',
+    `with draft as (
+       insert into followup_drafts (session_id, channel, draft_text) values ($2, 'email', 'Example') returning id
+     ), version as (
+       insert into followup_draft_versions (session_id, draft_id, channel, origin, body, gate_status)
+       select $2, id, 'email', 'own', 'Example', 'unchecked' from draft returning id
+     )
+     insert into followup_reminders (session_id, user_id, draft_version_id, channel, due_at, timezone)
+     select s.id, s.user_id, version.id, 'email', now(), 'UTC' from version, sessions s where s.id=$1`,
+  ],
+  [
+    'autopilot_sends',
+    "insert into autopilot_sends (session_id, user_id, kind, state, reason) select id, user_id, 'first', 'held', 'no_email' from sessions where id=$1",
+  ],
+  [
+    'autopilot_events',
+    "insert into autopilot_events (session_id, user_id, kind) select id, user_id, 'booked' from sessions where id=$1",
+  ],
+  [
+    'prospect_requests',
+    "insert into prospect_requests (session_id, kind, channel, contact_value, consent_version, requester_token_hash) values ($1, 'details', 'email', 'sam@example.test', 'v1', repeat('a', 64))",
+  ],
+  ['shared contact', 'update sessions set capture_email_shared_at=now() where id=$1'],
+  ...(['session_id', 'source_session_id'] as const).map<[string, string]>((column) => [
+    `card_leads.${column}`,
+    `insert into card_leads (user_id, card_id, name, email, consent_version, ${column})
+     select c.user_id, c.id, 'Sam Day', 'sam@acme.test', 'v1', s.id
+     from sessions s join cards c on c.user_id=s.user_id where s.id=$1`,
+  ]),
+])('keeps both leads when %s holds source history', async (_table, history) => {
+  const { userId } = await seedFixture(db, { cards: 1 });
+  const target = await start(userId);
+  const source = await start(userId);
+  const details = { prospect_name: 'Sam Day', prospect_email: 'sam@acme.test' };
+  await save(target, userId, details);
+  expect(await save(source, userId, details)).toHaveProperty('duplicate');
+  await db.query(history, history.includes('$2') ? [source, target] : [source]);
+  await expect(save(source, userId, details, target)).rejects.toThrow('capture_match_changed');
+  expect(
+    (await db.query('select id from sessions where id = any($1)', [[source, target]])).rows,
+  ).toHaveLength(2);
+});
+
 it.each([
   { linkedin_url: 'https://www.linkedin.com/company/example' },
   { linkedin_url: '' },

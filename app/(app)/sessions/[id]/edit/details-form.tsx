@@ -232,7 +232,11 @@ function LeadDetailsForm({
   const serverRevision = useRef(session.details_revision ?? 0);
   const [handoff, setHandoff] = useState(false);
   const sharedEmail = useRef<string | null>(null);
-  const [scanReceipt, setScanReceipt] = useState<string>();
+  const [scanReceipt, setScanReceipt] = useState<{
+    token: string;
+    name: string;
+    website: string;
+  }>();
   const [duplicate, setDuplicate] = useState<CaptureDuplicate | null>(null);
   const saveOperation = useRef<{ key: string; id: string } | null>(null);
   const [conflict, setConflict] = useState<{
@@ -356,6 +360,8 @@ function LeadDetailsForm({
     return () => clearTimeout(timer);
   }, [target, recoverySearch]);
   const [website, setWebsite] = useState(session.prospect_website ?? '');
+  const receiptMatches = scanReceipt?.name === name && scanReceipt.website === website;
+  if (scanReceipt && !receiptMatches) setScanReceipt(undefined);
   const [email, setEmail] = useState(session.prospect_email ?? '');
   const [phone, setPhone] = useState(session.prospect_phone ?? '');
   const [linkedin, setLinkedin] = useState(session.linkedin_url ?? '');
@@ -1057,7 +1063,7 @@ function LeadDetailsForm({
       topic: customProblems,
     });
     const payload = {
-      ...(scanReceipt ? { scan_receipt: scanReceipt } : {}),
+      ...(receiptMatches ? { scan_receipt: scanReceipt.token } : {}),
       ...(capturing && owner ? { capture_run: true as const } : {}),
       ...(joinId ? { join_capture: joinId } : {}),
       ...(ownEmail || (sharedEmail.current && sharedEmail.current === sentDraft.email)
@@ -1165,6 +1171,7 @@ function LeadDetailsForm({
       else localRevision.current = stored.revision;
 
       outcome = 'ok';
+      if (scanReceipt) setScanReceipt((current) => (current === scanReceipt ? undefined : current));
       if (
         !mounted.current ||
         leavingRef.current ||
@@ -2054,7 +2061,11 @@ function LeadDetailsForm({
                 setMemorable((m) => withJobTitle(m, card.title));
               }
               setCardSnap(card);
-              setScanReceipt(receipt);
+              setScanReceipt(
+                receipt
+                  ? { token: receipt, name: f.name ?? now.name, website: f.website ?? now.website }
+                  : undefined,
+              );
               setCardNames({ name: card.name, name_latin: card.name_latin });
               // The romanisation belongs to the card's name, so keep it only when that name went in.
               const scanned =

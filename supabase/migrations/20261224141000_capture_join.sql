@@ -136,7 +136,34 @@ begin
     return jsonb_build_object('session', to_jsonb(saved));
   end if;
 
-  if target.id is distinct from p_join then
+  -- Recheck the source under its row lock before merging anything. Of the session
+  -- foreign keys, only capture bookkeeping can cascade: registration/details
+  -- events and the enrichment job. Keep all other recorded history, including
+  -- both ways a card contact can point to this session.
+  if target.id is distinct from p_join
+     or source.capture_email_shared_at is not null
+     or source.prospect_consent_at is not null
+     or source.prospect_form_answers is not null
+     or source.rep_pitch_edited_at is not null
+     or exists (select 1 from public.joined_lead_captures where session_id = source.id)
+     or exists (select 1 from public.bookings where session_id = source.id)
+     or exists (select 1 from public.followup_drafts where session_id = source.id)
+     or exists (select 1 from public.followup_draft_versions where session_id = source.id)
+     or exists (select 1 from public.followup_events where session_id = source.id)
+     or exists (select 1 from public.followup_reminders where session_id = source.id)
+     or exists (select 1 from public.autopilot_sends where session_id = source.id)
+     or exists (select 1 from public.autopilot_events where session_id = source.id)
+     or exists (select 1 from public.prospect_requests where session_id = source.id)
+     or exists (select 1 from public.card_leads where session_id = source.id or source_session_id = source.id)
+     or exists (select 1 from public.chat_messages where session_id = source.id)
+     or exists (select 1 from public.chat_unanswered where session_id = source.id)
+     or exists (select 1 from public.lead_profile where session_id = source.id)
+     or exists (select 1 from public.lead_email_finder where session_id = source.id)
+     or exists (select 1 from public.pitch_ratings where session_id = source.id)
+     or exists (select 1 from public.prospect_removals where session_id = source.id)
+     or exists (select 1 from public.session_events where session_id = source.id
+                and type not in ('registered', 'details_saved'))
+     or exists (select 1 from public.jobs where session_id = source.id and type <> 'enrich') then
     raise exception 'capture_match_changed' using errcode = 'P5A05';
   end if;
 

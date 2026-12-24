@@ -2145,6 +2145,10 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      autopilot_opt_out: {
+        Args: { p_user_id: string; p_address_hash: string; p_address_only?: boolean };
+        Returns: boolean;
+      };
       save_rep_offers: {
         Args: {
           p_user_id: string;

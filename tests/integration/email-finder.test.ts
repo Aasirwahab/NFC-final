@@ -284,6 +284,12 @@ it('requires explicit stored profile confirmation and rechecks it before paid wo
     pending.id,
     JSON.stringify(['Sarah Lee', 'https://acme.test', link]),
   ]);
+  expect((await db.query(queue, scope)).rows).toEqual([{ queued: false }]);
+  await db.query("update sessions set prospect_company='Acme' where id=$1", [pending.id]);
+  await db.query('update lead_profile set finder_confirmation=$2 where session_id=$1', [
+    pending.id,
+    JSON.stringify(['Sarah Lee', 'Acme', 'https://acme.test', link]),
+  ]);
   expect((await db.query(queue, scope)).rows).toEqual([{ queued: true }]);
   const job = await pending.claim();
   await db.query('select remove_lead_profile($1,$2)', scope);
@@ -298,6 +304,53 @@ it('requires explicit stored profile confirmation and rechecks it before paid wo
     ).rows,
   ).toEqual([{ finder_confirmation: null }]);
 });
+
+it.each(['queued', 'found', 'accepted', 'removed', 'independent'])(
+  'invalidates profile-dependent finder state after profile removal or replacement (%s)',
+  async (status) => {
+    for (const change of [
+      'select remove_lead_profile($1,$2)',
+      "update lead_profile set url='https://www.linkedin.com/in/other-example' where session_id=$1 and user_id=$2",
+      'delete from lead_profile where session_id=$1 and user_id=$2',
+    ]) {
+      const { id, userId, enqueue, claim } = await lead();
+      const link = 'https://www.linkedin.com/in/sarah-example';
+      await db.query('update sessions set linkedin_url=$2 where id=$1', [id, link]);
+      await db.query(
+        "insert into lead_profile(session_id,user_id,url,profile_name,status) values ($1,$2,$3,'Sarah Lee','done')",
+        [id, userId, link],
+      );
+      await enqueue();
+      const job = await claim();
+      if (status !== 'queued') {
+        await db.query("select finish_email_finder($1,$2,$3,1,'sarah.lee@acme.test',now())", [
+          id,
+          userId,
+          job,
+        ]);
+        if (status === 'accepted' || status === 'removed')
+          await db.query('select review_found_email($1,$2,$3,$4)', [
+            id,
+            userId,
+            job,
+            status === 'accepted',
+          ]);
+      }
+      if (status !== 'independent')
+        await db.query(
+          'update lead_email_finder set requires_profile_confirmation=true where session_id=$1',
+          [id],
+        );
+      await db.query(change, [id, userId]);
+      expect(
+        (await db.query('select status from lead_email_finder where session_id=$1', [id])).rows,
+      ).toEqual(
+        status === 'removed' ? [{ status }] : status === 'independent' ? [{ status: 'found' }] : [],
+      );
+      if (status === 'removed') expect(await enqueue()).toBe(false);
+    }
+  },
+);
 
 it('lets the rep confirm a different identity on the same lead after rejecting a suggestion', async () => {
   const pending = await lead();

@@ -83,12 +83,15 @@ export async function saveReading(
   userId: string,
   reading: { url: string; startedAt: string },
   result: { status: SiteStatus; drafts: SiteDrafts | null },
-): Promise<void> {
-  const { error } = await serviceClient()
+): Promise<boolean> {
+  const { data, error } = await serviceClient()
     .from('rep_setup')
     .update({ site_status: result.status, site_drafts: result.drafts as Json | null })
     .eq('user_id', userId)
     .eq('site_url', reading.url)
-    .eq('site_started_at', reading.startedAt);
+    .eq('site_started_at', reading.startedAt)
+    .select('user_id')
+    .maybeSingle();
   if (error) throw new Error(`site drafts write failed: ${error.message}`);
+  return !!data;
 }

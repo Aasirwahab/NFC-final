@@ -247,3 +247,29 @@ it('keeps a synced photo capture on the phone until the photos are cleared', asy
     ack.mockRestore();
   }
 });
+
+it('keeps a newer phone revision pending when an older one was acknowledged', async () => {
+  const { render } = setup();
+  const { offlineStore } = await import('@/lib/offline/store');
+  const draft = { owner: 'test', id: 'A', fields: {}, revision: 1, photos: [] };
+  const local = { ...draft, revision: 2 };
+  const read = vi.spyOn(offlineStore, 'get').mockResolvedValue(local as never);
+  const ack = vi
+    .spyOn(offlineStore, 'acknowledged')
+    .mockResolvedValue({ revision: 1, serverRevision: 1 });
+  try {
+    render().value.record('A', 'First', draft);
+    render();
+    hooks.effects.forEach((f) => f());
+    await vi.advanceTimersByTimeAsync(1);
+    expect(render().value.notice).toMatchObject({ phone: true });
+    hooks.effects.forEach((f) => f());
+    read.mockResolvedValue(undefined);
+    ack.mockResolvedValue({ revision: 2, serverRevision: 2 });
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(render().value.notice).toEqual({ id: 'A', name: 'First' });
+  } finally {
+    read.mockRestore();
+    ack.mockRestore();
+  }
+});

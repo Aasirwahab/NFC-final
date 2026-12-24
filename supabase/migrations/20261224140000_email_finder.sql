@@ -93,16 +93,20 @@ alter table public.lead_profile add column finder_confirmation jsonb;
 create function public.clear_finder_profile_confirmation() returns trigger
 language plpgsql set search_path = public, pg_temp as $$
 begin
+  if tg_op = 'UPDATE' and (new.status, new.url, new.profile_name)
+      is not distinct from (old.status, old.url, old.profile_name) then
+    return new;
+  end if;
+  delete from public.lead_email_finder where session_id = old.session_id
+    and requires_profile_confirmation and status <> 'removed';
+  if tg_op = 'DELETE' then return old; end if;
   new.finder_confirmation := null;
   return new;
 end $$;
 
 create trigger clear_finder_profile_confirmation
-before update of status, url, profile_name on public.lead_profile
-for each row when (
-  old.status is distinct from new.status or old.url is distinct from new.url
-  or old.profile_name is distinct from new.profile_name
-) execute function public.clear_finder_profile_confirmation();
+before update of status, url, profile_name or delete on public.lead_profile
+for each row execute function public.clear_finder_profile_confirmation();
 
 create function public.has_finder_profile_confirmation(p_session public.sessions)
 returns boolean language sql stable set search_path = public, pg_temp as $$
@@ -110,9 +114,46 @@ returns boolean language sql stable set search_path = public, pg_temp as $$
     select 1 from public.lead_profile p
     where p.session_id = p_session.id and p.user_id = p_session.user_id and p.status = 'done'
       and p.finder_confirmation =
-        jsonb_build_array(p_session.prospect_name, p_session.prospect_website, p_session.linkedin_url)
+        jsonb_build_array(p_session.prospect_name, p_session.prospect_company,
+                          p_session.prospect_website, p_session.linkedin_url)
   );
 $$;
+
+-- To undo this integration, remove autopilot_on_finder_change and restore
+-- autopilot_rep_email's original definition before dropping the finder table.
+create or replace function public.autopilot_rep_email(p_session public.sessions)
+returns text language sql stable set search_path = public, pg_temp as $$
+  select coalesce(nullif(btrim(p_session.prospect_email), ''), (
+    select f.email from public.lead_email_finder f
+    where f.session_id = p_session.id and f.user_id = p_session.user_id
+      and f.status = 'accepted'
+      and (not f.requires_profile_confirmation or public.has_finder_profile_confirmation(p_session))
+  ));
+$$;
+
+-- Acceptance and removal do not bump the session revision. Replan at either boundary.
+create function public.autopilot_on_finder_change() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+begin
+  if tg_op = 'UPDATE'
+    and (old.status = 'accepted', old.email) is not distinct from (new.status = 'accepted', new.email)
+  then return null; end if;
+  if (old.status = 'accepted' or (tg_op = 'UPDATE' and new.status = 'accepted'))
+    and exists (select 1 from public.autopilot_settings where user_id = old.user_id and enabled)
+    and exists (select 1 from public.sessions where id = old.session_id
+                and status = 'active' and erasure_requested_at is null)
+  then
+    perform public.autopilot_queue_plan(old.session_id, old.user_id, 'first', now());
+    if exists (select 1 from public.autopilot_sends where session_id = old.session_id
+               and kind = 'nudge' and state in ('planned', 'held')) then
+      perform public.autopilot_queue_plan(old.session_id, old.user_id, 'nudge', now());
+    end if;
+  end if;
+  return null;
+end $$;
+create trigger autopilot_on_finder_change after update of status, email or delete
+on public.lead_email_finder for each row execute function public.autopilot_on_finder_change();
+revoke execute on function public.autopilot_on_finder_change() from public, anon, authenticated;
 
 create function public.enqueue_email_finder(
   p_session_id uuid, p_user_id uuid, p_revision integer, p_name text,
