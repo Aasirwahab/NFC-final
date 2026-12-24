@@ -112,6 +112,7 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
       capture_run: z.literal(true).optional(),
       join_capture: z.uuid().optional(),
       capture_email_shared: z.literal(true).optional(),
+      capture_email_reviewed: z.literal(true).optional(),
     })
     .safeParse(body);
   const metadata = envelope.data?.offline;
@@ -198,6 +199,8 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
       const liveJob = existing[0];
       const saved = liveJob?.sessions;
       if (
+        !envelope.data.capture_email_reviewed &&
+        !envelope.data.capture_email_shared &&
         saved?.details_completed_at &&
         liveJob?.payload_revision === saved.details_revision &&
         Object.entries(details).every(
@@ -222,19 +225,24 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
   }
 
   timer?.step('save');
+  const { capture_email_reviewed, capture_email_shared } = envelope.data;
+  const emailReviewed = details.prospect_email && (capture_email_reviewed || capture_email_shared);
   const detailsArgs = {
     p_session_id: id,
     p_user_id: rep.userId,
-    p_details: details,
+    p_details: emailReviewed
+      ? {
+          ...details,
+          capture_email_reviewed: !!capture_email_reviewed,
+          capture_email_shared: !!capture_email_shared,
+        }
+      : details,
     p_enqueue: enqueue,
   };
   const saveDetails = async () => {
     if (offline && envelope.data.capture_run) {
       const result = await db.rpc('save_captured_details', {
         ...detailsArgs,
-        p_details: envelope.data.capture_email_shared
-          ? { ...details, capture_email_shared: true }
-          : detailsArgs.p_details,
         p_expected_revision: offline.expected_revision,
         p_save_id: offline.save_id,
         p_join: envelope.data.join_capture,
@@ -248,7 +256,7 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
       };
     }
     const result = await db.rpc(
-      'save_session_details',
+      emailReviewed ? 'save_reviewed_session_details' : 'save_session_details',
       operation
         ? {
             ...detailsArgs,

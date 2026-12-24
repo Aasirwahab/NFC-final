@@ -17,6 +17,7 @@ export const HOLD_REASONS = [
   'unconfirmed_address',
   'earlier_contact',
   'page_review',
+  'page_unavailable',
   'mailbox',
   'reply_unknown',
   'needs_approval',
@@ -68,6 +69,7 @@ export type SendRow = {
   edited_at: string | null;
   approved_at: string | null;
   counted_approval: boolean;
+  batch_review_required?: boolean;
   rep_hold: boolean;
   cleared: string[];
   no_reply_confirmed_at: string | null;
@@ -93,6 +95,8 @@ export type Facts = {
     prospect_name: string | null;
     prospect_company: string | null;
     prospect_email: string | null;
+    rep_email_reviewed?: boolean;
+    capture_email_shared?: boolean;
     prospect_submitted_email: string | null;
     prospect_consent_at: string | null;
     prospect_website: string | null;

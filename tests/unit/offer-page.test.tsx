@@ -151,3 +151,16 @@ it.each([false, true])('shortens Ask only beyond twelve characters (preview %s)'
   expect(ask('ABCDEFGHIJKL')).toContain('Ask ABCDEFGHIJKL');
   expect(ask('ABCDEFGHIJKLM')).toMatch(/Ask<\/button>/);
 });
+
+it('opens a lead page in the later stage on its first visit', () => {
+  const html = render({ leadPage: true, session: { ...example.session, first_viewed_at: null } });
+  expect(html).toContain('How it works');
+  expect(html).toContain('Pick a time');
+});
+
+it('shows what the rep does, proof, booking and a one-box ask without an offer', () => {
+  const html = render({ leadPage: true, offer: null });
+  for (const text of [example.business!.tagline!, 'Priya', 'Pick a time', 'Your email']) {
+    expect(html).toContain(text);
+  }
+});

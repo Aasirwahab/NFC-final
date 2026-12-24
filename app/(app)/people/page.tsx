@@ -1,3 +1,5 @@
+import { loadAutopilot } from '@/lib/autopilot/view';
+import { env } from '@/lib/env';
 import { repSetupWarnings } from '../setup-warnings';
 import { boardPhotos } from '@/lib/enrich/person/board-photos';
 import { Download } from 'lucide-react';
@@ -19,18 +21,20 @@ export default async function PeoplePage({ searchParams }: PageProps<'/people'>)
   const rep = await requireRep();
   const { event, filter, noContact, sort } = await searchParams;
   const eventId = z.uuid().safeParse(event).data;
-  const [events, profile, sessions] = await Promise.all([
+  const now = new Date();
+  const [events, profile, sessions, autopilot] = await Promise.all([
     listEvents(rep.userId),
     getProfile(rep.userId),
     listSessions(rep.userId, { board: true }),
+    env.AUTOPILOT_ENABLED ? loadAutopilot(rep.userId, now.getTime()).catch(() => null) : null,
   ]);
   const issues = new Map<string, string>();
   const photos = await boardPhotos(rep.userId, sessions, issues);
-  const now = new Date();
 
   return (
     <People
       owner={rep.userId}
+      planned={autopilot?.upcoming}
       sessions={sessions.map((s) => ({
         ...s,
         photoUrl: photos.get(s.id),

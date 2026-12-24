@@ -2,7 +2,7 @@
 
 import { KeptPhotos } from './kept-photos';
 import { saveCapture } from '@/lib/capture/phone-save';
-import { remember, cacheCaptureTopics } from '@/lib/capture/phone-owner';
+import { remember } from '@/lib/capture/phone-owner';
 import type { KeptPhoto } from '@/lib/offline/store';
 import { EditPage } from './edit-page';
 import Link from 'next/link';
@@ -161,6 +161,7 @@ function LeadDetailsForm({
   finderEnabled = false,
   justRegistered,
   reach,
+  manualFollowUp,
   lead,
   booking,
   hot = false,
@@ -199,6 +200,7 @@ function LeadDetailsForm({
   justRegistered: boolean;
   /** The "Reach by" follow-up block; when present it replaces the channel shortcut icons. */
   reach?: React.ReactNode;
+  manualFollowUp?: React.ReactNode;
   /** The top of the Follow up tab: where they met, the open ask, the progress bar. */
   lead?: React.ReactNode;
   /** Mark as booked, under the progress bar. */
@@ -375,15 +377,6 @@ function LeadDetailsForm({
   // Several areas can be ticked: the chips below are everything raised under any of them.
   const [selectedNiches, setSelectedNiches] = useState(() => parseNicheList(session.niche, niches));
   const niche = joinNiches(selectedNiches);
-  useEffect(() => {
-    if (!owner || !navigator.onLine) return;
-    cacheCaptureTopics(owner, chipProblemsForAll([], [], fallbackProblems));
-    cacheCaptureTopics(
-      owner,
-      chipProblemsForAll(niches, selectedNiches, fallbackProblems),
-      session.event_id,
-    );
-  }, [owner, niches, selectedNiches, fallbackProblems, session.event_id]);
   const [problems, setProblems] = useState<string[]>(session.problems ?? []);
   const [customProblems, setCustomProblems] = useState(session.custom_problems ?? '');
   const [memorable, setMemorable] = useState(session.memorable_info ?? '');
@@ -1088,6 +1081,7 @@ function LeadDetailsForm({
       prospect_name: name,
       prospect_company: company,
       prospect_website: website,
+      ...(!automatic && sentDraft.email ? { capture_email_reviewed: true as const } : {}),
       prospect_email: sentDraft.email,
       prospect_phone: phone,
       linkedin_url: linkedin,
@@ -1710,7 +1704,15 @@ function LeadDetailsForm({
             {reach && (
               <section id="follow" className={s.panel}>
                 <h2 className={s.label}>Follow up</h2>
-                <ActiveTab.Provider value={tab}>{reach}</ActiveTab.Provider>
+                <ActiveTab.Provider value={tab}>
+                  {reach}
+                  {manualFollowUp && (
+                    <details className={s.panel}>
+                      <summary>More</summary>
+                      {manualFollowUp}
+                    </details>
+                  )}
+                </ActiveTab.Provider>
               </section>
             )}
             {activity}
@@ -2228,6 +2230,11 @@ function LeadDetailsForm({
           </button>
         </div>
         <footer ref={saveBar} className={s.footer}>
+          {email && (
+            <p className="min-w-0 break-all">
+              <bdi>{email}</bdi>
+            </p>
+          )}
           {!reachable && savedJson && dirty && (
             <p role="status">{'No way to reach ' + (name || 'them') + ' yet.'}</p>
           )}

@@ -3,21 +3,11 @@ import { offerSchema } from '@/lib/domain/offer';
 import { chooseOffer, offerMoment } from '@/lib/landing/offer';
 import { offerEmail } from '@/lib/email/offer-email';
 
-const entries = [
-  offerSchema.parse({ problem: 'Other', headline: 'Default', is_default: true }),
-  offerSchema.parse({ problem: 'Orders', headline: 'Order faster' }),
-];
-it.each([
-  [[' ORDERS '], null, 'Order faster'],
-  [['unknown', 'Orders'], null, 'Order faster'],
-  [[], null, 'Default'],
-  [['Unknown'], null, 'Default'],
-  [['Orders'], 'Investor: next round', null],
-  [['Orders'], 'Personal chat', null],
-  [['Hiring'], null, null],
-  [['Orders'], 'Networking: introductions', null],
-] as const)('chooses by selected topics %j and intent %s', (topics, typed, want) => {
-  expect(chooseOffer(entries, topics, typed)?.headline ?? null).toBe(want);
+import { offerCases, offerEntries } from '../helpers/offer-cases';
+
+const entries = offerEntries.map((entry) => offerSchema.parse(entry));
+it.each(offerCases)('chooses $headline for $topics and $typed', ({ topics, typed, headline }) => {
+  expect(chooseOffer(entries, topics, typed)?.headline ?? null).toBe(headline);
 });
 it('requires a headline and rejects unsafe examples', () => {
   expect(

@@ -406,3 +406,13 @@ it('opens the Topics step when editing a saved lead without topics', () => {
   expect(html).toMatch(/aria-current="step"[^>]*>Topics<\/button>/);
   expect(html).toMatch(/ Hiring<\/button>/);
 });
+
+it('puts manual follow-up under More when Autopilot owns the Follow up card', () => {
+  const form = readFileSync('app/(app)/sessions/[id]/edit/details-form.tsx', 'utf8');
+  expect(form).toMatch(/<summary>More<\/summary>[\s\S]{0,200}manualFollowUp/);
+});
+
+it('keeps one back arrow in People lead navigation', () => {
+  const source = readFileSync('app/(app)/sessions/[id]/edit/neighbours.tsx', 'utf8');
+  expect(source.match(/<ChevronLeft /g)).toHaveLength(1);
+});

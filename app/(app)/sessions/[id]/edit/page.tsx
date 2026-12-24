@@ -59,6 +59,8 @@ import { leadProgress } from '@/lib/rep/lead-progress';
 import { resolveTab } from '@/lib/domain/lead-tabs';
 import { LeadSummary } from './lead-summary';
 import { AutopilotStatus } from '../../../autopilot/status';
+import { getAutopilotSettings, leadSend } from '@/lib/autopilot/view';
+import { getConnection } from '@/lib/mailbox';
 import { PlanSection } from './plan-section';
 import { readPlan } from '@/lib/enrich/plan';
 import { AboutThem } from './about-them';
@@ -151,6 +153,9 @@ async function renderSession(
     { data: bookings },
     boardSessions,
     { data: joinedCaptures },
+    autopilotSettings,
+    autopilotSend,
+    autopilotConnection,
   ] = await Promise.all([
     getEvent(rep.userId, session.event_id),
     listEvents(rep.userId),
@@ -189,6 +194,9 @@ async function renderSession(
           .eq('session_id', id)
           .order('captured_at', { ascending: false })
       : { data: null },
+    env.AUTOPILOT_ENABLED ? getAutopilotSettings(rep.userId) : null,
+    env.AUTOPILOT_ENABLED ? leadSend(rep.userId, id) : null,
+    env.AUTOPILOT_ENABLED ? getConnection(rep.userId) : null,
   ]);
 
   const shared = [
@@ -457,7 +465,6 @@ async function renderSession(
         now={now}
         timeZone={timezone}
       />
-      <AutopilotStatus sessionId={id} />
     </>
   );
   return (
@@ -518,7 +525,21 @@ async function renderSession(
       initialTab={initialTab}
       recoverySearch={recovery === 'linkedin' || recovery === 'searched'}
       hasFollowUp={Boolean(env.FOLLOWUP_COMPOSER_ENABLED) || saved || Boolean(ask)}
-      reach={reach}
+      reach={
+        autopilotSettings?.enabled && autopilotSend ? (
+          <AutopilotStatus
+            sessionId={id}
+            settings={autopilotSettings}
+            send={autopilotSend}
+            connected={autopilotConnection?.status === 'connected'}
+            now={now}
+            timezone={timezone}
+          />
+        ) : (
+          reach
+        )
+      }
+      manualFollowUp={autopilotSettings?.enabled && autopilotSend ? reach : null}
       session={session}
       niches={event?.niches ?? []}
       fallbackProblems={playbookProblems}

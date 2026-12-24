@@ -35,10 +35,14 @@ const SIDE_MAX = 90;
 const LINE_MAX = 80;
 const PROOF_MAX = 140;
 
-/** A sales visual is wrong for these. A false match only means no visual, so it errs that way. */
+/** Only an unrelated conversation rules out the fallback offer. */
 const NOT_SALES =
-  /\b(?:investors?|investing|investment|fundrais\w*|hiring|recruit\w*|vacanc(?:y|ies)|careers?|job (?:search|offer|opening|hunt)|new (?:job|role))\b/i;
-const NOT_SALES_LABEL = /^\s*(?:personal|friend|family|social|job)\s*:/i;
+  /\b(?:investors?|investing|investment|fundrais\w*|job (?:seek\w*|search|hunt)|looking for (?:a job|work|a new role)|seeking (?:a job|employment)|personal|friends?|family)\b/i;
+const NOT_SALES_LABEL = /^\s*(?:social|job)\s*:/i;
+
+// The artefact can reuse generic published material, so keep its narrower presentation rules.
+const NO_ARTEFACT =
+  /\b(?:hiring|recruit\w*|vacanc(?:y|ies)|careers?|job (?:offer|opening)|new (?:job|role))\b/i;
 
 export function wrongForSales({
   topics,
@@ -46,9 +50,8 @@ export function wrongForSales({
 }: Pick<ArtefactInput, 'topics' | 'typedConversation'>): boolean {
   const intent = conversation(typedConversation)?.intent;
   if (intent === 'investor' || intent === 'networking' || intent === 'introduction') return true;
-  return (
-    NOT_SALES_LABEL.test(typedConversation ?? '') ||
-    [...topics, typedConversation ?? ''].some((text) => NOT_SALES.test(text))
+  return [...topics, typedConversation ?? ''].some(
+    (text) => NOT_SALES.test(text) || NOT_SALES_LABEL.test(text),
   );
 }
 
@@ -62,7 +65,11 @@ export function beforeAfter(text: string | null | undefined) {
 }
 
 export function chooseArtefact(input: ArtefactInput): Artefact | null {
-  if (wrongForSales(input)) return null;
+  if (
+    wrongForSales(input) ||
+    [...input.topics, input.typedConversation ?? ''].some((text) => NO_ARTEFACT.test(text))
+  )
+    return null;
   const { playbook, showcase } = input;
 
   const steps = [...new Set((playbook?.checks ?? []).map((s) => s.trim()).filter(Boolean))];

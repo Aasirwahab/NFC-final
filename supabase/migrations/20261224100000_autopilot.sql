@@ -106,6 +106,7 @@ create table public.autopilot_sends (
   source_key            text,
   edited_at             timestamptz,
   approved_at           timestamptz,
+  batch_review_required boolean not null default false,
   counted_approval      boolean not null default false,
   rep_hold              boolean not null default false,
   -- Doubts the rep has settled for this address ("It's a work email").
@@ -461,6 +462,7 @@ declare
   v_settings public.autopilot_settings;
   v_hash text := public.autopilot_address_hash(p_user_id, p_to_email);
   v_rep_email text;
+  v_facts jsonb;
 begin
   select session_id into v_sid from public.autopilot_sends where id = p_send_id and user_id = p_user_id;
   if v_sid is null or p_attempt_id is null then return 'gone'; end if;
@@ -488,10 +490,14 @@ begin
      and (v_session.prospect_consent_at is null
           or lower(btrim(p_to_email)) is distinct from lower(btrim(v_session.prospect_submitted_email)))
   then return 'changed'; end if;
+  v_facts := public.autopilot_facts(v_sid, p_user_id, v_send.kind);
   if not coalesce(
-      v_session.prospect_consent_at is not null
-      and lower(btrim(p_to_email)) = lower(btrim(v_session.prospect_submitted_email))
-      and lower(btrim(p_to_email)) = lower(btrim(v_session.prospect_email)), false)
+      (v_session.prospect_consent_at is not null
+       and lower(btrim(p_to_email)) = lower(btrim(v_session.prospect_submitted_email))
+       and lower(btrim(p_to_email)) = lower(btrim(v_session.prospect_email)))
+      or (lower(btrim(p_to_email)) = lower(v_rep_email)
+          and (v_facts->'session'->>'rep_email_reviewed' = 'true'
+            or v_facts->'session'->>'capture_email_shared' = 'true')), false)
      and not ('unconfirmed_address' = any(v_send.cleared) or exists (
        select 1 from public.autopilot_sends
         where session_id = v_sid and v_send.kind = 'nudge' and kind = 'first'
@@ -500,7 +506,7 @@ begin
 
   select * into v_settings from public.autopilot_settings where user_id = p_user_id for share;
   if not found or not v_settings.enabled or v_settings.paused_at is not null then return 'off'; end if;
-  if v_send.approved_at is null and (v_settings.approved_count < 3 or v_send.counted_approval)
+  if v_send.approved_at is null and (v_settings.approved_count < 3 or v_send.counted_approval or v_send.batch_review_required)
   then return 'needs_approval'; end if;
   if v_send.rep_hold then return 'changed'; end if;
   perform 1 from public.mailbox_connections
@@ -529,7 +535,7 @@ begin
 
   -- Compare every input to the worker's decision. The send row itself is guarded by its
   -- version and attempt ID and is excluded because reserving it is an expected change.
-  if (public.autopilot_facts(v_sid, p_user_id, v_send.kind)->>'send_snapshot')
+  if (v_facts->>'send_snapshot')
        is distinct from p_send_snapshot then return 'changed'; end if;
 
   if p_dispatch then
@@ -703,7 +709,8 @@ begin
       values ('autopilot_send', p_user_id,
               jsonb_build_object('send_id', v_row.id, 'version', v_row.version), v_row.due_at);
     end if;
-  elsif p_action = 'retry' and ((v_row.state = 'failed' and v_row.reason = 'refused')
+  elsif p_action = 'retry' and ((v_row.state = 'held' and v_row.reason = 'page_unavailable')
+        or (v_row.state = 'failed' and v_row.reason = 'refused')
         or (v_row.state = 'planned' and v_row.due_at < now() - interval '3 hours')) then
     update public.autopilot_sends set state = 'held', reason = 'checking', version = version + 1
      where id = v_row.id;
@@ -720,6 +727,56 @@ begin
   if v_plan then perform public.autopilot_queue_plan(p_session_id, p_user_id, p_kind, now()); end if;
   return 'ok';
 end $fn$;
+
+-- The server rendered the exact message and checked work-address eligibility before calling.
+-- Recheck the same recipient, draft and surrounding facts under the session lock.
+create function public.autopilot_batch_review(
+  p_session_id uuid, p_user_id uuid, p_version integer, p_snapshot text, p_exclude boolean
+) returns text language plpgsql security definer set search_path = public, pg_temp as $fn$
+declare
+  v_row public.autopilot_sends;
+begin
+  perform public.lock_session_tree(p_session_id);
+  if (public.followup_own_session(p_session_id, p_user_id)).id is null then return 'gone'; end if;
+  select * into v_row from public.autopilot_sends
+   where session_id = p_session_id and user_id = p_user_id and kind = 'first' for update;
+  if not found or v_row.state <> 'held'
+     or v_row.reason not in ('unconfirmed_address', 'needs_approval')
+  then return 'changed'; end if;
+
+  if v_row.version <> p_version or p_snapshot is null or p_snapshot is distinct from
+     (public.autopilot_facts(p_session_id, p_user_id, 'first')->>'send_snapshot')
+  then
+    -- A newer draft from this review still needs its own approval after the first three.
+    if not v_row.batch_review_required then
+      update public.autopilot_sends set batch_review_required = true, version = version + 1
+       where id = v_row.id;
+    end if;
+    perform public.autopilot_queue_plan(p_session_id, p_user_id, 'first', now());
+    return 'changed';
+  end if;
+
+  if p_exclude then
+    return public.autopilot_rep_action(p_session_id, p_user_id, 'first', 'hold', p_version);
+  end if;
+
+  update public.autopilot_sends
+     set approved_at = now(), counted_approval = true, batch_review_required = true,
+         cleared = case when 'unconfirmed_address' = any(cleared) then cleared
+                        else array_append(cleared, 'unconfirmed_address') end,
+         reason = 'checking', version = version + 1
+   where id = v_row.id;
+  if not v_row.counted_approval then
+    update public.autopilot_settings set approved_count = approved_count + 1
+     where user_id = p_user_id and approved_count < 3;
+  end if;
+  perform public.autopilot_queue_plan(p_session_id, p_user_id, 'first', now());
+  return 'ok';
+end $fn$;
+revoke execute on function public.autopilot_batch_review(uuid, uuid, integer, text, boolean)
+  from public, anon, authenticated;
+grant execute on function public.autopilot_batch_review(uuid, uuid, integer, text, boolean)
+  to service_role;
 
 -- Decides again for everything held for one of these reasons, and anything planned that is late.
 create function public.autopilot_replan(p_user_id uuid, p_reasons text[])

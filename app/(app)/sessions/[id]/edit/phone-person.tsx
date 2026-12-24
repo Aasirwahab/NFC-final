@@ -131,6 +131,7 @@ export function PhonePerson({
       const payload = {
         ...fields,
         prospect_email: contactEmail,
+        ...(contactEmail ? { capture_email_reviewed: true as const } : {}),
         ...(ownEmail ? { capture_email_shared: true as const } : {}),
         capture_run: true as const,
         join_capture: joinId,
@@ -174,6 +175,7 @@ export function PhonePerson({
               fields: {
                 ...fields,
                 prospect_email: contactEmail,
+                ...(contactEmail ? { capture_email_reviewed: true } : {}),
                 ...(ownEmail ? { capture_email_shared: true } : {}),
                 capture_run: true,
               },
@@ -202,6 +204,7 @@ export function PhonePerson({
       | 'scan_receipt'
       | 'capture_run'
       | 'capture_email_shared'
+      | 'capture_email_reviewed'
       | 'join_capture'
     >,
     value: string,
@@ -224,6 +227,7 @@ export function PhonePerson({
       | 'scan_receipt'
       | 'capture_run'
       | 'capture_email_shared'
+      | 'capture_email_reviewed'
       | 'join_capture'
     >,
     label: string,
@@ -413,6 +417,11 @@ export function PhonePerson({
           />
         </div>
         <footer className={s.footer}>
+          {email && (
+            <p className="min-w-0 break-all">
+              <bdi>{email}</bdi>
+            </p>
+          )}
           {prompt ? (
             <>
               <strong>How can you reach them?</strong>

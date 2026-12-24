@@ -2158,6 +2158,12 @@ details[open] > .portfolioSummary svg {
   text-align: center;
 }
 
+.nextUp[data-quiet] .nextUpPrimary {
+  border: 1px solid var(--signal-stage-line);
+  background: transparent;
+  color: var(--signal-on-stage);
+}
+
 .nextUpPrimary svg {
   flex: none;
 }

@@ -8,6 +8,7 @@ export type DraftFields = Partial<SessionDetails> & {
   scan_receipt?: string;
   capture_run?: true;
   capture_email_shared?: true;
+  capture_email_reviewed?: true;
   join_capture?: string;
 };
 export type KeptPhoto = { purpose: string; blob: Blob };

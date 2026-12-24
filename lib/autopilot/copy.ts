@@ -30,6 +30,8 @@ export function needCopy(reason: string, sessionId: string): NeedCopy {
       return { text: 'Confirm their email', button: 'Confirm', action: 'clear' };
     case 'earlier_contact':
       return { text: 'You may have written before', button: 'Send anyway', action: 'clear' };
+    case 'page_unavailable':
+      return { text: 'Their page isn’t ready', button: 'Try again', action: 'retry' };
     case 'page_review':
       return {
         text: 'Their page needs your review',

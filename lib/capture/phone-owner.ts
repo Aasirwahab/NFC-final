@@ -27,6 +27,7 @@ export function captureTopics(owner: string, eventId?: string): string[] {
   }
 }
 export function cacheCaptureTopics(owner: string, topics: string[], eventId?: string) {
+  clearOtherCaptureTopics(owner);
   try {
     localStorage.setItem(
       TOPICS + owner + (eventId ? ':' + eventId : ''),
@@ -41,6 +42,16 @@ export function clearCaptureTopics(owner?: string | null) {
       const name = localStorage.key(i);
       if (name && (owner ? name === key || name.startsWith(key + ':') : name.startsWith(key)))
         localStorage.removeItem(name);
+    }
+  } catch {}
+}
+export function clearOtherCaptureTopics(owner: string) {
+  try {
+    const keep = TOPICS + owner;
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(TOPICS) && key !== keep && !key.startsWith(keep + ':'))
+        localStorage.removeItem(key);
     }
   } catch {}
 }

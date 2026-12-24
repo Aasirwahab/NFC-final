@@ -106,22 +106,34 @@ export async function listSends(userId: string, now: number) {
   return sortSends(rows, now);
 }
 
-export async function plannedAutopilotSessions(userId: string): Promise<string[]> {
-  if (!(await getAutopilotSettings(userId))?.enabled) return [];
+export async function plannedAutopilotSessions(userId: string, now: number): Promise<string[]> {
+  const [settings, connection] = await Promise.all([
+    getAutopilotSettings(userId),
+    getConnection(userId),
+  ]);
+  if (!settings?.enabled) return [];
   const ids = new Set<string>();
   const pageSize = 500;
   let after: string | undefined;
   for (;;) {
     let read = serviceClient()
       .from('autopilot_sends')
-      .select('id, session_id')
+      .select('id, session_id, state, due_at')
       .eq('user_id', userId)
-      .in('state', ['planned', 'sending'])
+      .in(
+        'state',
+        !settings.paused && connection?.status === 'connected'
+          ? ['planned', 'sending']
+          : ['sending'],
+      )
       .order('id')
       .limit(pageSize);
     if (after) read = read.gt('id', after);
     const rows = readMany('autopilot plans read', await read);
-    for (const row of rows) ids.add(row.session_id);
+    for (const row of rows) {
+      if (row.state === 'sending' || (row.due_at && now - Date.parse(row.due_at) <= LATE_MS))
+        ids.add(row.session_id);
+    }
     if (rows.length < pageSize) return [...ids];
     after = rows.at(-1)!.id;
   }
@@ -197,6 +209,8 @@ export type LeadSend = {
   reason: string | null;
   dueAt: number | null;
   sentAt: number | null;
+  subject: string;
+  body: string;
   version: number;
   email: string | null;
 };
@@ -207,7 +221,7 @@ export async function leadSend(userId: string, sessionId: string): Promise<LeadS
     'autopilot lead read',
     await serviceClient()
       .from('autopilot_sends')
-      .select('kind, state, reason, due_at, sent_at, version, to_email')
+      .select('kind, state, reason, due_at, sent_at, version, to_email, subject, body')
       .eq('user_id', userId)
       .eq('session_id', sessionId),
   );
@@ -221,6 +235,8 @@ export async function leadSend(userId: string, sessionId: string): Promise<LeadS
         sentAt: row.sent_at ? Date.parse(row.sent_at) : null,
         version: row.version,
         email: row.to_email,
+        subject: row.subject ?? '',
+        body: row.body ?? '',
       }
     : null;
 }

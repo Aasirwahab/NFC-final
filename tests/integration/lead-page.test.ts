@@ -1,4 +1,10 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { offerSchema } from '@/lib/domain/offer';
+import { chooseOffer } from '@/lib/landing/offer';
+import { draftForChannel } from '@/lib/followup/draft';
+import { composeDraft } from '@/lib/autopilot/message';
+import type { Facts } from '@/lib/autopilot/types';
+import { offerCases, offerEntries } from '../helpers/offer-cases';
 import { createTestDb, seedFixture, type TestDb } from './harness';
 
 let db: TestDb;
@@ -81,4 +87,82 @@ it('saves contact through a card-free page and honours the same first-visit remo
   expect((await db.query('select ensure_lead_page($1,$2) as code', [id, userId])).rows).toEqual([
     { code: null },
   ]);
+});
+
+it('uses the same offer on the page, composer and Autopilot', async () => {
+  const { userId } = await seedFixture(db, { cards: 0 });
+  const entries = offerEntries.map((entry) => offerSchema.parse(entry));
+  for (const entry of entries) {
+    await db.query(
+      'insert into playbook_entries(user_id, problem, headline, is_default) values ($1,$2,$3,$4)',
+      [userId, entry.problem, entry.headline, entry.is_default],
+    );
+  }
+  const id = crypto.randomUUID();
+  await db.query('select create_rep_lead($1,$2,now())', [id, userId]);
+  for (const { topics, typed, headline } of offerCases) {
+    await db.query('update sessions set problems=$2, custom_problems=$3 where id=$1', [
+      id,
+      topics,
+      typed,
+    ]);
+    const {
+      rows: [data],
+    } = await db.query<{ offer: ReturnType<typeof chooseOffer>; facts: Facts }>(
+      "select lead_followup_offer($1,$2) as offer, autopilot_facts($1,$2,'first') as facts",
+      [id, userId],
+    );
+    const page = chooseOffer(entries, topics, typed);
+    expect(page?.headline ?? null, JSON.stringify({ topics, typed })).toBe(headline);
+    expect(data!.offer).toEqual(page);
+    expect(data!.facts.offer).toEqual(page);
+    if (headline && data!.offer) {
+      const draft = draftForChannel('email', {
+        offer: data!.offer,
+        eventName: data!.facts.event_name,
+        prospectName: null,
+        repFullName: data!.facts.rep!.full_name ?? '',
+        businessName: null,
+        problem: null,
+      });
+      expect(draft?.text).toContain(headline);
+      expect(composeDraft('first', data!.facts)).toEqual({
+        subject: draft?.subject,
+        body: draft?.text,
+      });
+    } else {
+      expect(composeDraft('first', data!.facts).body).not.toContain('The default offer');
+    }
+  }
+});
+
+it.each(['void', 'remove'] as const)('%s changes the lead page card itself', async (action) => {
+  const { userId } = await seedFixture(db, { cards: 0 });
+  const id = crypto.randomUUID();
+  await db.query('select create_rep_lead($1,$2,now())', [id, userId]);
+  await db.query('select save_session_details($1,$2,$3,false)', [
+    id,
+    userId,
+    JSON.stringify({ prospect_name: 'Sam Example', problems: ['Hiring'] }),
+  ]);
+  await db.query('select ensure_lead_page($1,$2)', [id, userId]);
+  const card = async () =>
+    (
+      await db.query(
+        'select status, prospect_details_removed from cards where lead_page_session_id=$1',
+        [id],
+      )
+    ).rows[0];
+  if (action === 'void') {
+    await db.query('select void_session($1,$2)', [id, userId]);
+    expect(await card()).toMatchObject({ status: 'voided' });
+  } else {
+    await db.query("select prospect_remove_session($1,$2,'first_visit')", [id, userId]);
+    expect(await card()).toMatchObject({ prospect_details_removed: true });
+    await db.query(
+      'select restore_prospect_removal(id, $2) from prospect_removals where session_id=$1',
+      [id, userId],
+    );
+    expect(await card()).toMatchObject({ prospect_details_removed: false });
+  }
 });

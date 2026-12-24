@@ -30,7 +30,9 @@ export function AutopilotToday({
   const line = view.settings.paused
     ? 'Autopilot is paused'
     : goingOut(view.upcoming, now.getTime(), timeZone);
+  const nextCount = view.upcoming.filter(({ dueAt }) => dueAt === view.upcoming[0]?.dueAt).length;
   const small = [
+    view.upcoming.length > nextCount ? `${view.upcoming.length} planned` : null,
     needs ? `${needs} ${needs === 1 ? 'needs' : 'need'} you` : null,
     view.results ? resultLine(view.results) : null,
   ].filter(Boolean);

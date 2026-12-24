@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createAutopilotPlanHandler, createAutopilotSendHandler } from '@/lib/autopilot/handlers';
 import { planSend, sendOne, SENDING_STALE_MS, type EngineDeps } from '@/lib/autopilot/engine';
+import { batchPreview, reviewBatch } from '@/lib/autopilot/batch';
 import { autopilotStore } from '@/lib/autopilot/store';
 import type { SendKind, SendRow } from '@/lib/autopilot/types';
 import { createBudget } from '@/lib/jobs/budget';
@@ -196,7 +197,7 @@ const threeDaysOn = (id: string) =>
 
 beforeAll(async () => {
   db = await createTestDb();
-  rep = await seedFixture(db, { cards: 110 });
+  rep = await seedFixture(db, { cards: 140 });
   other = await seedFixture(db, { cards: 10 });
   await connect(rep.userId);
   await connect(other.userId);
@@ -1710,4 +1711,146 @@ it('sends a saved default offer and a durable page for a card-free lead without 
   expect(message?.text).toContain(`Your page: https://app.example/c/${page.code}`);
   expect(message?.text).toContain('Book a time: https://cal.com/sam-example/intro');
   expect(message?.text).not.toMatch(/we talked|our conversation/);
+});
+
+it('plans and sends a work address the rep saw and saved', async () => {
+  const id = await meet();
+  await db.query('select save_reviewed_session_details($1, $2, $3, false)', [
+    id,
+    rep.userId,
+    JSON.stringify({
+      prospect_name: 'Tom Smith',
+      prospect_company: 'BuildRite Plant Ltd',
+      problems: ['Hiring'],
+      prospect_email: 'tom.smith@buildrite.co.uk',
+      capture_email_reviewed: true,
+    }),
+  ]);
+  expect(await rawPlan(id)).toEqual({ kind: 'saved', state: 'planned' });
+  await dueNow(id);
+  expect(await send(id)).toEqual({ kind: 'done', result: 'sent' });
+  expect(mails()).toBe(1);
+});
+
+it('holds a planned send when its page cannot be issued', async () => {
+  const id = await meet();
+  await plan(id);
+  await db.query('delete from cards where lead_page_session_id=$1', [id]);
+  expect(
+    await rawPlan(
+      id,
+      'first',
+      rep.userId,
+      makeDeps({
+        store: { ...store, ensurePage: async () => null },
+      }),
+    ),
+  ).toEqual({ kind: 'saved', state: 'held' });
+  expect(await row(id)).toMatchObject({ state: 'held', reason: 'page_unavailable', due_at: null });
+});
+
+it('approves a batch independently, leaves out exclusions and rechecks a newer draft', async () => {
+  await connect(rep.userId, 2);
+  const [changed, good, excluded, broken] = await Promise.all([meet(), meet(), meet(), meet()]);
+  const deps = makeDeps();
+  const items = [];
+  for (const id of [changed, good, excluded, broken]) {
+    await rawPlan(id);
+    const facts = await store.facts(id, rep.userId, 'first');
+    const preview = batchPreview(facts!, deps);
+    expect(preview?.text).toContain('Your page: https://app.example/c/');
+    expect(preview?.text).toContain("Don't email me again");
+    items.push({ ...preview!, exclude: id === excluded });
+  }
+  await saveDetails(changed!, rep.userId, { prospect_name: 'Tom Updated' });
+  const result = await reviewBatch(deps, rep.userId, items, async (target, snapshot) => {
+    if (target.sessionId === broken) throw new Error('fake transient failure');
+    return rpc('autopilot_batch_review', {
+      p_session_id: target.sessionId,
+      p_user_id: rep.userId,
+      p_version: target.version,
+      p_snapshot: snapshot,
+      p_exclude: target.exclude ?? false,
+    });
+  });
+  expect(result.approved.map(({ sessionId }) => sessionId)).toEqual([good]);
+  expect(result.skipped).toEqual([changed, broken]);
+  await rawPlan(good!);
+  await rawPlan(changed!);
+  expect(await row(good!)).toMatchObject({ state: 'planned' });
+  expect(await row(excluded!)).toMatchObject({ state: 'held', rep_hold: true });
+  expect(await row(changed!)).toMatchObject({ state: 'held', batch_review_required: true });
+});
+
+it.each([
+  [
+    'unseen scan address',
+    'Tom Smith',
+    'BuildRite Plant Ltd',
+    'tom@buildrite.co.uk',
+    false,
+    'unconfirmed_address',
+  ],
+  [
+    'personal mailbox',
+    'Tom Smith',
+    'BuildRite Plant Ltd',
+    'tom@gmail.com',
+    true,
+    'personal_address',
+  ],
+  [
+    'role mailbox',
+    'Tom Smith',
+    'BuildRite Plant Ltd',
+    'hello@buildrite.co.uk',
+    true,
+    'doubtful_name',
+  ],
+  [
+    'possible sole trader',
+    'Tom Smith',
+    'Smith Installations',
+    'tom@smithinstallations.test',
+    true,
+    'unknown_address',
+  ],
+])(
+  'keeps a %s out of Autopilot sends and batch approval when the address is unsuitable',
+  async (_label, name, company, email, reviewed, reason) => {
+    const id = await meet();
+    await db.query('select save_reviewed_session_details($1,$2,$3,false)', [
+      id,
+      rep.userId,
+      JSON.stringify({
+        prospect_name: name,
+        prospect_company: company,
+        prospect_email: email,
+        capture_email_reviewed: reviewed,
+        problems: ['Hiring'],
+      }),
+    ]);
+    await rawPlan(id);
+    expect(await row(id)).toMatchObject({ state: 'held', reason });
+    const facts = (await store.facts(id, rep.userId, 'first'))!;
+    // The unseen work address can be reviewed in the list. The riskier kinds need their own step.
+    expect(Boolean(batchPreview(facts, makeDeps()))).toBe(reason === 'unconfirmed_address');
+  },
+);
+
+it('uses an accepted finder work address as confirmed at plan and dispatch', async () => {
+  const id = await meet(rep, { prospect_email: null });
+  await db.query(
+    "insert into lead_email_finder(session_id, user_id, status, email) values ($1,$2,'found','tom.finder@buildrite.co.uk')",
+    [id, rep.userId],
+  );
+  await rawPlan(id);
+  expect(await row(id)).toMatchObject({ state: 'held', reason: 'no_email' });
+  await db.query("update lead_email_finder set status='accepted' where session_id=$1", [id]);
+  const facts = await store.facts(id, rep.userId, 'first');
+  expect(facts?.session).toMatchObject({ rep_email_reviewed: true });
+  await rawPlan(id);
+  expect(await row(id)).toMatchObject({ state: 'planned', to_email: 'tom.finder@buildrite.co.uk' });
+  await dueNow(id);
+  expect(await send(id)).toEqual({ kind: 'done', result: 'sent' });
 });

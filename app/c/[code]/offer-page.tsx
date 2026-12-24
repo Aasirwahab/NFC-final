@@ -7,6 +7,7 @@ import { formatEventDate } from '@/lib/landing/meta';
 import { offerMoment } from '@/lib/landing/offer';
 import { availableActions } from '@/lib/landing/actions';
 import { contactLinks, whatsappHref } from '@/lib/landing/contact-links';
+import { exampleUrl } from '@/lib/rep/offer-fields';
 import { parseBookingUrl } from '@/lib/booking/link';
 import { askLabel, firstName, initials } from './prospect-note';
 import { StandActions, EmailBox, SocialLink } from './offer-actions';
@@ -46,9 +47,13 @@ export function OfferPage({
   const offer = held ? null : resolved.offer;
   const later =
     live &&
-    offer &&
-    (sample?.moment ?? offerMoment(offer, live.session.first_viewed_at, new Date().getTime())) ===
-      'later';
+    !held &&
+    (sample?.moment ??
+      (live.leadPage
+        ? 'later'
+        : offerMoment(offer, live.session.first_viewed_at, new Date().getTime()))) === 'later';
+  const services = business?.services ?? [];
+  const proof = resolved.showcase.items.filter((item) => exampleUrl(item.url));
   const first = firstName(rep.fullName);
   const role = [rep.title, business?.companyName].filter(Boolean).join(', ');
   const avatar = rep.photoUrl ? (
@@ -96,7 +101,7 @@ export function OfferPage({
   const contacts = contactLinks({
     phone: rep.callPhone,
     linkedinUrl: rep.linkedinUrl,
-    website: later ? null : business?.website,
+    website: later && offer ? null : business?.website,
   });
   const whatsapp = !rep.callPhone && whatsappHref(rep.whatsappPhone);
   const tiles = [
@@ -219,18 +224,20 @@ export function OfferPage({
                   <>
                     Take lunch orders <mark>without picking up the phone</mark>
                   </>
-                ) : (
+                ) : offer ? (
                   <Headline text={offer.headline} />
+                ) : (
+                  business?.tagline || services[0] || role || rep.fullName
                 )}
               </h1>
-              {offer.price && (
+              {offer?.price && (
                 <p dir="auto">
                   <b>{offer.price}</b>
                   {sample && ' ' + sample.benefit}
                 </p>
               )}
             </section>
-            {offer.example && (
+            {offer?.example && (
               <a
                 className={css.b + ' ' + css.k}
                 href={preview ? undefined : offer.example}
@@ -242,7 +249,7 @@ export function OfferPage({
                 {sample ? 'Try the 2-minute example' : 'Try the example'}
               </a>
             )}
-            {offer.steps.length > 0 && (
+            {!!offer?.steps.length && (
               <section className={css.card}>
                 <h2>{sample?.stepsTitle ?? 'How it works'}</h2>
                 <ol>
@@ -253,6 +260,33 @@ export function OfferPage({
                     </li>
                   ))}
                 </ol>
+              </section>
+            )}
+            {!offer && services.length > (business?.tagline ? 0 : 1) && (
+              <section className={css.card}>
+                <h2>What {first} does</h2>
+                <ul>
+                  {services.slice(business?.tagline ? 0 : 1).map((service) => (
+                    <li key={service} dir="auto">
+                      {service}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {!offer && proof.length > 0 && (
+              <section className={css.card}>
+                <h2>Recent work</h2>
+                <ul className={css.portfolio}>
+                  {proof.map(({ id, title, url, takeaway }) => (
+                    <li key={id}>
+                      <a href={preview ? undefined : url} target="_blank" rel="noopener noreferrer">
+                        {title || 'See the work'}
+                      </a>
+                      {takeaway && <p dir="auto">{takeaway}</p>}
+                    </li>
+                  ))}
+                </ul>
               </section>
             )}
             {quote?.quote.trim() &&

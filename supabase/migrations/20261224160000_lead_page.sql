@@ -1,7 +1,8 @@
 -- Rollback: stop the new app and workers first. Keep this migration and the compatible
 -- build that serves /c/ lead pages while any mailed links must work. To retire those
 -- links, restore the prior definitions of autopilot_facts (20261224100000),
--- save_page_contact (20261224130000), prospect_remove_session (20261210023358),
+-- save_page_contact (20261224130000), prospect_remove_session and void_session (20261210023358),
+-- restore_prospect_removal (20261209097000),
 -- ops_card_stock (20261114090000), and replace_prospect_request (20261210110000).
 -- Restore delete_session (20261210023358) and drop lead_followup_offer and
 -- ensure_lead_page. Archive separate card contacts before deleting lead_page
@@ -39,7 +40,8 @@ begin
     for update;
   if not found then return null; end if;
 
-  select code into page_code from public.cards where lead_page_session_id = s.id;
+  select case when status <> 'voided' and not prospect_details_removed then code end
+    into page_code from public.cards where lead_page_session_id = s.id;
   if found then return page_code; end if;
 
   loop
@@ -53,6 +55,7 @@ end $fn$;
 
 -- Only the rep's published offer fields enter a follow-up. The typed topic is used
 -- for the exact match here so it never has to be returned to the worker.
+-- Keep the fallback rule in sync with wrongForSales (the same cases exercise both).
 create function public.lead_followup_offer(p_session_id uuid, p_user_id uuid)
 returns jsonb language sql stable set search_path = public, pg_temp as $fn$
   select jsonb_build_object('headline', o.headline, 'price', o.price,
@@ -63,10 +66,16 @@ returns jsonb language sql stable set search_path = public, pg_temp as $fn$
     left join lateral (
       select min(n) as priority
       from unnest(s.problems || array[s.custom_problems]) with ordinality as topics(topic, n)
-      where lower(btrim(topic)) = lower(btrim(p.problem))
+      where lower(regexp_replace(topic, '^[[:space:]]+|[[:space:]]+$', '', 'g')) = lower(btrim(p.problem))
     ) match on true
     where p.user_id = s.user_id and nullif(btrim(p.headline), '') is not null
-      and (match.priority is not null or p.is_default)
+      and (match.priority is not null or (p.is_default
+        and coalesce(s.custom_problems, '') !~* '^[[:space:]]*(investor|networking|introduction)[[:space:]]*:'
+        and not exists (
+          select 1 from unnest(s.problems || array[s.custom_problems]) as topics(topic)
+          where topic ~* '\m(investors?|investing|investment|fundrais\w*|job (seek\w*|search|hunt)|looking for (a job|work|a new role)|seeking (a job|employment)|personal|friends?|family)\M'
+             or topic ~* '^[[:space:]]*(social|job)[[:space:]]*:'
+        )))
     order by match.priority nulls last, p.created_at, p.id
     limit 1
   ) o
@@ -183,7 +192,8 @@ begin
     return true; -- A retry neither creates another notice nor restarts the clock.
   end if;
 
-  update public.cards set prospect_details_removed = true where id = v_session.card_id;
+  update public.cards set prospect_details_removed = true
+   where id = v_session.card_id or lead_page_session_id = v_session.id;
   -- The visitor's own leads follow the session from now on, even after a restore clears the hash.
   if p_visitor_token_hash is not null then
     update public.card_leads set session_id = p_session_id
@@ -216,6 +226,98 @@ begin
 
   return public.delete_session(p_session_id, p_user_id);
 end $fn$;
+
+create or replace function public.void_session(
+  p_session_id uuid,
+  p_user_id    uuid
+) returns public.sessions
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $fn$
+declare
+  v_session public.sessions;
+begin
+  perform public.lock_session_tree(p_session_id);
+
+  update public.sessions
+     set status = 'voided'
+   where id = p_session_id and user_id = p_user_id and status = 'active'
+     and erasure_requested_at is null
+  returning * into v_session;
+
+  if not found then
+    raise exception 'session_not_found' using errcode = 'P0002';
+  end if;
+
+  update public.cards set status = 'voided'
+   where id = v_session.card_id or lead_page_session_id = v_session.id;
+
+  -- Any pending enrichment for a voided session is pointless work.
+  update public.jobs
+     set status = 'dead', last_error = 'session_voided'
+   where session_id = p_session_id and status in ('queued','running');
+
+  insert into public.session_events(session_id, type)
+  values (p_session_id, 'voided');
+
+  return v_session;
+end $fn$;
+
+create or replace function public.restore_prospect_removal(p_removal_id uuid, p_user_id uuid)
+returns boolean
+language plpgsql security definer set search_path = public, pg_temp
+as $fn$
+declare
+  v_session public.sessions;
+  v_requeue boolean;
+begin
+  select s.id into v_session.id
+    from public.sessions s
+    join public.prospect_removals r on r.session_id = s.id
+   where r.id = p_removal_id and r.user_id = p_user_id;
+  if not found then return false; end if;
+  perform public.lock_session_tree(v_session.id);
+  select s.* into v_session
+    from public.sessions s
+    join public.prospect_removals r on r.session_id = s.id
+   where r.id = p_removal_id and r.user_id = p_user_id and r.status = 'pending'
+     and s.user_id = p_user_id and s.status = 'active'
+     for update of s;
+  if not found or v_session.erasure_requested_at is null
+     or v_session.erasure_requested_at <= clock_timestamp() - interval '168 hours' then
+    return false;
+  end if;
+
+  -- Recheck the same notice after locking the session: a competing restore may
+  -- have already cleared it and a new removal could be pending on that session.
+  update public.prospect_removals
+     set status = 'restored', session_id = null, visitor_token_hash = null
+   where id = p_removal_id and session_id = v_session.id and status = 'pending';
+  if not found then return false; end if;
+
+  -- Enrichment that was queued or running when the removal came may have been cancelled or
+  -- failed on the hidden session: queue it again unless one is still queued or running.
+  v_requeue := v_session.enrichment_status in ('queued', 'processing')
+    and v_session.details_completed_at is not null
+    and not exists (select 1 from public.jobs
+                     where session_id = v_session.id and type = 'enrich'
+                       and status in ('queued', 'running'));
+  update public.sessions
+     set erasure_requested_at = null,
+         enrichment_status = case when v_requeue then 'queued' else enrichment_status end
+   where id = v_session.id;
+  if v_requeue then
+    insert into public.jobs(type, session_id, user_id, payload)
+    values ('enrich', v_session.id, v_session.user_id,
+            jsonb_build_object('details_revision', v_session.details_revision))
+    on conflict (session_id, type) where status in ('queued', 'running') do nothing;
+  end if;
+  update public.cards set prospect_details_removed = false
+   where id = v_session.card_id or lead_page_session_id = v_session.id;
+  return true;
+end $fn$;
+
 
 create or replace function public.delete_session(p_session_id uuid, p_user_id uuid)
 returns boolean
@@ -398,6 +500,10 @@ as $fn$
       'prospect_name', s.prospect_name,
       'prospect_company', s.prospect_company,
       'prospect_email', s.rep_email,
+      -- rep_email only falls back to an accepted finder result.
+      'rep_email_reviewed', case when nullif(btrim(s.prospect_email), '') is not null
+                           then s.capture_email_reviewed else s.rep_email is not null end,
+      'capture_email_shared', s.capture_email_shared_at is not null,
       'prospect_submitted_email', s.prospect_submitted_email,
       'prospect_consent_at', s.prospect_consent_at,
       'prospect_website', s.prospect_website,

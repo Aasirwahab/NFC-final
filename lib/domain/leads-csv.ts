@@ -124,6 +124,7 @@ export const LEAD_FIELDS_NEVER_EXPORTED: Record<string, string> = {
   enrichment_status: 'internal pipeline state',
   registered_by: 'internal provenance marker',
   details_revision: 'internal revision counter',
+  capture_email_reviewed: 'internal email provenance marker',
   pitch_approved_revision: 'internal revision counter',
   enrichment_completed_at: 'internal pipeline timestamp',
   rep_pitch_edited_at: 'internal edit timestamp of generated text',

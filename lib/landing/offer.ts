@@ -13,20 +13,16 @@ export function chooseOffer(
   topics: readonly string[],
   typedConversation: string | null,
 ): Offer | null {
-  if (
-    wrongForSales({ topics, typedConversation }) ||
-    [...topics, typedConversation].some((t) => /\bpersonal\b/i.test(t ?? ''))
-  )
-    return null;
   const offers = entries.flatMap((entry) => {
     const parsed = offerSchema.safeParse(entry);
     return parsed.success && parsed.data.headline ? [parsed.data] : [];
   });
   const match =
-    topics
+    [...topics, typedConversation ?? '']
       .map((t) => t.trim().toLowerCase())
       .map((t) => offers.find((e) => e.problem.toLowerCase() === t))
-      .find(Boolean) ?? offers.find((e) => e.is_default);
+      .find(Boolean) ??
+    (wrongForSales({ topics, typedConversation }) ? undefined : offers.find((e) => e.is_default));
   return match?.headline
     ? {
         headline: match.headline,
