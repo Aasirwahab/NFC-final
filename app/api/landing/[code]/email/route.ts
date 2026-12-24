@@ -6,7 +6,7 @@ import { getRep } from '@/lib/db/server';
 import { getStaff } from '@/lib/auth/staff';
 import { serviceClient } from '@/lib/db/service';
 import { REP_DEVICE_COOKIE } from '@/lib/domain/audience';
-import { isValidCode, normaliseCode } from '@/lib/domain/codes';
+import { isLandingCode, normaliseCode } from '@/lib/domain/codes';
 import { emailConfigured, sendEmail } from '@/lib/email/mailer';
 import { offerEmail } from '@/lib/email/offer-email';
 import { checkRateLimit, clientIp } from '@/lib/security/rate-limit';
@@ -37,7 +37,7 @@ export async function POST(request: Request, context: { params: Promise<{ code: 
     await checkRateLimit('landingMiss', ip);
     return fail('not_found', 404);
   };
-  if (!isValidCode(code)) return miss();
+  if (!isLandingCode(code)) return miss();
   if (!(await checkRateLimit('landingEmail', ip)).allowed) return fail('rate_limited', 429);
   const resolved = await resolveCode(code, null);
   if (resolved.audience === 'unavailable') return fail('email_unavailable', 503);

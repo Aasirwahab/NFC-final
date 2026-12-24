@@ -10,7 +10,8 @@ export const PRACTICE_PERSON = {
 } as const;
 
 export function practicePreview(repName: string, businessName: string | null, offers: OfferCard[]) {
-  const topic = offers[0]?.topic ?? 'Saving time';
+  const topic =
+    offers.find((card) => card.headline.trim())?.topic ?? offers[0]?.topic ?? 'Saving time';
   const offer =
     offers.find((card) => topicKey(card.topic) === topicKey(topic) && hasOffer(card)) ??
     offers.find((card) => card.isDefault && hasOffer(card)) ??
@@ -21,6 +22,8 @@ export function practicePreview(repName: string, businessName: string | null, of
     eventName: PRACTICE_PERSON.event,
     problem: topic,
     businessName,
+    offer,
+    links: { page: 'https://example.test/your-page', booking: 'https://example.test/book' },
   });
   return { topic, offer, followup };
 }

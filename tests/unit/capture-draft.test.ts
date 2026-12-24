@@ -239,3 +239,13 @@ describe('drafts follow unsaved changes', () => {
     expect(draftAction({ saved: true, dirty: false })).toBe('skip');
   });
 });
+
+it('puts personal topics first, deduplicates by name and fits six chips', () => {
+  expect(
+    chipProblemsForAll(
+      [{ name: 'Expo', problems: ['HIRING', 'Quotes', 'Stock', 'Risk', 'Planning', 'Training'] }],
+      ['Expo'],
+      ['Hiring', 'Invoices'],
+    ),
+  ).toEqual(['Hiring', 'Invoices', 'Quotes', 'Stock', 'Risk', 'Planning']);
+});

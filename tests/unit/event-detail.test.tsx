@@ -6,6 +6,7 @@ const db = vi.hoisted(() => ({
   getEvent: vi.fn(),
   listSessions: vi.fn(),
   getProfile: vi.fn(),
+  listPlaybookProblems: vi.fn(async () => []),
   listEventDetailSessions: vi.fn(),
 }));
 vi.mock('@/lib/db/rep', () => db);

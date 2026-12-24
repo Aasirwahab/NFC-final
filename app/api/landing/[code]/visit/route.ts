@@ -37,7 +37,7 @@ export async function POST(request: Request, context: { params: Promise<{ code: 
   if (!sameOrigin(request)) return fail('forbidden', 403);
   const access = await prospectVisitAccess((await context.params).code);
   if (access instanceof Response) return access;
-  const { code, rep, cookieStore, db, sessionId, screenQr } = access;
+  const { code, rep, cookieStore, db, sessionId, screenQr, leadPage } = access;
   // A Phone Card has its own screen cookie as proof.
   if (
     screenQr ||
@@ -59,7 +59,7 @@ export async function POST(request: Request, context: { params: Promise<{ code: 
     return json({ ok: true }, noStore);
   }
   const anchor = Date.parse(session.first_viewed_at ?? session.registered_at);
-  if (!Number.isFinite(anchor) || Date.now() - anchor > VISIT_WINDOW_MS) {
+  if (!leadPage && (!Number.isFinite(anchor) || Date.now() - anchor > VISIT_WINDOW_MS)) {
     return json({ ok: true }, noStore);
   }
 

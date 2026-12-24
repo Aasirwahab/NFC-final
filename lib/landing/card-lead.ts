@@ -8,7 +8,7 @@ import { getRep } from '@/lib/db/server';
 import { serviceClient } from '@/lib/db/service';
 import { REP_DEVICE_COOKIE } from '@/lib/domain/audience';
 import { CARD_LEAD_CONSENT_VERSION, type CardLead } from '@/lib/domain/card-lead';
-import { isValidCode, normaliseCode } from '@/lib/domain/codes';
+import { isLandingCode, normaliseCode } from '@/lib/domain/codes';
 import { emailConfigured } from '@/lib/email/mailer';
 import { kickWorkers } from '@/lib/jobs/kick';
 import {
@@ -42,7 +42,7 @@ export async function cardLeadAccess(
     await checkRateLimit('landingMiss', ip);
     return fail('not_found', 404);
   };
-  if (!isValidCode(code)) return miss();
+  if (!isLandingCode(code)) return miss();
 
   const ipLimit = await checkRateLimit('cardLeadIp', `ip:${ip}`);
   if (!ipLimit.allowed) return fail('rate_limited', 429);

@@ -58,6 +58,7 @@ function builder(result: { data: unknown; error: { message: string } | null }) {
     'update',
     'eq',
     'in',
+    'or',
     'not',
     'neq',
     'is',
@@ -579,4 +580,17 @@ it('renders seven decorative portfolio segments with only the two kept segments 
   expect(html.match(/<circle\b/g)).toHaveLength(7);
   expect(html.split(`class="${styles.ringDone}"`)).toHaveLength(3);
   expect(html).toContain('>2/7</span>');
+});
+
+it('excludes opened, unsaved card-free leads from People, Today and event reads', async () => {
+  const query = builder(empty);
+  query.or = vi.fn(() => query);
+  from.mockReturnValue(query);
+  await listSessions('rep', { board: true });
+  await listEventCountSessions('rep');
+  await listEventDetailSessions('rep', 'event');
+  expect(query.or).toHaveBeenCalledTimes(3);
+  expect(query.or).toHaveBeenCalledWith(
+    'card_id.not.is.null,details_revision.gt.0,details_completed_at.not.is.null',
+  );
 });

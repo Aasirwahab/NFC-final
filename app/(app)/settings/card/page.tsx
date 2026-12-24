@@ -30,6 +30,7 @@ export default async function PublicCardPage() {
       .eq('user_id', userId)
       .not('verified_at', 'is', null)
       .is('screen_issued_at', null)
+      .eq('lead_page', false)
       .in('status', ['available', 'assigned'])
       .eq('prospect_details_removed', false)
       .limit(1),

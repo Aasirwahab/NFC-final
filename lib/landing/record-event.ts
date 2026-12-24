@@ -6,7 +6,7 @@ import { getRep } from '@/lib/db/server';
 import { serviceClient } from '@/lib/db/service';
 import { REP_DEVICE_COOKIE } from '@/lib/domain/audience';
 import { isNonHumanAgent } from '@/lib/domain/bots';
-import { isValidCode, normaliseCode } from '@/lib/domain/codes';
+import { isLandingCode, normaliseCode } from '@/lib/domain/codes';
 import { claimOnce } from '@/lib/security/once';
 import { checkRateLimit, clientIp } from '@/lib/security/rate-limit';
 
@@ -29,7 +29,7 @@ export async function recordLandingEvent(raw: string, type: LandingEventType): P
   const ip = clientIp(requestHeaders);
   const done = () => json({ ok: true });
 
-  if (!isValidCode(code)) {
+  if (!isLandingCode(code)) {
     await checkRateLimit('landingMiss', ip);
     return done();
   }

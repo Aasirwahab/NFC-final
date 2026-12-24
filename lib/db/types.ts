@@ -478,6 +478,8 @@ export type Database = {
           verified_at: string | null;
           tag_uid: string | null;
           screen_issued_at: string | null;
+          lead_page: boolean;
+          lead_page_session_id: string | null;
           prospect_details_removed: boolean;
         };
         Insert: {
@@ -491,6 +493,8 @@ export type Database = {
           verified_at?: string | null;
           tag_uid?: string | null;
           screen_issued_at?: string | null;
+          lead_page?: boolean;
+          lead_page_session_id?: string | null;
           prospect_details_removed?: boolean;
         };
         Update: {
@@ -504,6 +508,8 @@ export type Database = {
           verified_at?: string | null;
           tag_uid?: string | null;
           screen_issued_at?: string | null;
+          lead_page?: boolean;
+          lead_page_session_id?: string | null;
           prospect_details_removed?: boolean;
         };
         Relationships: [
@@ -512,6 +518,13 @@ export type Database = {
             columns: ['batch_id'];
             isOneToOne: false;
             referencedRelation: 'card_batches';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'cards_lead_page_session_id_fkey';
+            columns: ['lead_page_session_id'];
+            isOneToOne: true;
+            referencedRelation: 'sessions';
             referencedColumns: ['id'];
           },
           {
@@ -2210,6 +2223,14 @@ export type Database = {
       create_rep_lead: {
         Args: { p_session_id: string; p_rep_id: string; p_captured_at?: string };
         Returns: string;
+      };
+      ensure_lead_page: {
+        Args: { p_session_id: string; p_user_id: string };
+        Returns: string | null;
+      };
+      lead_followup_offer: {
+        Args: { p_session_id: string; p_user_id: string };
+        Returns: Json;
       };
       connect_lead_card: {
         Args: { p_session_id: string; p_user_id: string; p_code: string };

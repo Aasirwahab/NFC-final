@@ -789,6 +789,10 @@
   background: transparent;
 }
 
+.root .suggestions.suggestions button[aria-pressed='true'] {
+  border: 2px solid var(--signal-warm, #e8500a);
+}
+
 .root .primary {
   font-weight: 700;
 }
@@ -798,7 +802,7 @@
   color: #0e0f11;
 }
 
-/* Who and Topics: a red bar crosses the dots. */
+/* Who and Topics: the progress bar crosses the dots. */
 .root .steps {
   flex: none;
   gap: 4px;
@@ -828,7 +832,7 @@
 }
 
 .root .steps button::after {
-  background: var(--red);
+  background: var(--signal-warm, #e8500a);
   scale: 0 1;
   transform-origin: 100% 0;
   transition: scale var(--move) var(--ease);

@@ -6,6 +6,9 @@ import { primaryProblem, publicEventName } from '@/lib/domain/pitch';
 import { privateNoteFrom } from '@/lib/enrich/brief';
 import { readPlan } from '@/lib/enrich/plan';
 import { loadLeadFacts } from '@/lib/enrich/person/store';
+import { env } from '@/lib/env';
+import { ensureLeadPage, leadFollowupOffer } from '@/lib/db/lead-page';
+import { firstEmailLinks } from './first-email';
 import { draftForChannel, type FollowupInput } from './draft';
 import { EMAIL_SUBJECT_MAX, DEFAULT_SUBJECT, type ComposerChannel } from './composer';
 import type { PrivateContext } from './refine';
@@ -16,11 +19,14 @@ export type DraftInput = Omit<FollowupInput, 'channel'>;
 export async function followupDraftInput(
   userId: string,
   session: Row<'sessions'>,
+  prepareEmail = false,
 ): Promise<DraftInput> {
-  const [event, profile, business] = await Promise.all([
+  const [event, profile, business, offer, page] = await Promise.all([
     getEvent(userId, session.event_id),
     getProfile(userId),
     getBusinessProfile(userId),
+    prepareEmail ? leadFollowupOffer(userId, session.id) : null,
+    prepareEmail ? ensureLeadPage(userId, session.id) : null,
   ]);
   return {
     prospectName: session.prospect_name,
@@ -32,6 +38,10 @@ export async function followupDraftInput(
       customProblems: session.custom_problems,
     }),
     businessName: business?.company_name ?? null,
+    offer,
+    links: prepareEmail
+      ? firstEmailLinks(env.NEXT_PUBLIC_APP_URL, page, profile?.booking_url)
+      : undefined,
   };
 }
 

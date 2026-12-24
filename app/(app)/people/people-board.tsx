@@ -1,3 +1,5 @@
+import { emailHref, phoneHref } from '@/lib/landing/contact-links';
+import { linkedinProfileHref } from '@/lib/domain/linkedin';
 import { ScreenHeader } from '../screen-header';
 import { PageSlide } from '../page-slide';
 import { buildLead } from '../lead-card';
@@ -42,11 +44,13 @@ export function peopleLeads(
     sessions.map((session) => {
       const lead = buildLead(session, context);
       const channels: string[] = [];
-      if (session.linkedin_url?.trim()) channels.push('LinkedIn');
-      if (session.prospect_email?.trim() || session.prospect_submitted_email?.trim())
+      if (linkedinProfileHref(session.linkedin_url)) channels.push('LinkedIn');
+      if (emailHref(session.prospect_email) || emailHref(session.prospect_submitted_email))
         channels.push('Email');
-      if (!phoneOff && (session.prospect_phone?.trim() || session.prospect_submitted_phone?.trim()))
-        channels.push('Phone');
+      const hasPhone = Boolean(
+        phoneHref(session.prospect_phone) || phoneHref(session.prospect_submitted_phone),
+      );
+      if (!phoneOff && hasPhone) channels.push('Phone');
       const request = session.openRequest;
       const outcome = session.followup_outcome;
       const openedBooking =
@@ -76,7 +80,7 @@ export function peopleLeads(
                     ? ['Sent', 'Await reply']
                     : !session.prospect_name?.trim()
                       ? ['Unidentified', 'Confirm name']
-                      : !channels.length
+                      : !channels.length && !hasPhone
                         ? ['Contact needed', 'Add contact details']
                         : !lead.state.complete
                           ? ['Captured', 'Add meeting notes']

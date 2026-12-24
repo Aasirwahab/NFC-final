@@ -196,6 +196,7 @@ export type Resolved =
   | {
       audience: 'rep';
       code: string;
+      leadPage?: true;
       cardStatus: Row<'cards'>['status'];
       session: RepSession | null;
     }
@@ -204,6 +205,7 @@ export type Resolved =
       code: string;
       session: ProspectSession;
       screenQr?: true;
+      leadPage?: true;
       view: ProspectView;
       /** Held for the rep's review: nothing of the pitch may leave (page, email). */
       held: boolean;
@@ -284,7 +286,7 @@ async function lookupCode(code: string, repId: string | null, lite = false): Pro
   const { data: card, error: cardError } = await db
     .from('cards')
     .select(
-      'id, user_id, status, written_at, verified_at, screen_issued_at, prospect_details_removed',
+      'id, user_id, status, written_at, verified_at, screen_issued_at, prospect_details_removed, lead_page, lead_page_session_id',
     )
     .eq('code', code)
     .maybeSingle();
@@ -350,7 +352,7 @@ async function lookupCode(code: string, repId: string | null, lite = false): Pro
       await db
         .from('sessions')
         .select(REP_SESSION_COLUMNS)
-        .eq('card_id', card.id)
+        .eq(card.lead_page_session_id ? 'id' : 'card_id', card.lead_page_session_id ?? card.id)
         .eq('status', 'active')
         .maybeSingle<
           RepSession & {
@@ -360,10 +362,12 @@ async function lookupCode(code: string, repId: string | null, lite = false): Pro
         >(),
     );
 
+    if (card.lead_page && !repSession) return { audience: 'missing' };
     if (card.screen_issued_at && !repSession) return { audience: 'missing' };
     return {
       audience: 'rep',
       code,
+      ...(card.lead_page_session_id ? { leadPage: true as const } : {}),
       cardStatus: card.status,
       session: repSession ? withLeadIdentity(repSession) : null,
     };
@@ -375,12 +379,16 @@ async function lookupCode(code: string, repId: string | null, lite = false): Pro
     await db
       .from('sessions')
       .select(PROSPECT_SESSION_COLUMNS)
-      .eq('card_id', card.id)
+      .eq(card.lead_page_session_id ? 'id' : 'card_id', card.lead_page_session_id ?? card.id)
       .eq('status', 'active')
       .maybeSingle<ProspectSession & Pick<Row<'sessions'>, 'erasure_requested_at'>>(),
   );
 
-  if (session?.erasure_requested_at) return { audience: 'missing' };
+  if (
+    session?.erasure_requested_at ||
+    (card.lead_page && (!session || session.user_id !== card.user_id || card.status === 'voided'))
+  )
+    return { audience: 'missing' };
   if (!(await mayOpenCard(card, code, session))) {
     if (session) return { audience: 'missing', otherBrowser: true };
     // A Phone Card QR lasts five minutes and is then retired with no session. The
@@ -405,7 +413,10 @@ async function lookupCode(code: string, repId: string | null, lite = false): Pro
   // Operating model v2 (2026-09-29): a live session with no details yet is the
   // same page. There is no research to show, so the prospect gets the portfolio,
   // and the tap still counts (`sessionId`).
-  if (!session || !session.details_completed_at || !hasConversation(session)) {
+  if (
+    !session ||
+    (!card.lead_page && (!session.details_completed_at || !hasConversation(session)))
+  ) {
     const [face, met, entries] = await Promise.all([
       repFaceOf(card.user_id),
       session && !lite ? metAt(session) : null,
@@ -430,7 +441,7 @@ async function lookupCode(code: string, repId: string | null, lite = false): Pro
         { audience: 'unavailable' };
   }
 
-  const resolved = await prospectView(code, session, false, lite);
+  const resolved = await prospectView(code, session, false, lite, Boolean(card.lead_page));
   if (card.screen_issued_at && resolved.audience === 'prospect') resolved.screenQr = true;
   return resolved;
 }
@@ -473,7 +484,7 @@ async function readGate(code: string): Promise<PageGate> {
     await db
       .from('cards')
       .select(
-        'id, user_id, status, written_at, verified_at, screen_issued_at, prospect_details_removed',
+        'id, user_id, status, written_at, verified_at, screen_issued_at, prospect_details_removed, lead_page, lead_page_session_id',
       )
       .eq('code', code)
       .maybeSingle(),
@@ -486,14 +497,17 @@ async function readGate(code: string): Promise<PageGate> {
     await db
       .from('sessions')
       .select(PROSPECT_SESSION_COLUMNS)
-      .eq('card_id', card.id)
+      .eq(card.lead_page_session_id ? 'id' : 'card_id', card.lead_page_session_id ?? card.id)
       .eq('status', 'active')
       .maybeSingle<ProspectSession & Pick<Row<'sessions'>, 'erasure_requested_at'>>(),
   );
   if (session?.erasure_requested_at || !(await mayOpenCard(card, code, session)))
     return { kind: 'missing' };
+  if (card.lead_page && (!session || session.user_id !== card.user_id || card.status === 'voided'))
+    return { kind: 'missing' };
   if (!session) return { kind: 'no_session' };
-  const noDetails = pageAvailability(session, false) === 'no_details';
+  const genericLeadPage = card.lead_page && !hasConversation(session);
+  const noDetails = !genericLeadPage && pageAvailability(session, false) === 'no_details';
   if (noDetails) return { kind: 'no_details', session, screenQr: Boolean(card.screen_issued_at) };
 
   const profile = readOne(
@@ -502,7 +516,7 @@ async function readGate(code: string): Promise<PageGate> {
   );
   if (!profile) return { kind: 'unavailable' };
 
-  return pageAvailability(session, profile.review_before_live) === 'held'
+  return !genericLeadPage && pageAvailability(session, profile.review_before_live) === 'held'
     ? { kind: 'held', session }
     : { kind: 'ready', session };
 }
@@ -521,17 +535,22 @@ async function prospectView(
   /** The rep's own preview always shows the pitch, so they can approve it. */
   forRep = false,
   lite = false,
+  leadPage = false,
 ): Promise<ProspectResolved | { audience: 'unavailable' }> {
   const db = serviceClient();
 
   if (lite) {
     const face = await repFaceLite(session.user_id);
     if (!face) return { audience: 'unavailable' };
-    const held = !forRep && isHeld(face.rep.reviewBeforeLive, session);
+    const held =
+      !forRep &&
+      (!leadPage || hasConversation(session)) &&
+      isHeld(face.rep.reviewBeforeLive, session);
     return {
       audience: 'prospect',
       code,
       session,
+      ...(leadPage ? { leadPage: true as const } : {}),
       held,
       view: viewForSession(session, held),
       ...face,
@@ -576,12 +595,16 @@ async function prospectView(
   // render something broken, treat it as a miss.
   if (!face) return { audience: 'unavailable' };
 
-  const held = !forRep && isHeld(face.rep.reviewBeforeLive, session);
+  const held =
+    !forRep &&
+    (!leadPage || hasConversation(session)) &&
+    isHeld(face.rep.reviewBeforeLive, session);
 
   return {
     audience: 'prospect',
     code,
     session,
+    ...(leadPage ? { leadPage: true as const } : {}),
     held,
     view: viewForSession(session, held),
     ...face,
@@ -589,7 +612,7 @@ async function prospectView(
     eventDate: event?.event_date ?? null,
     playbook: playbookFor(entries, session.problems ?? []),
     offer: held ? null : chooseOffer(entries, session.problems ?? [], session.custom_problems),
-    repliesOpen: repliesOpen(session, bookedRes),
+    repliesOpen: repliesOpen(session, bookedRes, Date.now(), leadPage),
     booked: (bookedRes.data ?? []).some((b) => REPLY_CLOSING_BOOKING_STATUSES.includes(b.status)),
     bookingOpened: Boolean(openedRes.data?.length),
     // A failed read counts as asked: unsure what they did, the page nudges nobody.
@@ -605,12 +628,13 @@ export function repliesOpen(
   session: Pick<ProspectSession, 'details_completed_at' | 'first_viewed_at' | 'followup_outcome'>,
   booked: { data?: { status: string }[] | null; error?: unknown },
   now = Date.now(),
+  leadPage = false,
 ): boolean {
   if (booked.error) return false;
   if (['dropped', 'replied'].includes(session.followup_outcome ?? '')) return false;
   if ((booked.data ?? []).some((b) => REPLY_CLOSING_BOOKING_STATUSES.includes(b.status)))
     return false;
-  if (session.details_completed_at) return true;
+  if (session.details_completed_at || leadPage) return true;
   // The first real tap is recorded after render, so its reply action can already show.
   const firstView = session.first_viewed_at ? Date.parse(session.first_viewed_at) : null;
   return firstView === null || now - firstView < 24 * 60 * 60 * 1000;
@@ -752,6 +776,7 @@ async function repFace(
 export async function previewForRep(
   userId: string,
   sessionId: string,
+  leadPageCode?: string | null,
 ): Promise<ProspectResolved | null> {
   const db = serviceClient();
 
@@ -769,6 +794,10 @@ export async function previewForRep(
   );
 
   if (!session) return null;
+  if (leadPageCode) {
+    const resolved = await prospectView(leadPageCode, session, true, false, true);
+    return resolved.audience === 'prospect' ? resolved : null;
+  }
   if (!session.card_id) {
     const resolved = await prospectView('', session, true);
     return resolved.audience === 'prospect' ? resolved : null;
@@ -807,7 +836,7 @@ export async function contactForCode(code: string): Promise<ContactCard | null> 
     await db
       .from('cards')
       .select(
-        'id, user_id, status, written_at, verified_at, screen_issued_at, prospect_details_removed',
+        'id, user_id, status, written_at, verified_at, screen_issued_at, prospect_details_removed, lead_page, lead_page_session_id',
       )
       .eq('code', code)
       .maybeSingle(),
@@ -823,11 +852,13 @@ export async function contactForCode(code: string): Promise<ContactCard | null> 
           await db
             .from('sessions')
             .select('id, user_id, event_id, erasure_requested_at')
-            .eq('card_id', card.id)
+            .eq(card.lead_page_session_id ? 'id' : 'card_id', card.lead_page_session_id ?? card.id)
             .eq('status', 'active')
             .maybeSingle(),
         );
   if (live?.erasure_requested_at || !(await mayOpenCard(card, code, live))) return null;
+  if (card.lead_page && (!live || live.user_id !== card.user_id || card.status === 'voided'))
+    return null;
   // No live prospect: the card is the rep's own business card, so the contact
   // is still theirs — just without "Met at {event}".
   const session = live ?? { user_id: card.user_id, event_id: null };

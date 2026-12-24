@@ -98,6 +98,14 @@ const FUNCTIONS = `    {
         Args: { p_session_id: string; p_rep_id: string; p_captured_at?: string };
         Returns: string;
       };
+      ensure_lead_page: {
+        Args: { p_session_id: string; p_user_id: string };
+        Returns: string | null;
+      };
+      lead_followup_offer: {
+        Args: { p_session_id: string; p_user_id: string };
+        Returns: Json;
+      };
       connect_lead_card: {
         Args: { p_session_id: string; p_user_id: string; p_code: string };
         Returns: string;

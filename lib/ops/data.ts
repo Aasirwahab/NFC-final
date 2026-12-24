@@ -43,6 +43,7 @@ export async function listReps(): Promise<OpsRep[]> {
       .from('cards')
       .select('user_id, status, written_at, verified_at')
       .is('screen_issued_at', null)
+      .eq('lead_page', false)
       .throwOnError(),
     db.from('card_orders').select('user_id').in('status', ['requested', 'ordered']).throwOnError(),
     db.from('business_profiles').select('user_id, company_name, tagline, services').throwOnError(),

@@ -4,7 +4,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { Plus } from 'lucide-react';
 import { usePhone } from './phone-shell';
-import { remember } from '@/lib/capture/phone-owner';
+import { cacheCaptureTopics, remember } from '@/lib/capture/phone-owner';
 import { createPerson, startPerson } from '@/lib/capture/phone-save';
 import { apiSend, NetworkError } from '@/lib/http/client';
 import styles from './signal.module.css';
@@ -12,10 +12,12 @@ import styles from './signal.module.css';
 export function DockActions({
   children,
   eventId,
+  topics,
   label,
 }: {
   children?: (button: ReactNode) => ReactNode;
   eventId?: string;
+  topics?: string[];
   label?: string;
 }) {
   const filed = useRef(false);
@@ -37,6 +39,7 @@ export function DockActions({
         if (!phone) throw new Error();
         pending.current ??= startPerson(phone.owner, eventId);
         remember(phone.owner);
+        if (eventId && topics) cacheCaptureTopics(phone.owner, topics, eventId);
         const result = await createPerson(pending.current);
         if (!result) {
           phone.open(pending.current);

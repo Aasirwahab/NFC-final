@@ -102,3 +102,7 @@ back. Joined capture history and email consent stay attached to the surviving le
 The finder defaults to off. Activation requires `EMAIL_FINDER_ENABLED=true` and
 `ANYMAIL_FINDER_API_KEY` after legal review of the privacy notice, source disclosure and
 the permitted use of found addresses.
+
+Apply `20261224160000_lead_page.sql` after capture join and before enabling the build.
+Smoke-test a saved lead's page, consent and removal, and verify that issuing a link
+leaves stock unchanged. Follow the migration's rollback notes to preserve mailed links.

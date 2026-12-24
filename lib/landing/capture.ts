@@ -3,6 +3,7 @@ import type { cookies } from 'next/headers';
 import { z } from 'zod';
 import type { CountryCode } from 'libphonenumber-js';
 import { fail } from '@/lib/api';
+import { hasContact as hasReachableContact } from '@/lib/capture/lead-validation';
 import { serviceClient } from '@/lib/db/service';
 import type { ContactFormAnswer } from '@/lib/domain/contact-form';
 import { FOLLOWUP_CHANNELS, type FollowupChannel } from '@/lib/domain/followup-prefs';
@@ -156,7 +157,7 @@ export async function hasContact(sessionId: string): Promise<boolean> {
       db
         .from('sessions')
         .select(
-          'prospect_email, prospect_phone, prospect_submitted_email, prospect_submitted_phone, prospect_consent_at',
+          'prospect_email, prospect_phone, prospect_submitted_email, prospect_submitted_phone, prospect_consent_at, linkedin_url',
         )
         .eq('id', sessionId)
         .maybeSingle(),
@@ -165,10 +166,14 @@ export async function hasContact(sessionId: string): Promise<boolean> {
     const s = session.data;
     return Boolean(
       s?.prospect_consent_at ||
-      s?.prospect_email?.trim() ||
-      s?.prospect_phone?.trim() ||
-      s?.prospect_submitted_email ||
-      s?.prospect_submitted_phone ||
+      (s &&
+        hasReachableContact({
+          phone: s.prospect_phone ?? '',
+          email: s.prospect_email ?? '',
+          linkedin: s.linkedin_url ?? '',
+          submittedEmail: s.prospect_submitted_email,
+          submittedPhone: s.prospect_submitted_phone,
+        })) ||
       shared.data?.length,
     );
   } catch {

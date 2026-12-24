@@ -26,6 +26,7 @@ export default async function OpsCard({ params, searchParams }: PageProps<'/ops/
     .select('id, code, status, user_id, batch_id, written_at, verified_at, created_at')
     .eq('code', code)
     .is('screen_issued_at', null)
+    .eq('lead_page', false)
     .maybeSingle();
   if (!card) notFound();
 

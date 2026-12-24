@@ -145,3 +145,54 @@ describe('sourceKey', () => {
     expect(sameRecipient(null, key)).toBe(false);
   });
 });
+
+it('uses the saved offer before shared page and booking links, with no invented conversation', () => {
+  const facts = baseFacts({
+    offer: {
+      headline: 'Make hiring simpler',
+      price: '£90 per month',
+      example: 'https://example.test/work',
+      steps: [],
+    },
+    session: { problems: [] },
+  });
+  const { body } = composeDraft('first', facts);
+  expect(wordCount(body)).toBeGreaterThanOrEqual(40);
+  expect(wordCount(body)).toBeLessThanOrEqual(80);
+  expect(body).not.toMatch(/conversation|talked|left off/);
+  expect(render(facts, composeDraft('first', facts)).text).toMatch(
+    /Make hiring simpler[\s\S]*£90 per month[\s\S]*https:\/\/example.test\/work[\s\S]*Your page:[\s\S]*Book a time:/,
+  );
+});
+
+it('reuses the offer email wording in the hand-written composer and practice preview', async () => {
+  const { draftForChannel } = await import('@/lib/followup/draft');
+  const { practicePreview, PRACTICE_PERSON } = await import('@/lib/rep/practice');
+  const offer = {
+    topic: 'Planning',
+    headline: 'Get Fridays back',
+    price: '£90 per month',
+    example: 'https://example.test/work',
+    steps: [],
+    isDefault: true,
+  };
+  const facts = baseFacts({
+    offer,
+    event_name: PRACTICE_PERSON.event,
+    session: { prospect_name: PRACTICE_PERSON.name, problems: [offer.topic] },
+    rep: { full_name: 'Alex Example' },
+  });
+  const expected = composeDraft('first', facts);
+  const composer = draftForChannel('email', {
+    offer,
+    prospectName: PRACTICE_PERSON.name,
+    eventName: PRACTICE_PERSON.event,
+    repFullName: 'Alex Example',
+    problem: offer.topic,
+    businessName: null,
+  });
+  expect(composer).toEqual({ text: expected.body, subject: expected.subject });
+  expect(practicePreview('Alex Example', null, [offer]).followup?.text).toContain(
+    expected.body + '\n\nYour page:',
+  );
+});

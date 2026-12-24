@@ -3,6 +3,7 @@ import type { Viewport } from 'next';
 import { redirect } from 'next/navigation';
 import { Space_Grotesk, Space_Mono } from 'next/font/google';
 import { TimezoneSync } from '@/components/timezone-sync';
+import { listPlaybookProblems } from '@/lib/db/rep';
 import { getRep, requireRep } from '@/lib/db/server';
 import { readRepTheme } from './settings/setup-elements';
 import { RepNav } from './rep-nav';
@@ -42,14 +43,14 @@ export async function generateViewport(): Promise<Viewport> {
 export default async function AppLayout({ children }: LayoutProps<'/'>) {
   if (!(await getRep())) redirect('/sign-in');
   const rep = await requireRep();
-  const theme = await readRepTheme();
+  const [theme, topics] = await Promise.all([readRepTheme(), listPlaybookProblems(rep.userId)]);
 
   return (
     <RepThemeShell
       initialTheme={theme}
       className={`${styles.shell} ${grotesk.variable} ${mono.variable}`}
     >
-      <PhoneShell key={rep.userId} owner={rep.userId}>
+      <PhoneShell key={rep.userId} owner={rep.userId} topics={topics}>
         <TimezoneSync />
         <main className={styles.main}>{children}</main>
         <RepNav />

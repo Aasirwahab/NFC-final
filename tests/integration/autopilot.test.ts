@@ -1675,3 +1675,39 @@ describe('handoff regressions', () => {
     expect(await row(id)).toMatchObject({ state: 'held', reason: 'no_email' });
   });
 });
+
+it('sends a saved default offer and a durable page for a card-free lead without a topic', async () => {
+  const fixture = await seedFixture(db, { cards: 0 });
+  const { userId } = fixture;
+  await connect(userId);
+  await db.query(
+    "update profiles set booking_url = 'https://cal.com/sam-example/intro' where id = $1",
+    [userId],
+  );
+  const id = crypto.randomUUID();
+  await db.query('select create_rep_lead($1,$2,now())', [id, userId]);
+  await saveDetails(id, userId, { problems: [] });
+  expect(await rawPlan(id, 'first', userId)).toEqual({ kind: 'saved', state: 'held' });
+  expect((await row(id)).reason).toBe('no_topic');
+  expect(
+    (await db.query('select code from cards where lead_page_session_id=$1', [id])).rows,
+  ).toEqual([]);
+
+  await db.query(
+    "insert into playbook_entries(user_id, problem, headline, price, resource_url, is_default) values ($1, 'Scheduling', 'Get Fridays back', '£90 per month', 'https://example.test/case', true)",
+    [userId],
+  );
+  expect(await plan(id, 'first', userId)).toEqual({ kind: 'saved', state: 'planned' });
+  const page = await one<{ code: string }>('select code from cards where lead_page_session_id=$1', [
+    id,
+  ]);
+  await dueNow(id);
+  expect(await send(id)).toEqual({ kind: 'done', result: 'sent' });
+  const [message] = [...outbox.sent.values()];
+  expect(message?.text).toContain(
+    'Get Fridays back\n£90 per month\nExample: https://example.test/case',
+  );
+  expect(message?.text).toContain(`Your page: https://app.example/c/${page.code}`);
+  expect(message?.text).toContain('Book a time: https://cal.com/sam-example/intro');
+  expect(message?.text).not.toMatch(/we talked|our conversation/);
+});

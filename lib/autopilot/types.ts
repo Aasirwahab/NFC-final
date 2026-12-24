@@ -1,3 +1,5 @@
+import type { Offer } from '@/lib/landing/offer';
+
 /** Autopilot's shapes. PURE: safe to import from browser components. */
 
 export type SendKind = 'first' | 'nudge';
@@ -108,8 +110,10 @@ export type Facts = {
   do_not_contact: 'opted_out' | 'bounced' | null;
   handed_off: boolean;
   earlier_contact: boolean;
+  offer?: Offer | null;
   card: {
     code: string;
+    lead_page?: boolean;
     status: string;
     written_at: string | null;
     verified_at: string | null;

@@ -1,7 +1,7 @@
 import { headers } from 'next/headers';
 import { contactForCode } from '@/lib/db/landing';
 import { DbReadError } from '@/lib/db/read';
-import { isValidCode, normaliseCode } from '@/lib/domain/codes';
+import { isLandingCode, normaliseCode } from '@/lib/domain/codes';
 import { buildVCard, vCardFilename } from '@/lib/domain/vcard';
 import { checkRateLimit, clientIp } from '@/lib/security/rate-limit';
 
@@ -23,7 +23,7 @@ export async function GET(_request: Request, context: { params: Promise<{ code: 
   const code = normaliseCode(raw);
   const ip = clientIp(await headers());
 
-  if (!isValidCode(code)) {
+  if (!isLandingCode(code)) {
     await checkRateLimit('landingMiss', ip);
     return notFound();
   }

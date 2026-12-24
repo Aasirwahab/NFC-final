@@ -1,5 +1,7 @@
 import { ApiError } from '@/lib/http/client';
+import { CHIPS_SHOWN_IN_CAPTURE } from './chips';
 export const OWNER = 'insignar:capture-owner';
+const TOPICS = 'insignar:capture-topics:';
 export const CLOSED = 'insignar:capture-closed';
 export function remembered() {
   try {
@@ -8,7 +10,42 @@ export function remembered() {
     return null;
   }
 }
+export function captureTopics(owner: string, eventId?: string): string[] {
+  try {
+    const cached: unknown = JSON.parse(
+      (eventId && localStorage.getItem(TOPICS + owner + ':' + eventId)) ||
+        localStorage.getItem(TOPICS + owner) ||
+        '[]',
+    );
+    return Array.isArray(cached)
+      ? cached
+          .filter((topic): topic is string => typeof topic === 'string')
+          .slice(0, CHIPS_SHOWN_IN_CAPTURE)
+      : [];
+  } catch {
+    return [];
+  }
+}
+export function cacheCaptureTopics(owner: string, topics: string[], eventId?: string) {
+  try {
+    localStorage.setItem(
+      TOPICS + owner + (eventId ? ':' + eventId : ''),
+      JSON.stringify(topics.slice(0, CHIPS_SHOWN_IN_CAPTURE)),
+    );
+  } catch {}
+}
+export function clearCaptureTopics(owner?: string | null) {
+  try {
+    const key = owner ? TOPICS + owner : TOPICS;
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const name = localStorage.key(i);
+      if (name && (owner ? name === key || name.startsWith(key + ':') : name.startsWith(key)))
+        localStorage.removeItem(name);
+    }
+  } catch {}
+}
 export async function clearPhone() {
+  clearCaptureTopics();
   try {
     localStorage.removeItem(OWNER);
   } catch {}

@@ -95,6 +95,7 @@ begin
   -- Handed-out cards stay tied to the recipient. An offline photo may have
   -- already synced a blank lead by the time the rep can read its contact text.
   if source.details_revision = p_expected_revision and source.card_id is null
+     and not exists (select 1 from public.cards where lead_page_session_id = source.id)
      and source.followup_sent_at is null and source.followup_outcome is null
      and source.first_viewed_at is null
      and nullif(btrim(source.prospect_email), '') is null

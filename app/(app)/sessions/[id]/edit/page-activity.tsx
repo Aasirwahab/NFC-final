@@ -16,6 +16,7 @@ export function ActivityPanel({
   last: string | null;
   events: Activity[] | null;
   timezone: string;
+  hasLeadPage?: boolean;
 }) {
   const format = (v: string) =>
     new Date(v).toLocaleString('en-GB', {
@@ -81,13 +82,15 @@ export async function PageActivity({
   session,
   userId,
   timezone,
+  hasLeadPage = false,
 }: {
   session: Row<'sessions'>;
   userId: string;
   timezone: string;
+  hasLeadPage?: boolean;
 }) {
   if (
-    !session.card_id ||
+    (!session.card_id && !hasLeadPage) ||
     session.status !== 'active' ||
     session.erasure_requested_at ||
     session.user_id !== userId

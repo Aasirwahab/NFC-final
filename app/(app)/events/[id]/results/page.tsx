@@ -5,7 +5,13 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Download } from 'lucide-react';
 import { requireRep } from '@/lib/db/server';
-import { getEvent, getProfile, listEventDetailSessions, listSessions } from '@/lib/db/rep';
+import {
+  getEvent,
+  getProfile,
+  listEventDetailSessions,
+  listPlaybookProblems,
+  listSessions,
+} from '@/lib/db/rep';
 import { resultsForEvent } from '@/lib/db/results';
 import { boardDateContext, boardLeadState, peopleHref } from '@/lib/rep/board';
 import { eventCounts, eventPhase, formatEventDate } from '@/lib/rep/events';
@@ -21,6 +27,7 @@ import { newestLeadsFirst } from '@/lib/rep/people';
 import { leadLabel } from '@/lib/domain/lead-label';
 import { printedCode } from '@/lib/cards/issue-batch';
 import { tabHref } from '@/lib/domain/lead-tabs';
+import { chipProblemsForAll, parseNicheList } from '@/lib/capture/chips';
 import { isUuid } from '@/lib/domain/ids';
 import { DotNumber, FunnelBars, HourlyDots } from '../../event-detail';
 import { PilotResults } from '../../pilot-results';
@@ -147,7 +154,11 @@ async function Live({
   event: NonNullable<Awaited<ReturnType<typeof getEvent>>>;
   review: boolean;
 }) {
-  const sessions = await listSessions(owner, { eventId: event.id, board: true });
+  const [sessions, ownTopics] = await Promise.all([
+    listSessions(owner, { eventId: event.id, board: true }),
+    listPlaybookProblems(owner),
+  ]);
+  const topics = chipProblemsForAll(event.niches, parseNicheList(null, event.niches), ownTopics);
   const people = newestLeadsFirst(
     sessions.map((session) => ({
       id: session.id,
@@ -167,7 +178,7 @@ async function Live({
   ).length;
   return (
     <>
-      <DockActions key={event.id} eventId={event.id} label="Capture someone" />
+      <DockActions key={event.id} eventId={event.id} topics={topics} label="Capture someone" />
       {people.length || cards ? (
         <dl className={`${styles.workCard} ${styles.workStats}`}>
           {[

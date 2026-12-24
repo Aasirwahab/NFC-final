@@ -21,6 +21,12 @@ export function autopilotStore(db: AutopilotDb): AutopilotStore {
         p_kind: kind,
       })) as Facts | null;
     },
+    async ensurePage(sessionId, userId) {
+      return (await db.rpc('ensure_lead_page', {
+        p_session_id: sessionId,
+        p_user_id: userId,
+      })) as string | null;
+    },
     send: db.readSend,
     async savePlan(plan) {
       return (await db.rpc('autopilot_save_plan', {

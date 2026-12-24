@@ -273,3 +273,26 @@ it('keeps a newer phone revision pending when an older one was acknowledged', as
     ack.mockRestore();
   }
 });
+
+it('opens a saved person over an unfinished run and restores the saved count', async () => {
+  const { data, loadAction } = setup();
+  data.set('insignar:run:test:A', 'B');
+  data.set('insignar:run:test:A:people', JSON.stringify([{ id: 'A', name: 'Sam' }]));
+  function render() {
+    hooks.index = 0;
+    hooks.effects = [];
+    return CaptureRun({
+      owner: 'test',
+      initial: 'A',
+      resumeCapture: false,
+      children: <input key="A" />,
+      loadAction,
+    }).props;
+  }
+  render();
+  hooks.effects.forEach((f) => f());
+  await vi.advanceTimersByTimeAsync(1);
+  expect(loadAction).not.toHaveBeenCalled();
+  expect(render().value.count).toBe(1);
+  expect(data.get('insignar:run:test:A')).toBe('B');
+});

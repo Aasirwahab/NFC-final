@@ -157,7 +157,10 @@ export const POST = withRep(async (rep, request, context: { params: Promise<{ id
 
   switch (input.action) {
     case 'ai': {
-      const draft = aiDraft(input.channel, await followupDraftInput(rep.userId, session));
+      const draft = aiDraft(
+        input.channel,
+        await followupDraftInput(rep.userId, session, input.channel === 'email'),
+      );
       if (!draft.body) return fail('no_draft', 422);
       const version = await saveVersion({
         sessionId: id,

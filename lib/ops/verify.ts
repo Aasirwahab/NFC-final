@@ -27,6 +27,7 @@ export async function verifyCardTap(
     .eq('code', code)
     .eq('status', 'available')
     .is('screen_issued_at', null)
+    .eq('lead_page', false)
     .is('verified_at', null)
     .select('code');
   if (error) throw new Error(`card verification failed: ${error.message}`);
@@ -37,6 +38,7 @@ export async function verifyCardTap(
       .eq('code', code)
       .eq('status', 'available')
       .is('screen_issued_at', null)
+      .eq('lead_page', false)
       .not('verified_at', 'is', null)
       .maybeSingle();
     if (readError) throw new Error(`verified card read failed: ${readError.message}`);

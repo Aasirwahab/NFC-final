@@ -64,7 +64,11 @@ describe('decide: the first message', () => {
     ['no settings', { settings: null }, 'hold:paused'],
     ['no topic', { session: { problems: [] } }, 'hold:no_topic'],
     ['blank topic', { session: { problems: ['  '] } }, 'hold:no_topic'],
-    ['details never saved', { session: { details_completed_at: null } }, 'hold:no_topic'],
+    [
+      'details never saved',
+      { session: { details_completed_at: null, details_revision: 0 } },
+      'hold:no_topic',
+    ],
     ['no email', { session: { prospect_email: null } }, 'hold:no_email'],
     ['broken email', { session: { prospect_email: 'tom@' } }, 'hold:no_email'],
     [
@@ -223,4 +227,12 @@ describe('names', () => {
   ])('%s at %s: doubtful %s', (name, email, doubtful) =>
     expect(nameIsDoubtful(name, email)).toBe(doubtful),
   );
+});
+
+it('uses a default offer for a saved lead without a topic', () => {
+  const offer = { headline: 'Make hiring simpler', price: '£90', example: null, steps: [] };
+  expect(run({ offer, session: { problems: [] } })).toBe('send');
+  expect(
+    run({ offer, session: { problems: [], details_completed_at: null, details_revision: 0 } }),
+  ).toBe('hold:no_topic');
 });

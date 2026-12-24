@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { parseBookingUrl } from '@/lib/booking/link';
+import { firstEmailLinks, firstEmailLinkLines, offerEmailDraft } from '@/lib/followup/first-email';
+import { exampleUrl } from '@/lib/rep/offer-fields';
 import { linkedinHref } from '@/lib/domain/linkedin';
 import {
   greeting,
@@ -73,6 +74,14 @@ export function composeDraft(kind: SendKind, f: Facts): Draft {
     return { subject: 'Following up', body: build(lines) };
   }
 
+  if (f.offer)
+    return offerEmailDraft({
+      offer: f.offer,
+      eventName: f.event_name,
+      prospectName: f.session.prospect_name,
+      repFullName: repName,
+    });
+
   const open = `Good to meet you${where}.`;
   const close = "Reply here if you'd like to talk it through.";
   const pitch =
@@ -90,7 +99,7 @@ export function composeDraft(kind: SendKind, f: Facts): Draft {
       ? []
       : [
           topic
-            ? `I'd be glad to continue our conversation: ${topic}.`
+            ? `If you'd like to come back to “${topic}”, I'm happy to help.`
             : "I'd be glad to pick up where we left off.",
         ]),
     ...(hasPage ? ['I put a short page together for you, so you can read it when it suits.'] : []),
@@ -125,7 +134,14 @@ export const recipientKey = (name: string | null, to: string) =>
 export function sourceKey(f: Facts, to: string, draft: Draft): string {
   const who = recipientKey(f.session.prospect_name, to);
   const words = sha(
-    JSON.stringify([draft.subject, draft.body, f.mailbox?.address, f.mailbox?.provider]),
+    JSON.stringify([
+      draft.subject,
+      draft.body,
+      pageCode(f),
+      f.rep?.booking_url,
+      f.mailbox?.address,
+      f.mailbox?.provider,
+    ]),
   );
   return `${who}.${words}`;
 }
@@ -139,8 +155,7 @@ export type Links = { page: string | null; booking: string | null; linkedin: str
 export function messageLinks(f: Facts, appUrl: string): Links {
   const code = pageCode(f);
   return {
-    page: code ? new URL(`/c/${encodeURIComponent(code)}`, appUrl).toString() : null,
-    booking: parseBookingUrl(f.rep?.booking_url) ? f.rep!.booking_url!.trim() : null,
+    ...firstEmailLinks(appUrl, code, f.rep?.booking_url),
     linkedin: linkedinHref(f.rep?.linkedin_url ?? null),
   };
 }
@@ -150,8 +165,7 @@ export function messageFooter(f: Facts, links: Links, optOutUrl: string) {
   const event = publicEventName(f.event_name);
   return {
     links: [
-      ...(links.page ? [{ label: 'Your page', href: links.page }] : []),
-      ...(links.booking ? [{ label: 'Book a time', href: links.booking }] : []),
+      ...firstEmailLinkLines(links),
       ...(links.linkedin ? [{ label: 'Connect on LinkedIn', href: links.linkedin }] : []),
     ],
     who: [f.rep?.full_name, f.rep?.title, f.business_name]
@@ -192,9 +206,18 @@ export function renderMessage(input: {
     `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`;
   // No picture, no pixel, no redirecting links: opens are not tracked.
   const html = [
-    ...draft.body
-      .split(/\n{2,}/)
-      .map((p) => `<p>${escapeHtml(p.trim()).replace(/\n/g, '<br>')}</p>`),
+    ...draft.body.split(/\n{2,}/).map((p) => {
+      const lines = p
+        .trim()
+        .split('\n')
+        .map((line) => {
+          const example = line.startsWith('Example: ') && exampleUrl(line.slice(9));
+          return example && example === facts.offer?.example
+            ? link({ label: 'Example', href: example })
+            : escapeHtml(line);
+        });
+      return `<p>${lines.join('<br>')}</p>`;
+    }),
     ...(footer.links.length ? [`<p>${footer.links.map(link).join('<br>')}</p>`] : []),
     `<p style="color:#666;font-size:13px">${[footer.who, footer.why].filter(Boolean).map(escapeHtml).join('<br>')}<br>${link(footer.out)}</p>`,
   ].join('\n');

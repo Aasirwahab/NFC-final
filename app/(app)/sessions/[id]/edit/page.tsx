@@ -1,10 +1,10 @@
+import { hasSavedLead } from '@/lib/capture/lead-validation';
 import { speechModel } from '@/lib/capture/speech';
 import { conversation } from '@/lib/domain/conversation';
 import { ProspectRequestInbox } from '@/components/prospect-request-inbox';
 import { latestRequestStatus, listProspectRequests } from '@/lib/db/requests';
 import { parseContactFormAnswers } from '@/lib/domain/contact-form';
 import { notFound } from 'next/navigation';
-import { eventHasProblems } from '@/lib/capture/chips';
 import {
   getEvent,
   getSessionForRep,
@@ -24,6 +24,9 @@ import { loadLeadFacts } from '@/lib/enrich/person/store';
 import { eventSections } from '@/lib/rep/people';
 import s from './session.module.css';
 import { matchesPeopleList, parsePeopleNav } from '../../../people/next-contact';
+import { ensureLeadPage, leadFollowupOffer, savedLeadPage } from '@/lib/db/lead-page';
+import { firstEmailLinks } from '@/lib/followup/first-email';
+import { emailHref } from '@/lib/landing/contact-links';
 import { serviceClient } from '@/lib/db/service';
 import { env } from '@/lib/env';
 import { lookupSearchConfigured } from '@/lib/search/server';
@@ -36,7 +39,7 @@ import { DetailsForm } from './details-form';
 import { ReachBy } from './reach-by';
 import { parseFollowupPrefs } from '@/lib/domain/followup-prefs';
 import { effectiveChannel, reachOptions } from '@/lib/domain/reach-by';
-import { primaryProblem, publicEventName } from '@/lib/domain/pitch';
+import { hasConversation, primaryProblem, publicEventName } from '@/lib/domain/pitch';
 import { reachTargets } from '@/lib/rep/reach';
 import { draftForChannel } from '@/lib/followup/draft';
 import { requestChannels, type RequestChannel } from '@/lib/domain/prospect-requests-view';
@@ -89,6 +92,10 @@ export default async function EditSessionPage({
 }: PageProps<'/sessions/[id]/edit'>) {
   const rep = await requireRep();
   const { id } = await params;
+  if (!isUuid(id)) notFound();
+  const session = await getSessionForRep(rep.userId, id);
+  if (!session) notFound();
+  const resumeCapture = !hasSavedLead(session);
   async function loadAction(next: string) {
     'use server';
     if (!isUuid(next)) notFound();
@@ -98,12 +105,21 @@ export default async function EditSessionPage({
     });
   }
   return (
-    <CaptureRun key={id} owner={rep.userId} initial={id} loadAction={loadAction}>
-      {await renderSession({ params, searchParams })}
+    <CaptureRun
+      key={id + (resumeCapture ? '-capture' : '-saved')}
+      owner={rep.userId}
+      initial={id}
+      loadAction={loadAction}
+      resumeCapture={resumeCapture}
+    >
+      {await renderSession({ params, searchParams }, session)}
     </CaptureRun>
   );
 }
-async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]/edit'>) {
+async function renderSession(
+  { params, searchParams }: PageProps<'/sessions/[id]/edit'>,
+  stored?: NonNullable<Awaited<ReturnType<typeof getSessionForRep>>>,
+) {
   const rep = await requireRep();
   const { id } = await params;
   if (!isUuid(id)) notFound();
@@ -120,7 +136,7 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
   // Opened from a People list: only its shape (chip key, event id) rides in the URL.
   const peopleNav = parsePeopleNav({ from, event: eventParam, filter: filterParam, noContact });
 
-  const session = await getSessionForRep(rep.userId, id);
+  const session = stored ?? (await getSessionForRep(rep.userId, id));
   if (!session) notFound();
 
   const [
@@ -175,9 +191,6 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
       : { data: null },
   ]);
 
-  // No problems on the event (Unsorted, or none set up): offer the rep's playbook problems instead.
-  const fallbackProblems = eventHasProblems(event?.niches ?? []) ? [] : playbookProblems;
-
   const shared = [
     ...(session.prospect_submitted_email
       ? [{ label: 'Email', value: session.prospect_submitted_email }]
@@ -210,6 +223,30 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
   const prefs = parseFollowupPrefs(profile?.followup_prefs);
   const preferred = requestChannels.find((c) => c === session.preferred_channel) ?? null;
   const fallback = effectiveChannel({ asked: ask?.channel ?? null, preferred, prefs });
+  const saved = hasSavedLead(session);
+  const talked = hasConversation(session);
+  const initialTab = resolveTab(
+    typeof tabParam === 'string' ? tabParam : null,
+    talked || Boolean(ask),
+  );
+  const canContact =
+    session.status === 'active' &&
+    session.followup_outcome !== 'dropped' &&
+    !session.erasure_requested_at;
+  const draftingEmail =
+    saved &&
+    canContact &&
+    initialTab === 'follow' &&
+    Boolean(
+      emailHref(session.prospect_email) ||
+      emailHref(session.prospect_submitted_email) ||
+      ask?.channel === 'email',
+    );
+  const [pageCode, digitalPage, offer] = await Promise.all([
+    draftingEmail ? ensureLeadPage(rep.userId, id) : null,
+    saved ? savedLeadPage(rep.userId, id) : null,
+    saved && canContact ? leadFollowupOffer(rep.userId, id) : null,
+  ]);
   const draftInput = {
     prospectName: session.prospect_name,
     repFullName: profile?.full_name?.trim() || 'the team',
@@ -220,6 +257,12 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
       customProblems: session.custom_problems,
     }),
     businessName: business?.company_name ?? null,
+    offer,
+    links: firstEmailLinks(
+      env.NEXT_PUBLIC_APP_URL,
+      pageCode ?? digitalPage?.code ?? null,
+      profile?.booking_url,
+    ),
   };
   const reviewBeforeLive = Boolean(profile?.review_before_live);
   const leadState = boardLeadState(
@@ -284,7 +327,6 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
     firstUsable(order, (c) => !!targets[c].href && !targets[c].search) ??
     (fallback === 'call' && !targets.call.href ? (order[0] ?? null) : fallback);
   const composerOrder = order.map(toComposerChannel).filter((c): c is ComposerChannel => !!c);
-  const canContact = session.status === 'active' && session.followup_outcome !== 'dropped';
   const reach =
     session.status === 'active' && composerState && composerContactsFor ? (
       <Composer
@@ -344,7 +386,7 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
         request={ask ? { id: ask.id, channel: ask.channel, contact: ask.contact } : null}
         timeZone={timezone}
       />
-    ) : canContact && session.details_completed_at ? (
+    ) : canContact && saved ? (
       <ReachBy
         key={id}
         sessionId={id}
@@ -362,17 +404,14 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
         shareText={draftForChannel('whatsapp', draftInput)?.text ?? ''}
       />
     ) : null;
-  // Follow up opens when there is a page or an ask to act on: the saved conversation (which is
-  // also what puts the dock here) or an open ask. Otherwise Details.
-  const initialTab = resolveTab(
-    typeof tabParam === 'string' ? tabParam : null,
-    Boolean(session.details_completed_at) || Boolean(ask),
-  );
   const steps = leadProgress({
     registered_at: session.registered_at,
-    card_id: session.card_id,
-    card_ok: card ? cardServesPage(card) : false,
-    availability: pageAvailability(session, reviewBeforeLive),
+    card_id: digitalPage?.code ?? pageCode ?? session.card_id,
+    card_ok:
+      Boolean(pageCode) ||
+      (digitalPage ? cardServesPage(digitalPage) : card ? cardServesPage(card) : false),
+    availability:
+      !talked && (digitalPage || pageCode) ? 'ready' : pageAvailability(session, reviewBeforeLive),
     enrichment_status: session.enrichment_status,
     enrichment_completed_at: session.enrichment_completed_at,
     rep_pitch: session.rep_pitch,
@@ -392,7 +431,10 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
     <Neighbours owner={rep.userId} id={id} nav={peopleNav} order={ordered.map((x) => x.id)} />
   ) : null;
   const [resolved, facts] = session.details_completed_at
-    ? await Promise.all([previewForRep(rep.userId, id), loadLeadFacts(id)])
+    ? await Promise.all([
+        previewForRep(rep.userId, id, pageCode ?? digitalPage?.code),
+        loadLeadFacts(id),
+      ])
     : [null, null];
   const lead = (
     <>
@@ -430,7 +472,14 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
       requests={
         canContact && <ProspectRequestInbox initial={requests} sessionId={id} showAbove={1} />
       }
-      activity={<PageActivity session={session} userId={rep.userId} timezone={timezone} />}
+      activity={
+        <PageActivity
+          session={session}
+          userId={rep.userId}
+          timezone={timezone}
+          hasLeadPage={Boolean(digitalPage || pageCode)}
+        />
+      }
       folds={
         <>
           {plan && (
@@ -468,15 +517,11 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
       hot={hot}
       initialTab={initialTab}
       recoverySearch={recovery === 'linkedin' || recovery === 'searched'}
-      hasFollowUp={
-        Boolean(env.FOLLOWUP_COMPOSER_ENABLED) ||
-        Boolean(session.details_completed_at) ||
-        Boolean(ask)
-      }
+      hasFollowUp={Boolean(env.FOLLOWUP_COMPOSER_ENABLED) || saved || Boolean(ask)}
       reach={reach}
       session={session}
       niches={event?.niches ?? []}
-      fallbackProblems={fallbackProblems}
+      fallbackProblems={playbookProblems}
       eventName={event?.name ?? null}
       cardCode={card?.code ?? ''}
       cardActivity={card?.code ? cardActivity : undefined}

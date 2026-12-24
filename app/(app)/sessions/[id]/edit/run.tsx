@@ -54,6 +54,7 @@ export function CaptureRun({
   initial,
   eventId,
   closePhone,
+  resumeCapture = true,
   loadAction: load,
   children,
 }: {
@@ -61,6 +62,7 @@ export function CaptureRun({
   initial: string;
   eventId?: string;
   closePhone?: () => void;
+  resumeCapture?: boolean;
   loadAction?: (id: string) => Promise<ReactNode>;
   children: ReactNode;
 }) {
@@ -329,7 +331,7 @@ export function CaptureRun({
           people.current = JSON.parse(history) as RunLead[];
           setSavedPeople(people.current);
         }
-        if (closePhone) return;
+        if (closePhone || !resumeCapture) return;
         const saved = sessionStorage.getItem(key);
         if (!saved) return;
         setRestoring(true);
@@ -352,7 +354,7 @@ export function CaptureRun({
       clearTimeout(timer);
       invalidate();
     };
-  }, [key, next, refresh, closePhone]);
+  }, [key, next, refresh, closePhone, resumeCapture]);
   useEffect(() => {
     if (!enabled || summary) return;
     resumeTimer.current = reset;

@@ -121,10 +121,9 @@ export function decide(
   const cleared = send?.cleared ?? [];
   if (send?.rep_hold) return hold('rep_hold');
   if (!settings?.enabled || settings.paused_at) return hold('paused');
-  const talked =
-    Boolean(session.details_completed_at) &&
-    (session.has_typed_conversation || hasConversation({ problems: session.problems }));
-  if (!talked) return hold('no_topic');
+  const saved = Boolean(session.details_completed_at || session.details_revision);
+  const talked = session.has_typed_conversation || hasConversation({ problems: session.problems });
+  if (!saved || (!talked && !f.offer)) return hold('no_topic');
   const address = chooseAddress(session);
   if (!address) return hold('no_email');
   const firstRecipientMatches =
@@ -157,7 +156,11 @@ export function decide(
   )
     return hold('earlier_contact');
   // The message links to the page, so the page must be one the prospect may see.
-  if (f.card && cardServesPage(f.card) && isHeld(f.rep?.review_before_live ?? false, session))
+  if (
+    talked &&
+    (f.card?.lead_page || (f.card && cardServesPage(f.card))) &&
+    isHeld(f.rep?.review_before_live ?? false, session)
+  )
     return hold('page_review');
   if (f.mailbox?.status !== 'connected') return hold('mailbox');
   if (kind === 'nudge' && !ctx.seesReplies) {

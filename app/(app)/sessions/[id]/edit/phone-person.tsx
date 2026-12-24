@@ -1,9 +1,11 @@
 'use client';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { hasContact, leadSaveError } from '@/lib/capture/lead-validation';
 import { createPerson, saveCapture, type startPerson } from '@/lib/capture/phone-save';
 import { offlineStore, type Draft, type DraftFields, type KeptPhoto } from '@/lib/offline/store';
+import { captureTopics } from '@/lib/capture/phone-owner';
+import { MAX_TICKED_PROBLEMS, CHIPS_SHOWN_IN_CAPTURE } from '@/lib/capture/chips';
 import { phonePhoto } from '@/lib/browser/phone-photo';
 import type { QrResult } from '@/lib/capture/qr';
 import { CameraView } from './camera';
@@ -46,6 +48,13 @@ export function PhonePerson({
   const [duplicate, setDuplicate] = useState<CaptureDuplicate | null>(draft?.duplicate ?? null);
   const draftVersion = useRef(draft ?? synced);
   const [photos, keep] = useState<KeptPhoto[]>(draft?.photos ?? []);
+  const [chips] = useState(() => captureTopics(person.owner, person.eventId));
+  const extraTopics = (fields.problems ?? []).filter((topic) => !chips.includes(topic));
+  const visibleTopics = [
+    ...chips.slice(0, Math.max(0, CHIPS_SHOWN_IN_CAPTURE - extraTopics.length)),
+    ...extraTopics,
+  ];
+  const [ownTopic, showOwnTopic] = useState(Boolean(draft?.fields.custom_problems));
   const [topics, step] = useState(false),
     [prompt, ask] = useState(false),
     [busy, wait] = useState(false),
@@ -69,6 +78,8 @@ export function PhonePerson({
     phone = fields.prospect_phone ?? '',
     email = fields.prospect_email ?? '',
     linkedin = fields.linkedin_url ?? '';
+  const reachable = hasContact({ phone, email, linkedin });
+  if (reachable && prompt) ask(false);
   function code(qr: QrResult) {
     if (qr.kind === 'linkedin' || qr.kind === 'vcard') step(true);
     if (qr.kind === 'linkedin') set((f) => ({ ...f, linkedin_url: f.linkedin_url || qr.url }));
@@ -112,7 +123,7 @@ export function PhonePerson({
     });
     if (invalid && (!photos.length || phone.trim())) return show(invalid);
     show('');
-    if (!allow && !hasContact({ phone, email, linkedin })) return ask(true);
+    if (!allow && !reachable) return ask(true);
     ask(false);
     wait(true);
     try {
@@ -359,22 +370,40 @@ export function PhonePerson({
           <h1>
             <i>02</i>What did you talk about?
           </h1>
-          {fields.problems?.map((p) => (
-            <button
-              className={s.pill}
-              key={p}
-              onClick={() => set((f) => ({ ...f, problems: f.problems?.filter((x) => x !== p) }))}
-            >
-              {p} <X size={16} aria-hidden="true" />
+          <div className={s.suggestions}>
+            {visibleTopics.map((topic) => {
+              const picked = fields.problems?.includes(topic) ?? false;
+              return (
+                <button
+                  key={topic}
+                  aria-pressed={picked}
+                  disabled={!picked && (fields.problems?.length ?? 0) >= MAX_TICKED_PROBLEMS}
+                  onClick={() =>
+                    set((f) => ({
+                      ...f,
+                      problems: picked
+                        ? f.problems?.filter((x) => x !== topic)
+                        : [...(f.problems ?? []), topic],
+                    }))
+                  }
+                >
+                  {topic}
+                </button>
+              );
+            })}
+            <button aria-expanded={ownTopic} onClick={() => showOwnTopic(!ownTopic)}>
+              Your own
             </button>
-          ))}
-          <textarea
-            aria-label="Topics"
-            placeholder="What came up?"
-            maxLength={1000}
-            value={fields.custom_problems ?? ''}
-            onChange={(e) => change('custom_problems', e.target.value)}
-          />
+          </div>
+          {ownTopic && (
+            <textarea
+              aria-label="Topics"
+              placeholder="What came up?"
+              maxLength={1000}
+              value={fields.custom_problems ?? ''}
+              onChange={(e) => change('custom_problems', e.target.value)}
+            />
+          )}
           <textarea
             aria-label="Private note"
             placeholder="Private note"

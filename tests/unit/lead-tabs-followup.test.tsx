@@ -376,3 +376,33 @@ describe('card eligibility for Live', () => {
     ).toBe(true);
   });
 });
+
+it('opens the Topics step when editing a saved lead without topics', () => {
+  const html = renderToStaticMarkup(
+    <DetailsForm
+      session={
+        {
+          id: 'lead-2',
+          status: 'active',
+          prospect_name: 'Sam Example',
+          details_completed_at: '2026-12-10T09:00:00Z',
+          registered_at: '2026-12-10T09:00:00Z',
+          problems: [],
+          custom_problems: null,
+        } as Partial<Row<'sessions'>> as Row<'sessions'>
+      }
+      niches={[]}
+      fallbackProblems={['Hiring']}
+      eventName={null}
+      cardCode=""
+      events={[]}
+      lookupEnabled={false}
+      scanEnabled={false}
+      aiEnabled={false}
+      justRegistered={false}
+      initialTab="details"
+    />,
+  );
+  expect(html).toMatch(/aria-current="step"[^>]*>Topics<\/button>/);
+  expect(html).toMatch(/ Hiring<\/button>/);
+});

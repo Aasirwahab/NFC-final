@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { headers } from 'next/headers';
-import { isValidCode, normaliseCode } from '@/lib/domain/codes';
+import { isLandingCode, normaliseCode } from '@/lib/domain/codes';
 import { pageGate } from '@/lib/db/landing';
 import { checkRateLimit, clientIp } from '@/lib/security/rate-limit';
 
@@ -49,7 +49,7 @@ export async function GET(_request: Request, context: { params: Promise<{ code: 
   const ipLimit = await checkRateLimit('landingStatusIp', ip);
   const limit = !ipLimit.allowed
     ? ipLimit
-    : isValidCode(code)
+    : isLandingCode(code)
       ? await checkRateLimit('landingStatus', `ip:${ip}:card:${code}`)
       : ipLimit;
 
@@ -68,7 +68,7 @@ export async function GET(_request: Request, context: { params: Promise<{ code: 
     return notFound();
   };
 
-  if (!isValidCode(code)) return miss();
+  if (!isLandingCode(code)) return miss();
 
   // The page's own gate: only a held or ready page has a status to report.
   const gate = await pageGate(code);

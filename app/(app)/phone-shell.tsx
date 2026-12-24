@@ -13,7 +13,15 @@ import {
 import { useRouter } from 'next/navigation';
 import { startOfflineSync } from '@/lib/offline/browser';
 import { offlineStore, type Draft } from '@/lib/offline/store';
-import { OWNER, CLOSED, watchAccount, remembered, remember } from '@/lib/capture/phone-owner';
+import {
+  OWNER,
+  CLOSED,
+  watchAccount,
+  remembered,
+  remember,
+  cacheCaptureTopics,
+  clearCaptureTopics,
+} from '@/lib/capture/phone-owner';
 import { visibleDrafts, type startPerson } from '@/lib/capture/phone-save';
 import { CaptureRun } from './sessions/[id]/edit/run';
 import { PhonePerson } from './sessions/[id]/edit/phone-person';
@@ -28,7 +36,18 @@ const Phone = createContext<{
 } | null>(null);
 export const usePhone = () => useContext(Phone);
 
-export function PhoneShell({ owner, children }: { owner: string; children: ReactNode }) {
+export function PhoneShell({
+  owner,
+  topics,
+  children,
+}: {
+  owner: string;
+  topics: string[] | null;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    if (navigator.onLine && topics) cacheCaptureTopics(owner, topics);
+  }, [owner, topics]);
   const router = useRouter();
   const [active, setActive] = useState(true);
   const [capture, display] = useState<{ person: Person; draft?: Draft } | null>(null);
@@ -44,6 +63,7 @@ export function PhoneShell({ owner, children }: { owner: string; children: React
     if (!active) return;
     const old = remembered();
     if (old && old !== owner) {
+      clearCaptureTopics(old);
       // Only the neutral assets are reusable. Revoke the previous offline identity.
       try {
         localStorage.removeItem(OWNER);

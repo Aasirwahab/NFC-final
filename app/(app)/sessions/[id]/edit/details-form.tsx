@@ -2,7 +2,7 @@
 
 import { KeptPhotos } from './kept-photos';
 import { saveCapture } from '@/lib/capture/phone-save';
-import { remember } from '@/lib/capture/phone-owner';
+import { remember, cacheCaptureTopics } from '@/lib/capture/phone-owner';
 import type { KeptPhoto } from '@/lib/offline/store';
 import { EditPage } from './edit-page';
 import Link from 'next/link';
@@ -59,7 +59,7 @@ import {
 import { useRouter } from 'next/navigation';
 import { startPitchRefresh } from './pitch-refresh';
 import { onConfirmedName } from './lead-form-bridge';
-import { hasContact, leadSaveError } from '@/lib/capture/lead-validation';
+import { hasContact, hasSavedLead, leadSaveError } from '@/lib/capture/lead-validation';
 
 import { Field, Input, Textarea } from '@/components/ui/field';
 import { COLOUR_HEX, type ColourTag } from '@/lib/domain/colours';
@@ -175,11 +175,12 @@ function LeadDetailsForm({
   callCount = 0,
   recoverySearch = false,
   hasFollowUp = false,
+  initialTab,
   children,
 }: {
   session: Session;
   niches: Niche[];
-  /** The rep's playbook problems, offered as chips when the event has none of its own. */
+  /** The rep's playbook problems, offered before event topics. */
   fallbackProblems: string[];
   eventName: string | null;
   /** The printed code of the card, the handle for this lead. */
@@ -226,7 +227,9 @@ function LeadDetailsForm({
   const [company, setCompany] = useState(session.prospect_company ?? '');
   const profilePhoto = useRef<(() => void) | null>(null);
   const run = useRun();
-  const [capturing] = useState(!session.details_completed_at || !!run?.revisiting);
+  const savedLead = hasSavedLead(session);
+  const missingTopic = !hasConversation(session);
+  const [capturing] = useState(!savedLead || !!run?.revisiting);
   const [online, signalChanged] = useState(true);
   const lookupEnabled = canLookUp && online;
   const serverRevision = useRef(session.details_revision ?? 0);
@@ -263,8 +266,9 @@ function LeadDetailsForm({
       window.removeEventListener('online', update);
     };
   }, [owner, capturing]);
-  const [editing, setEditing] = useState(capturing);
-  const [topics, setTopics] = useState(false);
+  const startsAtTopics = savedLead && missingTopic && initialTab === 'details';
+  const [editing, setEditing] = useState(capturing || startsAtTopics);
+  const [topics, setTopics] = useState(startsAtTopics);
   const [moved, setMoved] = useState(false);
   if (topics && !moved) setMoved(true);
   const [sheet, setSheet] = useState<'type' | 'link' | 'more' | 'own' | null>(null);
@@ -343,7 +347,10 @@ function LeadDetailsForm({
         ].includes(target)
       ) {
         setEditing(true);
-        setTopics(['quick-note', 'memorable'].includes(target));
+        setTopics(
+          ['quick-note', 'memorable'].includes(target) ||
+            (target === 'details' && savedLead && missingTopic),
+        );
         check(true);
         if (
           target === 'website' ||
@@ -358,7 +365,7 @@ function LeadDetailsForm({
       aim('');
     }, 0);
     return () => clearTimeout(timer);
-  }, [target, recoverySearch]);
+  }, [target, recoverySearch, savedLead, missingTopic]);
   const [website, setWebsite] = useState(session.prospect_website ?? '');
   const receiptMatches = scanReceipt?.name === name && scanReceipt.website === website;
   if (scanReceipt && !receiptMatches) setScanReceipt(undefined);
@@ -368,6 +375,15 @@ function LeadDetailsForm({
   // Several areas can be ticked: the chips below are everything raised under any of them.
   const [selectedNiches, setSelectedNiches] = useState(() => parseNicheList(session.niche, niches));
   const niche = joinNiches(selectedNiches);
+  useEffect(() => {
+    if (!owner || !navigator.onLine) return;
+    cacheCaptureTopics(owner, chipProblemsForAll([], [], fallbackProblems));
+    cacheCaptureTopics(
+      owner,
+      chipProblemsForAll(niches, selectedNiches, fallbackProblems),
+      session.event_id,
+    );
+  }, [owner, niches, selectedNiches, fallbackProblems, session.event_id]);
   const [problems, setProblems] = useState<string[]>(session.problems ?? []);
   const [customProblems, setCustomProblems] = useState(session.custom_problems ?? '');
   const [memorable, setMemorable] = useState(session.memorable_info ?? '');
@@ -1136,7 +1152,9 @@ function LeadDetailsForm({
     setError(null);
 
     try {
-      const captureSave = capturing && owner;
+      const captureSave =
+        owner &&
+        (capturing || !session.details_completed_at || localRevision.current !== undefined);
       const stored = captureSave
         ? await saveCapture(
             {
@@ -1204,6 +1222,7 @@ function LeadDetailsForm({
         run?.record(session.id, label, stored, sentReachable);
         if (stored) return;
       }
+      if (stored && !capturing) return;
       if (stored && destination) {
         run?.next(session.id, label, stored, sentReachable);
         return;
@@ -1442,9 +1461,9 @@ function LeadDetailsForm({
 
   const found = Boolean(name || company || email || phone || linkedin || website || checking);
   const picked = keepVisible(problems, quickSelect);
-  const suggestions = chipProblemsForAll(niches, selectedNiches, [])
-    .filter((x) => !picked.includes(x))
-    .slice(0, 3);
+  const suggestions = chipProblemsForAll(niches, selectedNiches, fallbackProblems).filter(
+    (x) => !picked.includes(x),
+  );
   const contact = phone || email;
   const call = phoneHref(phone) ?? phoneHref(submitted.submittedPhone);
   const row = (
@@ -1758,6 +1777,7 @@ function LeadDetailsForm({
               onClick={() => {
                 check(true);
                 setEditing(true);
+                setTopics(missingTopic);
               }}
             >
               Edit details
@@ -2232,15 +2252,16 @@ function LeadDetailsForm({
                 Undo
               </button>
               {!run.notice.phone && (
-                <a
-                  href={'/sessions/' + run.notice.id + '/edit'}
+                <button
+                  type="button"
+                  disabled={run.busy || saving}
                   onClick={() => {
                     speech.cancel();
-                    run.finish();
+                    run.undo();
                   }}
                 >
                   Open
-                </a>
+                </button>
               )}
             </div>
           )}

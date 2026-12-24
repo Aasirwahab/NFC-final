@@ -768,3 +768,38 @@ describe('resolveGate: the lightweight gate keeps every audience decision of res
     expect(state.queried).toEqual(['cards', 'sessions', 'profiles']);
   });
 });
+
+it('opens a durable page without a QR cookie and gates the same lead for both audiences', async () => {
+  set('ready');
+  const code = 'F8ABCABCABCABCABCABCABCABCABCABC';
+  const context = { params: Promise.resolve({ code }) };
+  state.card = { ...baseCard, lead_page: true, lead_page_session_id: baseSession.id };
+  state.session = {
+    ...baseSession,
+    problems: [],
+    details_completed_at: null,
+    enrichment_status: 'pending',
+  };
+  expect(await resolveCode(code, null)).toMatchObject({
+    audience: 'prospect',
+    leadPage: true,
+    held: false,
+    session: { id: baseSession.id },
+  });
+  expect(await resolveCode(code, baseCard.user_id)).toMatchObject({
+    audience: 'rep',
+    leadPage: true,
+  });
+  expect((await status(new Request('https://app.example'), context)).status).toBe(200);
+  expect(await pageGate(code)).toMatchObject({ kind: 'ready', session: { id: baseSession.id } });
+  await bookingOpened(post('/booking-opened'), context);
+  expect(state.inserts).toContainEqual({
+    table: 'session_events',
+    row: { session_id: baseSession.id, type: 'booking_opened' },
+  });
+
+  state.card = { ...state.card, status: 'voided', lead_page_session_id: null };
+  state.session = null;
+  expect(await resolveCode(code, null)).toEqual({ audience: 'missing' });
+  expect((await status(new Request('https://app.example'), context)).status).toBe(404);
+});

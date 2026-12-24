@@ -199,7 +199,7 @@ begin
   if not found then return 'gone'; end if;
   if p_details_revision is not null
      and (v_session.details_revision <> p_details_revision
-          or v_session.details_completed_at is null) then
+          or (v_session.details_revision = 0 and v_session.details_completed_at is null)) then
     return 'answers_changed';
   end if;
   v_claim := public.prospect_contact_claim(

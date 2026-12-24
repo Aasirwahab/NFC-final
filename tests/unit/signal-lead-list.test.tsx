@@ -506,3 +506,14 @@ it('opens No contact by URL and combines it with search, event and status', asyn
   for (const id of ['contacted', 'other-event', 'other-status'])
     expect(html).not.toContain('lead-' + id);
 });
+
+it('treats a usable saved phone as reachable even when call channels are off', async () => {
+  const { peopleLeads } = await import('@/app/(app)/people/people-board');
+  const [phoneLead] = peopleLeads([{ ...complete, prospect_phone: '+447700900123' }], events, {
+    timezone: 'UTC',
+    reviewBeforeLive: false,
+    phoneOff: true,
+    now,
+  });
+  expect(phoneLead).toMatchObject({ stage: 'Ready', noContact: false });
+});

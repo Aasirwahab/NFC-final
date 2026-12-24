@@ -22,6 +22,7 @@ async function listPhysicalCards(db: ReturnType<typeof serviceClient>, userId: s
         )
         .eq('user_id', userId)
         .is('screen_issued_at', null)
+        .eq('lead_page', false)
         .eq('sessions.user_id', userId)
         .eq('sessions.status', 'active')
         .is('sessions.erasure_requested_at', null)

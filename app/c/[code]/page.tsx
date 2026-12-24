@@ -3,7 +3,7 @@ import { cookies, headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { VIEW_DEDUPE_SECONDS, viewDedupeKey } from '@/lib/domain/bots';
 import { REP_DEVICE_COOKIE, shouldRecordTap, viewSource } from '@/lib/domain/audience';
-import { isValidCode, normaliseCode } from '@/lib/domain/codes';
+import { isLandingCode, isValidCode, normaliseCode } from '@/lib/domain/codes';
 import { resolveCode } from '@/lib/db/landing';
 import { getRep } from '@/lib/db/server';
 import { getProfile } from '@/lib/db/rep';
@@ -63,7 +63,7 @@ export default async function CardPage({ params, searchParams }: PageProps<'/c/[
 
   // A malformed code never reaches the database. It is still counted against the
   // miss limiter, because walking the code space produces exactly this shape.
-  if (!isValidCode(code)) {
+  if (!isLandingCode(code)) {
     await checkRateLimit('landingMiss', ip);
     notFound();
   }
@@ -86,7 +86,7 @@ export default async function CardPage({ params, searchParams }: PageProps<'/c/[
   // files no lead and records no view. Anyone else falls straight through.
   if (rep) {
     const staff = await getStaff();
-    if (staff) {
+    if (staff && isValidCode(code)) {
       const tap = await verifyCardTap(code, staff.email);
       if (tap !== 'not_applicable') {
         // Is the staff member also the card's owner? Then a repeat tap is the rep
@@ -136,6 +136,7 @@ export default async function CardPage({ params, searchParams }: PageProps<'/c/[
   if (resolved.audience === 'rep') {
     // A rep self-tap is explicitly NOT a tap (§10.4). Nothing below runs.
     // `audience: 'rep'` is only returned for a signed-in owner, so repId is set.
+    if (resolved.leadPage && resolved.session) redirect(`/sessions/${resolved.session.id}/preview`);
     const ownerId = repId!;
 
     const profile = await getProfile(ownerId);

@@ -43,6 +43,7 @@ export async function GET(request: Request, context: { params: Promise<{ code: s
     .select('batch_id, status, verified_at')
     .eq('code', code)
     .is('screen_issued_at', null)
+    .eq('lead_page', false)
     .maybeSingle();
   if (!card) return new NextResponse('Not found', { status: 404 });
 

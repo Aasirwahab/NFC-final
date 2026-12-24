@@ -3,6 +3,10 @@ import { ScreenHeader } from '../../../screen-header';
 import { notFound } from 'next/navigation';
 import { ProspectView } from '@/app/c/[code]/prospect-view';
 import { previewForRep, shownPitch } from '@/lib/db/landing';
+import { ensureLeadPage } from '@/lib/db/lead-page';
+import { firstEmailLinks } from '@/lib/followup/first-email';
+import { env } from '@/lib/env';
+import { CopyLeadPage } from './copy-lead-page';
 import { getSessionForRep } from '@/lib/db/rep';
 import { leadTitle } from '@/lib/rep/board';
 import Link from 'next/link';
@@ -42,8 +46,10 @@ export default async function PreviewPage({ params }: PageProps<'/sessions/[id]/
   const stored = await getSessionForRep(rep.userId, id);
   if (!stored || stored.status !== 'active') notFound();
 
+  const code = await ensureLeadPage(rep.userId, id);
+  const link = firstEmailLinks(env.NEXT_PUBLIC_APP_URL, code, null).page;
   const [resolved, { data: rating }] = await Promise.all([
-    previewForRep(rep.userId, id),
+    previewForRep(rep.userId, id, code),
     stored.generated_pitch
       ? serviceClient()
           .from('pitch_ratings')
@@ -74,7 +80,7 @@ export default async function PreviewPage({ params }: PageProps<'/sessions/[id]/
     </>
   );
 
-  if (!stored.card_id) {
+  if (!link && !stored.card_id) {
     const pitch = stored.rep_pitch || stored.generated_pitch || '';
     return (
       <div className="pb-4">
@@ -120,7 +126,7 @@ export default async function PreviewPage({ params }: PageProps<'/sessions/[id]/
   if (!resolved) notFound();
 
   const { session } = resolved;
-  if (!hasConversation(session)) {
+  if (!link && !hasConversation(session)) {
     return (
       <div className="pb-4">
         {header}
@@ -131,8 +137,9 @@ export default async function PreviewPage({ params }: PageProps<'/sessions/[id]/
 
   // What is on the page right now — the starting point for an edit.
   const pitchOnPage = shownPitch(resolved);
+  const hasTopic = hasConversation(session);
   const awaitingApproval =
-    !session.rep_pitch && heldForReview(resolved.rep.reviewBeforeLive, session);
+    hasTopic && !session.rep_pitch && heldForReview(resolved.rep.reviewBeforeLive, session);
   const safeNoteLive = resolved.view.state === 'failed' && !awaitingApproval;
 
   const research = (stored?.research ?? null) as Partial<Research> | null;
@@ -148,6 +155,7 @@ export default async function PreviewPage({ params }: PageProps<'/sessions/[id]/
   return (
     <div className="pb-4">
       {header}
+      {link && <CopyLeadPage href={link} />}
       {session.prospect_company ? (
         <p className="text-ink-2 wrap-anywhere">{session.prospect_company}</p>
       ) : null}
@@ -171,23 +179,25 @@ export default async function PreviewPage({ params }: PageProps<'/sessions/[id]/
 
       {guessedSite || noSite ? <WebsiteCheck sessionId={session.id} domain={guessedSite} /> : null}
 
-      <PitchTools
-        sessionId={session.id}
-        shownPitch={pitchOnPage}
-        edited={Boolean(session.rep_pitch)}
-        safeNoteLive={safeNoteLive}
-        unapprovedSafeNoteRevision={
-          safeNoteLive &&
-          session.enrichment_status === 'failed' &&
-          session.pitch_approved_revision !== session.details_revision
-            ? session.details_revision
-            : null
-        }
-        canRate={Boolean(session.generated_pitch)}
-        rating={rating ? { rating: rating.rating, reason: rating.reason } : null}
-      />
+      {hasTopic && (
+        <PitchTools
+          sessionId={session.id}
+          shownPitch={pitchOnPage}
+          edited={Boolean(session.rep_pitch)}
+          safeNoteLive={safeNoteLive}
+          unapprovedSafeNoteRevision={
+            safeNoteLive &&
+            session.enrichment_status === 'failed' &&
+            session.pitch_approved_revision !== session.details_revision
+              ? session.details_revision
+              : null
+          }
+          canRate={Boolean(session.generated_pitch)}
+          rating={rating ? { rating: rating.rating, reason: rating.reason } : null}
+        />
+      )}
 
-      {resolved.rep.reviewBeforeLive && !session.rep_pitch ? (
+      {hasTopic && resolved.rep.reviewBeforeLive && !session.rep_pitch ? (
         session.enrichment_status === 'completed' || session.enrichment_status === 'failed' ? (
           <ApprovePitch
             sessionId={session.id}
@@ -205,13 +215,14 @@ export default async function PreviewPage({ params }: PageProps<'/sessions/[id]/
       <h2 className="mt-6 text-lg font-semibold">
         {awaitingApproval ? 'Preview before publishing' : `What ${who} sees`}
       </h2>
-      <p className="text-ink-3 mt-1">Opening this preview won&rsquo;t record a view.</p>
+
       <div
         data-rep-preview
         className={`${prospectFonts} border-line shadow-lifted mt-3 overflow-hidden rounded-[28px] border`}
       >
         <ProspectView resolved={resolved} preview />
       </div>
+      {!stored.card_id && <ConnectCard id={id} title={title} />}
     </div>
   );
 }

@@ -36,6 +36,7 @@ export type FinishOutcome = 'sent' | 'not_sent' | 'refused' | 'unsure' | 'mailbo
 
 export type AutopilotStore = {
   facts(sessionId: string, userId: string, kind: SendKind): Promise<Facts | null>;
+  ensurePage(sessionId: string, userId: string): Promise<string | null>;
   /** The row, only when it is this rep's. */
   send(sendId: string, userId: string): Promise<SendRow | null>;
   /** The new version, or null when something changed since the facts were read. */
@@ -158,6 +159,17 @@ export async function planSend(
       { now, approved, seesReplies },
     );
 
+    // Creating the link changes the facts. Reload them before storing the subject,
+    // text and source key, including drafts held for rep approval.
+    if (
+      !facts.card?.lead_page &&
+      decision.action !== 'stop' &&
+      (decision.action === 'send' || !['no_topic', 'paused'].includes(decision.reason))
+    ) {
+      if (await store.ensurePage(sessionId, userId)) continue;
+      if (decision.action === 'send') return { kind: 'none' };
+    }
+
     // Closed before anything was planned: there is nothing to stop and nothing to show.
     if (decision.action === 'stop' && !row) return { kind: 'none' };
     const state =
@@ -259,6 +271,7 @@ export async function sendOne(
 
   const facts = await store.facts(row.session_id, userId, row.kind);
   if (!facts?.mailbox) return replan('no_mailbox');
+  if (!facts.card?.lead_page) return replan('page_changed');
   const current = facts.send;
   if (!current || current.version !== row.version) return { kind: 'done', result: 'superseded' };
   const address = chooseAddress(facts.session);

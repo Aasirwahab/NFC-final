@@ -10,7 +10,7 @@ import { resolveGate } from '@/lib/db/landing';
 import { getRep } from '@/lib/db/server';
 import { serviceClient } from '@/lib/db/service';
 import { REP_DEVICE_COOKIE } from '@/lib/domain/audience';
-import { isValidCode, normaliseCode } from '@/lib/domain/codes';
+import { isLandingCode, normaliseCode } from '@/lib/domain/codes';
 import { emailConfigured } from '@/lib/email/mailer';
 import { kickWorkers } from '@/lib/jobs/kick';
 import { checkRateLimit, clientIp } from '@/lib/security/rate-limit';
@@ -50,7 +50,7 @@ async function cardGate(raw: string) {
     await checkRateLimit('landingMiss', ip);
     return fail('not_found', 404);
   };
-  if (!isValidCode(code)) return miss();
+  if (!isLandingCode(code)) return miss();
 
   const [ipLimit, cardLimit] = await Promise.all([
     checkRateLimit('prospectAnswers', `ip:${ip}:card:${code}`),
@@ -154,6 +154,7 @@ export async function prospectVisitAccess(raw: string) {
     db: serviceClient(),
     sessionId: target.sessionId,
     screenQr: target.screenQr,
+    leadPage: resolved.audience === 'prospect' && Boolean(resolved.leadPage),
   };
 }
 

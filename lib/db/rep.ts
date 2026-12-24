@@ -117,7 +117,7 @@ function listLeadIdentity<T extends Parameters<typeof withLeadIdentity>[0]>(lead
 const SESSION_LIST_COLUMNS =
   'id, event_id, event_sequence_number, colour_tag, prospect_name, prospect_company, ' +
   'registered_at, details_completed_at, enrichment_status, first_viewed_at, ' +
-  `linkedin_url, prospect_email, prospect_submitted_email, prospect_submitted_phone, cards(code), ${LEAD_IDENTITY_COLUMNS}`;
+  `linkedin_url, prospect_email, prospect_submitted_email, prospect_submitted_phone, cards:cards!sessions_card_id_fkey(code), ${LEAD_IDENTITY_COLUMNS}`;
 
 export type BoardSession = SessionListItem &
   Pick<
@@ -189,7 +189,8 @@ export async function listSessions(
       .select(columns)
       .eq('user_id', userId)
       .eq('status', 'active')
-      .is('erasure_requested_at', null);
+      .is('erasure_requested_at', null)
+      .or('card_id.not.is.null,details_revision.gt.0,details_completed_at.not.is.null');
 
     if (filter.eventId) query = query.eq('event_id', filter.eventId);
     if (filter.enrichmentStatus) query = query.eq('enrichment_status', filter.enrichmentStatus);
@@ -292,6 +293,7 @@ async function readEventSessions<T extends EventCountRow>(
       .eq('user_id', userId)
       .eq('status', 'active')
       .is('erasure_requested_at', null)
+      .or('card_id.not.is.null,details_revision.gt.0,details_completed_at.not.is.null')
       .order('id')
       .limit(SESSION_PAGE_SIZE);
     if (eventId) query = query.eq('event_id', eventId);
@@ -316,7 +318,7 @@ export function listEventDetailSessions(userId: string, eventId: string) {
   return readEventSessions<EventDetailRow>(
     userId,
     eventId,
-    `${EVENT_COUNT_COLUMNS}, registered_at, details_completed_at, cards(status, written_at, verified_at, screen_issued_at, prospect_details_removed)`,
+    `${EVENT_COUNT_COLUMNS}, registered_at, details_completed_at, cards:cards!sessions_card_id_fkey(status, written_at, verified_at, screen_issued_at, prospect_details_removed)`,
   );
 }
 

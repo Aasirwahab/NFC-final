@@ -4,7 +4,7 @@ import { mayOpenCard } from '@/lib/cards/screen-access';
 import { DbReadError, readOne } from '@/lib/db/read';
 import { serviceClient } from '@/lib/db/service';
 import { isUnverifiedSticker } from '@/lib/domain/render-state';
-import { isValidCode, normaliseCode } from '@/lib/domain/codes';
+import { isLandingCode, normaliseCode } from '@/lib/domain/codes';
 import { contactTokenHash, prospectAnswerHash } from '@/lib/landing/contact';
 import { sameOrigin } from '@/lib/security/origin';
 import { checkRateLimit, clientIp } from '@/lib/security/rate-limit';
@@ -26,7 +26,7 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: Request, context: { params: Promise<{ code: string }> }) {
   if (!sameOrigin(request)) return fail('forbidden', 403);
   const code = normaliseCode((await context.params).code);
-  if (!isValidCode(code)) return fail('not_found', 404);
+  if (!isLandingCode(code)) return fail('not_found', 404);
 
   // Per card AND IP (one venue Wi-Fi is one IP for a room of prospects), with a per-card cap.
   const ip = clientIp(await headers());
@@ -45,7 +45,7 @@ export async function POST(request: Request, context: { params: Promise<{ code: 
       'remove card read',
       await db
         .from('cards')
-        .select('id, status, written_at, verified_at, screen_issued_at')
+        .select('id, status, written_at, verified_at, screen_issued_at, lead_page_session_id')
         .eq('code', code)
         .maybeSingle(),
     );
@@ -56,7 +56,10 @@ export async function POST(request: Request, context: { params: Promise<{ code: 
             await db
               .from('sessions')
               .select('id, user_id, prospect_answer_token_hash, prospect_visit_token_hash')
-              .eq('card_id', card.id)
+              .eq(
+                card.lead_page_session_id ? 'id' : 'card_id',
+                card.lead_page_session_id ?? card.id,
+              )
               .eq('status', 'active')
               .maybeSingle(),
           )

@@ -68,6 +68,11 @@ export function generateCodes(
 
 const CODE_PATTERN = new RegExp(`^[${CODE_ALPHABET}]{${CODE_LENGTH}}$`);
 
+/** Durable lead links have their own code space. Physical entry stays eight characters. */
+export function isLandingCode(code: string): boolean {
+  return isValidCode(code) || /^[0-9A-F]{32}$/.test(code);
+}
+
 export function isValidCode(code: string): boolean {
   return CODE_PATTERN.test(code);
 }
