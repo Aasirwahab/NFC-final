@@ -74,7 +74,12 @@ export async function writeBusiness(
   const company_name = (patch.company_name ?? stored?.company_name ?? '').trim();
   // A new, approved setup may have a verified pitch or URL but no name.
   // Keep the required text column blank in that case. Never clear a saved name.
-  if (batch && !stored?.company_name && !company_name && (patch.tagline || patch.website)) {
+  if (
+    batch &&
+    !stored?.company_name &&
+    !company_name &&
+    (patch.tagline || patch.website || (stored && patch.website === null))
+  ) {
     batch.business = { ...patch, company_name: '' };
     return 'saved';
   }

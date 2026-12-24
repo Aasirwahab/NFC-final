@@ -20,6 +20,7 @@ begin
   insert into rep_setup(user_id) values(p_user_id) on conflict do nothing;
   update rep_setup set agent_hash=nullif(p_hash,''),
     agent_until=case when p_hash<>'' then clock_timestamp()+interval '30 minutes' end,
+    agent_draft=case when p_hash<>'' then '{}'::jsonb else agent_draft end,
     agent_seed=case when p_hash<>'' then p_seed else '{}'::jsonb end, agent_writes=0
     where user_id=p_user_id;
 end $$;
@@ -67,12 +68,13 @@ begin
     or p ? 'phone' and old.phone is distinct from (p_data->>'old_phone') then
     raise exception 'contact changed';
   end if;
-  insert into profiles(id,full_name,title,booking_url,phone,contact_email,photo_url)
-    values(p_user_id,coalesce(p->>'full_name',old.full_name),p->>'title',p->>'booking_url',
+  insert into profiles(id,full_name,title,booking_url,linkedin_url,phone,contact_email,photo_url)
+    values(p_user_id,coalesce(p->>'full_name',old.full_name),p->>'title',p->>'booking_url',p->>'linkedin_url',
       p->>'phone',p->>'contact_email',p->>'photo_url')
   on conflict(id) do update set
     full_name=excluded.full_name,
     title=case when p ? 'title' then excluded.title else profiles.title end,
+    linkedin_url=case when p ? 'linkedin_url' then excluded.linkedin_url else profiles.linkedin_url end,
     booking_url=case when p ? 'booking_url' then excluded.booking_url else profiles.booking_url end,
     phone=case when p ? 'phone' then excluded.phone else profiles.phone end,
     contact_email=case when p ? 'contact_email' then excluded.contact_email else profiles.contact_email end,

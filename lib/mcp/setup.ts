@@ -21,7 +21,7 @@ export function setupTools(
       accepts: (args) => !Object.keys(args).length,
       run: async () => ({
         values,
-        blank: Object.keys(limits).filter((key) => !values[key]),
+        blank: Object.keys(limits).filter((key) => !Object.hasOwn(values, key)),
         limits,
       }),
     },

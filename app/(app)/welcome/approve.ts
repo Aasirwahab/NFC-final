@@ -60,9 +60,12 @@ export async function approveSetup(
     if (!change.ok) return change.errors.contact;
     Object.assign(profile, change.patch);
   }
-  const booking = await bookingChange(db, userId, v.booking_link ?? null, 2500);
-  if ('error' in booking) return booking.error;
-  if (booking.bookingUrl !== undefined) profile.booking_url = booking.bookingUrl;
+  if ('linkedin' in v) profile.linkedin_url = v.linkedin || null;
+  if ('booking_link' in v) {
+    const booking = await bookingChange(db, userId, v.booking_link!, 2500);
+    if ('error' in booking) return booking.error;
+    if (booking.bookingUrl !== undefined) profile.booking_url = booking.bookingUrl;
+  }
   const batch: Batch = {};
   if (reading) {
     batch.reading = reading;

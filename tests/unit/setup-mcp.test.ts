@@ -81,13 +81,14 @@ it('can only submit setup fields to the draft RPC and never logs the link or con
     const args = {
       ...Object.fromEntries(targets.map((k) => [k, 'bad'])),
       role: 'Designer',
+      linkedin: 'linkedin.com/in/demo-rep',
       booking_link: 'javascript:bad',
     };
     const result = await rpc('tools/call', { name: 'fill_setup', arguments: args });
-    expect(JSON.parse(result.result.content[0].text).accepted).toEqual(['role']);
+    expect(JSON.parse(result.result.content[0].text).accepted).toEqual(['role', 'linkedin']);
     expect(mocks.rpc).toHaveBeenLastCalledWith('setup_agent', {
       p_hash: expect.stringMatching(/^[a-f0-9]{64}$/),
-      p_patch: { role: 'Designer' },
+      p_patch: { role: 'Designer', linkedin: 'https://www.linkedin.com/in/demo-rep' },
     });
     for (const [name, data] of mocks.rpc.mock.calls) {
       expect(name).toBe('setup_agent');

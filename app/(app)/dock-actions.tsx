@@ -13,10 +13,12 @@ export function DockActions({
   children,
   eventId,
   label,
+  onCreated,
 }: {
   children?: (button: ReactNode) => ReactNode;
   eventId?: string;
   label?: string;
+  onCreated?: () => Promise<void>;
 }) {
   const filed = useRef(false);
   const router = useRouter();
@@ -55,6 +57,7 @@ export function DockActions({
         );
         filed.current = true;
       }
+      if (onCreated) await onCreated();
       router.push(`/sessions/${created.current}/edit`);
     } catch (error) {
       if (

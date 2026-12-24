@@ -1,3 +1,4 @@
+import { linkedinProfileHref } from '@/lib/domain/linkedin';
 import { parseBookingUrl } from '@/lib/booking/link';
 import { publicWebsiteHref } from '@/lib/domain/public-profile';
 import { ASCII_CONTROL } from '@/lib/domain/text';
@@ -15,6 +16,7 @@ export const limits: Record<string, number> = {
   company: 160,
   website: 300,
   booking_link: 300,
+  linkedin: 300,
   one_line: 200,
   proof: 3000,
 };
@@ -38,6 +40,7 @@ name:
 role:
 company:
 website:
+linkedin:
 booking_link:
 one_line:
 topic1:
@@ -67,7 +70,16 @@ export function checkFacts(input: Record<string, unknown>, review = false) {
   return validate(input, review ? reviewLimits : limits, review);
 }
 
-function validate(input: Record<string, unknown>, allowed: Record<string, number>, review = false) {
+export function agentSeed(input: Facts) {
+  return validate(input, limits, false, true).accepted;
+}
+
+function validate(
+  input: Record<string, unknown>,
+  allowed: Record<string, number>,
+  review = false,
+  keepBlanks = review,
+) {
   const accepted: Facts = {},
     refused: Facts = Object.create(null);
   for (const [key, raw] of Object.entries(input)) {
@@ -81,12 +93,16 @@ function validate(input: Record<string, unknown>, allowed: Record<string, number
     )
       refused[key] = 'Plain text only';
     else if (!value) {
-      if (review) accepted[key] = '';
+      if (keepBlanks) accepted[key] = '';
     } else if (value.length > max) refused[key] = 'Maximum ' + max + ' characters';
     else if ((key === 'name' || key.startsWith('topic')) && value.length < 2)
       refused[key] = 'Use at least two characters';
     else if (key === 'contact' && !splitContact(value)) refused[key] = 'Enter a phone or email';
-    else if (key === 'website' || key === 'booking_link' || key.startsWith('example_link')) {
+    else if (key === 'linkedin') {
+      const profile = linkedinProfileHref(withHttps(value));
+      if (profile) accepted[key] = profile;
+      else refused[key] = 'Enter a LinkedIn profile link';
+    } else if (key === 'website' || key === 'booking_link' || key.startsWith('example_link')) {
       const link = publicWebsiteHref(withHttps(value));
       if (
         !link ||
@@ -124,6 +140,13 @@ export function parseAnswer(text: string): Facts {
       ] = match[2]!.replace(/^(['"])(.*)\1,?$/, '$2');
   }
   return checkFacts(fields).accepted;
+}
+
+export function pasteAnswer(text: string, previous: Facts) {
+  const pasted = parseAnswer(text);
+  return Object.keys(pasted).length
+    ? { pasted, error: '' }
+    : { pasted: previous, error: 'Couldn’t read that. Paste the full INSIGNAR_SETUP block.' };
 }
 
 export function websiteFacts(d?: SiteDrafts | null) {
@@ -168,7 +191,37 @@ export function mergeDrafts(saved: Facts, site: Facts, ai: Facts, typed: Facts) 
     }
   return { values, source };
 }
+// Done accepts visible values, including intentional clears, but leaves unused slots open.
+export function reviewEdits(accepted: Facts, initial: Facts) {
+  return Object.fromEntries(
+    Object.entries(accepted).filter(([key, value]) => value || initial[key]),
+  );
+}
+
+type DraftFacts = { ai: Facts; website: Facts };
+
+export function reviewFacts(saved: Facts, latest: DraftFacts, state: Progress) {
+  const { boxUrl, boxContact, typed, pasted } = state;
+  const edits = {
+    ...(boxUrl ? { website: boxUrl } : {}),
+    ...(boxContact ? { contact: boxContact } : {}),
+    ...typed,
+  };
+  const merge = (draft: DraftFacts) =>
+    mergeDrafts(saved, draft.website, { ...draft.ai, ...pasted }, edits);
+  const shown = state.screen === 'review' && state.shown;
+  const visible = merge(shown || latest);
+  const next = shown && merge(latest).values;
+  const changed =
+    !!next &&
+    [...Object.keys(next), ...Object.keys(visible.values)].some(
+      (key) => next[key] !== visible.values[key],
+    );
+  return { ...visible, changed };
+}
+
 export type Progress = {
+  shown?: DraftFacts;
   screen: 'start' | 'ai' | 'building' | 'review';
   typed: Facts;
   input: string;

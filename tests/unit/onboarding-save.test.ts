@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { savePortfolioAction } from '@/app/(app)/settings/actions';
 import { approveSetup } from '@/app/(app)/welcome/approve';
+import { beginReading, changeLink } from '@/app/(app)/welcome/drafts';
+import { startReading } from '@/app/(app)/settings/site-reading';
+import * as writes from '@/app/(app)/settings/profile-write';
 
 const mocks = vi.hoisted(() => ({
   from: vi.fn(),
@@ -17,7 +20,13 @@ vi.mock('@/lib/db/service', () => ({
 }));
 vi.mock('@/lib/db/rep', () => ({ getProfile: mocks.getProfile }));
 vi.mock('@/lib/security/rate-limit', () => ({ checkRateLimit: async () => ({ allowed: true }) }));
-vi.mock('@/lib/env', () => ({ env: { ONBOARDING_ENABLED: true } }));
+vi.mock('@/lib/env', () => ({
+  env: {
+    ONBOARDING_ENABLED: true,
+    SETUP_AGENT_ENABLED: true,
+    NEXT_PUBLIC_APP_URL: 'https://app.example',
+  },
+}));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock('@/app/(app)/settings/site-reading', () => ({ startReading: vi.fn() }));
 vi.mock('@/lib/rep/onboarding-store', () => ({
@@ -150,4 +159,45 @@ it('keeps the fifth reviewed topic and its offer together in the approval batch'
     topics,
     cards: [{ topic: topics[4], headline: 'New starter', steps: ['First call'] }],
   });
+});
+
+it('saves only a canonical personal LinkedIn link in the approval', async () => {
+  expect(await approveSetup('rep', { linkedin: 'linkedin.com/company/demo' }, '')).toBeTruthy();
+  expect(mocks.rpc).not.toHaveBeenCalled();
+  expect(
+    await approveSetup('rep', { linkedin: 'uk.linkedin.com/in/demo-rep/?x=1' }, ''),
+  ).toBeNull();
+  expect(mocks.rpc.mock.calls[0]![1].p_data.profile).toEqual({
+    linkedin_url: 'https://www.linkedin.com/in/demo-rep',
+  });
+  expect(await approveSetup('rep', { linkedin: '' }, '')).toBeNull();
+  expect(mocks.rpc.mock.calls[1]![1].p_data.profile).toEqual({ linkedin_url: null });
+});
+it('skips booking checks and leaves the saved booking link out of unrelated approvals', async () => {
+  const booking = vi.spyOn(writes, 'bookingChange');
+  try {
+    mocks.getProfile.mockResolvedValue({ booking_url: 'https://desk.example/book' });
+    expect(await approveSetup('rep', { role: 'Sales' }, '')).toBeNull();
+    expect(mocks.rpc.mock.calls[0]![1].p_data.profile).toEqual({ title: 'Sales' });
+    expect(booking).not.toHaveBeenCalled();
+  } finally {
+    booking.mockRestore();
+  }
+});
+it('starts a read with the checked website', async () => {
+  await beginReading(' Desk.Example ', 'rep');
+  expect(startReading).toHaveBeenCalledWith('rep', 'https://desk.example/');
+});
+it('locks deliberate blanks in the agent seed without sharing contact', async () => {
+  await changeLink('rep', { role: '', contact: 'jo@example.test', name: 'Jo' });
+  expect(mocks.rpc.mock.calls[0]![1].p_seed).toEqual({ role: '', name: 'Jo' });
+});
+it('clears a saved website without a company name', async () => {
+  const query = {
+    eq: () => query,
+    maybeSingle: async () => ({ data: { company_name: '' }, error: null }),
+  };
+  mocks.from.mockReturnValue({ select: () => query });
+  expect(await approveSetup('rep', { website: '' }, '')).toBeNull();
+  expect(mocks.rpc.mock.calls[0]![1].p_data.business).toEqual({ company_name: '', website: null });
 });

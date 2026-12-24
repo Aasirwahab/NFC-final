@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   checkFacts,
   reviewLimits,
+  reviewEdits,
   slots,
   topicSlots,
   type Facts,
@@ -69,6 +70,7 @@ export function Review({
       </label>
     );
   }
+  const questions = slots.filter((i) => values['question' + i] || values['answer' + i]).length;
   const faq: Field[] = slots.flatMap((i): Field[] => [
     ['question' + i, 'Question ' + i],
     ['answer' + i, 'Answer ' + i],
@@ -94,6 +96,7 @@ export function Review({
       <section className={s.card + ' ' + s.list}>
         {row('role', 'Role', 'Add your role', 'Your role')}
         {row('company', 'Company', 'Add your company')}
+        {row('linkedin', 'LinkedIn', 'Add your LinkedIn')}
         {row('booking_link', 'Booking link', 'Add your booking link')}
         {row('contact', 'Contact', 'Add phone or email', 'Phone or email')}
       </section>
@@ -135,6 +138,9 @@ export function Review({
               const topic = values['topic' + i],
                 price = values['price' + i],
                 headline = values['headline' + i];
+              const hidden = ['example_link' + i, ...slots.map((j) => 'step' + i + '_' + j)].filter(
+                (k) => values[k],
+              ).length;
               const details: Field[] = [
                 ['topic' + i, 'Topic'],
                 ...slots.map((j): Field => ['step' + i + '_' + j, 'Step ' + j]),
@@ -162,6 +168,11 @@ export function Review({
                       {headline || topic || 'Add a topic'}
                     </b>
                     <small dir="auto">{price || (headline ? 'Add a price' : 'Add an offer')}</small>
+                    {hidden > 0 && (
+                      <small>
+                        {hidden} {hidden === 1 ? 'detail' : 'details'}
+                      </small>
+                    )}
                   </span>
                 </button>
               );
@@ -180,6 +191,12 @@ export function Review({
         >
           <span>
             <b>Questions and proof</b>
+            {questions > 0 && (
+              <small>
+                {questions} {questions === 1 ? 'question' : 'questions'}
+              </small>
+            )}
+            {values.proof && <small>1 proof</small>}
             {[...faq, ['proof']].map(([k]) =>
               k && values[k] ? (
                 <small dir="auto" key={k}>
@@ -203,9 +220,7 @@ export function Review({
                 e.currentTarget.querySelector<HTMLInputElement>('[name="' + bad + '"]')?.focus();
                 return;
               }
-              const changes = Object.fromEntries(
-                Object.entries(accepted).filter(([k, v]) => v !== (edit.initial[k] ?? '')),
-              );
+              const changes = reviewEdits(accepted, edit.initial);
               patch({
                 typed: { ...state.typed, ...changes },
                 off: off.filter((i) => i !== edit.add),

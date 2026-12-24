@@ -102,3 +102,30 @@ it('saves profile, plain topics, offers and portfolio content together', async (
     { problem: 'Two', headline: null },
   ]);
 });
+it('rotates to an empty draft, protects blanks and preserves untouched profile links', async () => {
+  const id = crypto.randomUUID();
+  await db.query('insert into auth.users(id) values ($1)', [id]);
+  const profile = {
+    full_name: 'Example',
+    booking_url: 'https://desk.example/book',
+    linkedin_url: 'https://www.linkedin.com/in/demo-rep',
+  };
+  const approve = (patch: object) =>
+    db.query('select approve_setup($1,$2)', [id, JSON.stringify({ profile: patch })]);
+  await approve(profile);
+  await issue(id, first);
+  await call(first, { company: 'Old' });
+  await db.query('select setup_link($1,$2,$3)', [
+    id,
+    second,
+    JSON.stringify({ role: '', name: 'Example' }),
+  ]);
+  expect
+    .soft(await call(second, { role: 'Sales' }))
+    .toEqual({ seed: { role: '', name: 'Example' }, draft: {} });
+  await approve({ title: 'Rep' });
+  expect(
+    (await db.query('select full_name,booking_url,linkedin_url from profiles where id=$1', [id]))
+      .rows,
+  ).toEqual([profile]);
+});

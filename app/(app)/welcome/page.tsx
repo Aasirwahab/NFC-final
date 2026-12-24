@@ -48,6 +48,7 @@ export default async function WelcomePage({ searchParams }: PageProps<'/welcome'
         company: business?.company_name ?? '',
         one_line: business?.tagline ?? '',
         website: business?.website ?? '',
+        linkedin: profile?.linkedin_url ?? '',
         booking_link: profile?.booking_url ?? '',
         contact: profile?.contact_email ?? profile?.phone ?? '',
       }}

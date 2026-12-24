@@ -4,21 +4,17 @@ import { requireRep } from '@/lib/db/server';
 import { serviceClient } from '@/lib/db/service';
 import { env } from '@/lib/env';
 import { getSetup, saveSetup } from '@/lib/rep/onboarding-store';
-import { checkFacts, websiteFacts, type Facts } from '@/lib/rep/setup-ai';
+import { agentSeed, checkFacts, websiteFacts, type Facts } from '@/lib/rep/setup-ai';
 import { checkRateLimit } from '@/lib/security/rate-limit';
 import { startReading } from '../settings/site-reading';
 
 export async function beginReading(url: string, owner: string) {
   const { userId } = await requireRep();
   if (owner !== userId) throw new Error('Account changed');
-  if (
-    !env.ONBOARDING_ENABLED ||
-    typeof url !== 'string' ||
-    !checkFacts({ website: url }).accepted.website
-  )
-    return { error: 'Check your website.' };
+  const website = checkFacts({ website: url }).accepted.website;
+  if (!env.ONBOARDING_ENABLED || !website) return { error: 'Check your website.' };
   if (!(await getSetup(userId)) && !(await saveSetup(userId, {}))) return { error: 'Try again.' };
-  return startReading(userId, url);
+  return startReading(userId, website);
 }
 export async function changeLink(owner: string, seed: Facts | null) {
   const { userId } = await requireRep();
@@ -29,7 +25,7 @@ export async function changeLink(owner: string, seed: Facts | null) {
   const { error } = await serviceClient().rpc('setup_link', {
     p_user_id: userId,
     p_hash: token ? createHash('sha256').update(token).digest('hex') : '',
-    p_seed: checkFacts(seed ?? {}).accepted,
+    p_seed: agentSeed(seed ?? {}),
   });
   if (error) return null;
   return token ? new URL('/api/setup-agent/' + token, env.NEXT_PUBLIC_APP_URL).href : '';

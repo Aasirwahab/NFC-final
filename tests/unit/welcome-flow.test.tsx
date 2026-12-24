@@ -77,3 +77,26 @@ it.each([1, 5])('renders %i real topics with one long offer, counting each offer
   expect(checkFacts(site, true).accepted).toEqual(site);
   expect(checkFacts({ topic5: 'Fifth' }).accepted).toEqual({});
 });
+it('shows LinkedIn and counts hidden offer details, questions and proof', () => {
+  const html = render(
+    <SetupFlow
+      {...props}
+      initial={{
+        ...props.initial,
+        step: 1,
+        ai: {
+          topic1: 'Design',
+          step1_1: 'Meet',
+          example_link1: 'https://desk.example/',
+          question1: 'Why?',
+          answer1: 'Speed',
+          proof: 'Example',
+        },
+      }}
+    />,
+  );
+  expect(html).toContain('Add your LinkedIn');
+  expect(html).toContain('2 details');
+  expect(html).toContain('1 question');
+  expect(html).toContain('1 proof');
+});

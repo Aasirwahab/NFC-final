@@ -6,8 +6,8 @@ import { useState, useEffect, useRef } from 'react';
 import {
   resume,
   checkFacts,
-  parseAnswer,
-  mergeDrafts,
+  pasteAnswer,
+  reviewFacts,
   workDomain,
   promptText,
   type Facts,
@@ -24,6 +24,16 @@ import { practiceStep } from './actions';
 import s from './welcome.module.css';
 
 type Draft = Awaited<ReturnType<typeof readDraft>>;
+function snapshot(draft: Draft, site?: string) {
+  return { ai: draft.ai, website: site && draft.url === site ? draft.website : {} };
+}
+
+// A poll can update the pending draft, never the facts being reviewed.
+function freezeReview(state: Progress, draft: Draft): Progress {
+  if (state.screen !== 'review' || state.shown) return state;
+  return { ...state, shown: snapshot(draft, state.site) };
+}
+
 type Props = {
   owner: string;
   fill: boolean;
@@ -38,14 +48,19 @@ export function SetupFlow({ owner, fill, agent, initial, suggestion, photoUrl, s
   const router = useRouter();
   const key = 'insignar:draft:setup:' + owner + (fill ? ':fill' : '');
   const [draft, setDraft] = useState(initial);
-  const [state, setState] = useState<Progress>({
-    screen: initial.active ? 'building' : fill ? 'ai' : initial.step ? 'review' : 'start',
-    typed: {},
-    input: saved.website || suggestion,
-    pasted: {},
-    answer: '',
-    site: fill ? undefined : initial.url,
-  });
+  const [state, setState] = useState<Progress>(() =>
+    freezeReview(
+      {
+        screen: initial.active ? 'building' : fill ? 'ai' : initial.step ? 'review' : 'start',
+        typed: {},
+        input: saved.website || suggestion,
+        pasted: {},
+        answer: '',
+        site: fill ? undefined : initial.url,
+      },
+      initial,
+    ),
+  );
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
@@ -54,20 +69,13 @@ export function SetupFlow({ owner, fill, agent, initial, suggestion, photoUrl, s
   const [showLink, setShowLink] = useState(initial.active);
   const container = useRef<HTMLDivElement>(null);
   const { screen, typed, input, answer, site } = state;
-  const website = site && draft.url === site ? draft.website : {};
+  const latest = snapshot(draft, site);
+  const website = state.shown?.website ?? latest.website;
   const reading = !!site && (draft.url !== site || draft.status === 'reading');
-  const fromBox: Facts = state.boxUrl
-    ? { website: state.boxUrl, ...(state.boxContact ? { contact: state.boxContact } : {}) }
-    : {};
-  const { values, source } = mergeDrafts(
-    saved,
-    website,
-    { ...draft.ai, ...state.pasted },
-    { ...fromBox, ...typed },
-  );
+  const { values, source, changed } = reviewFacts(saved, latest, state);
   const photo = state.photo || photoUrl;
   function patch(update: Partial<Progress>) {
-    setState((prev) => ({ ...prev, ...update }));
+    setState((prev) => freezeReview({ ...prev, ...update }, draft));
     setError('');
   }
   function go(screen: Progress['screen']) {
@@ -79,12 +87,12 @@ export function SetupFlow({ owner, fill, agent, initial, suggestion, photoUrl, s
     const timer = setTimeout(() => {
       try {
         const old = resume(localStorage.getItem(key));
-        if (old) setState(old);
+        if (old) setState(freezeReview(old, initial));
       } catch {}
       setReady(true);
     }, 0);
     return () => clearTimeout(timer);
-  }, [key]);
+  }, [key, initial]);
   useEffect(() => {
     if (!ready) return;
     try {
@@ -120,7 +128,7 @@ export function SetupFlow({ owner, fill, agent, initial, suggestion, photoUrl, s
     if (screen !== 'ai') heading?.focus({ preventScroll: true });
   }, [screen]);
   useEffect(() => {
-    if (!ready || (!reading && !draft.active)) return;
+    if (!ready || busy || (!reading && !draft.active)) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     async function tick() {
@@ -139,7 +147,7 @@ export function SetupFlow({ owner, fill, agent, initial, suggestion, photoUrl, s
       stopped = true;
       clearTimeout(timer);
     };
-  }, [ready, site, reading, draft.active, owner]);
+  }, [ready, busy, site, reading, draft.active, owner]);
 
   useEffect(() => {
     if (!ready || busy || screen !== 'building' || reading || draft.active) return;
@@ -148,11 +156,14 @@ export function SetupFlow({ owner, fill, agent, initial, suggestion, photoUrl, s
       Object.keys(draft.website).length > 0 &&
       !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const timer = setTimeout(
-      () => setState((old) => (old.screen === 'building' ? { ...old, screen: 'review' } : old)),
+      () =>
+        setState((old) =>
+          old.screen === 'building' ? freezeReview({ ...old, screen: 'review' }, draft) : old,
+        ),
       animate ? 850 : 0,
     );
     return () => clearTimeout(timer);
-  }, [ready, busy, screen, reading, draft.active, draft.website]);
+  }, [ready, busy, screen, reading, draft]);
 
   async function run(work: () => Promise<void>) {
     if (busy) return;
@@ -240,21 +251,32 @@ export function SetupFlow({ owner, fill, agent, initial, suggestion, photoUrl, s
   }
   function connect(cancel = false) {
     void run(async () => {
-      const url = await changeLink(owner, cancel ? null : { ...saved, ...fromBox, ...typed });
+      const seed = Object.fromEntries(Object.entries(saved).filter(([, value]) => value));
+      const url = await changeLink(
+        owner,
+        cancel
+          ? null
+          : {
+              ...seed,
+              ...state.pasted,
+              ...(state.boxUrl ? { website: state.boxUrl } : {}),
+              ...typed,
+            },
+      );
       if (url === null) {
         setError('Couldn’t change the link. Try again.');
         return;
       }
       setHint('');
       setLink(url);
-      setDraft((old) => ({ ...old, active: !!url, until: null }));
+      setDraft((old) => ({ ...old, active: !!url, until: null, ai: url ? {} : old.ai }));
       if (!url) {
         setShowLink(false);
         go('review');
         return;
       }
 
-      patch({ screen: 'building', site: undefined });
+      patch({ screen: 'building', site: undefined, shown: undefined });
       setShowLink(true);
       setDraft(await readDraft(owner));
     });
@@ -326,6 +348,11 @@ export function SetupFlow({ owner, fill, agent, initial, suggestion, photoUrl, s
                 'Add what you have.'
               )}
             </p>
+            {changed && (
+              <button className={s.link} disabled={busy} onClick={() => patch({ shown: latest })}>
+                New details. Refresh
+              </button>
+            )}
             <Review
               values={values}
               source={source}
@@ -436,12 +463,12 @@ export function SetupFlow({ owner, fill, agent, initial, suggestion, photoUrl, s
                       setHint('Press and hold in the box to paste.');
                       return;
                     }
-                  const facts = parseAnswer(text);
-                  if (!Object.keys(facts).length) {
-                    setError('Paste the full INSIGNAR_SETUP block.');
+                  const result = pasteAnswer(text, state.pasted);
+                  if (result.error) {
+                    setError(result.error);
                     return;
                   }
-                  patch({ pasted: facts, screen: 'review', site: undefined, paste: false });
+                  patch({ pasted: result.pasted, screen: 'review', site: undefined, paste: false });
                 }}
               >
                 Paste and fill
