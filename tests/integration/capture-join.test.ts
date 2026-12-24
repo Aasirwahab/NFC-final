@@ -80,6 +80,32 @@ it('offers a duplicate before creating a second lead and joins once after a lost
   ).toEqual([]);
 });
 
+it('persists a nameless LinkedIn capture once and adds an email to the same lead', async () => {
+  const { userId } = await seedFixture(db, { cards: 0 });
+  const id = await start(userId);
+  const linkedin_url = 'https://www.linkedin.com/in/example-badge-413';
+  const token = crypto.randomUUID();
+  const first = { linkedin_url };
+  const expected = { id, linkedin_url, prospect_name: null, details_revision: 1 };
+  expect(await save(id, userId, first, undefined, token)).toMatchObject({ session: expected });
+  expect(await save(id, userId, first, undefined, token)).toMatchObject({ session: expected });
+  const prospect_email = 'attendee@example.test';
+  await db.query('select save_captured_details($1,$2,$3,false,1,$4)', [
+    id,
+    userId,
+    JSON.stringify({ ...first, prospect_email, capture_email_reviewed: true }),
+    crypto.randomUUID(),
+  ]);
+  expect(
+    (
+      await db.query(
+        'select id, linkedin_url, prospect_name, prospect_email, details_revision from sessions where user_id = $1',
+        [userId],
+      )
+    ).rows,
+  ).toEqual([{ ...expected, prospect_email, details_revision: 2 }]);
+});
+
 it('only matches within the rep and refuses a stale join after the target email changes', async () => {
   const { userId } = await seedFixture(db, { cards: 0 });
   const other = await seedFixture(db, { cards: 0 });

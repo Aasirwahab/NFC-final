@@ -32,7 +32,7 @@ afterEach(() => {
   hooks.effects = [];
   hooks.run = null;
 });
-function setup() {
+function setup(phone = false) {
   vi.useFakeTimers();
   const data = new Map<string, string>();
   vi.stubGlobal('sessionStorage', {
@@ -42,15 +42,59 @@ function setup() {
   const history = { pushState: vi.fn(), replaceState: vi.fn() };
   vi.stubGlobal('history', history);
   const loadAction = vi.fn(async (id: string) => <input key={id} defaultValue={id} />);
+  const closePhone = phone ? vi.fn() : undefined;
   const render = () => {
     hooks.index = 0;
     hooks.effects = [];
-    return CaptureRun({ owner: 'test', initial: 'A', loadAction, children: <input key="A" /> })
-      .props;
+    return CaptureRun({
+      owner: 'test',
+      initial: 'A',
+      closePhone,
+      loadAction: phone ? undefined : loadAction,
+      children: <input key="A" />,
+    }).props;
   };
   vi.mocked(apiSend).mockResolvedValue({ id: 'B' });
   return { data, render, loadAction, history };
 }
+it('Undo reopens the same LinkedIn draft even after a slow sync finishes on the next person', async () => {
+  const { render } = setup(true);
+  const { offlineStore } = await import('@/lib/offline/store');
+  const draft = {
+    owner: 'test',
+    id: 'A',
+    fields: { linkedin_url: 'https://www.linkedin.com/in/example-badge-413' },
+    revision: 2,
+    photos: [],
+  };
+  const read = vi.spyOn(offlineStore, 'get').mockResolvedValue(undefined);
+  const ack = vi.spyOn(offlineStore, 'acknowledged').mockResolvedValue(undefined);
+  try {
+    render();
+    hooks.effects.forEach((f) => f());
+    await vi.advanceTimersByTimeAsync(1);
+    await render().value.next('A', 'example badge 413', draft);
+    const next = render().children.props.children[1].props.children;
+    expect(next.key).not.toBe('A');
+    hooks.effects.forEach((f) => f());
+    await vi.advanceTimersByTimeAsync(1);
+    expect(render().value.notice?.phone).toBe(true);
+    ack.mockResolvedValue({ revision: 2, serverRevision: 2 });
+    await vi.advanceTimersByTimeAsync(1500);
+    const current = render();
+    expect(current.children.props.children[1].props.children).toBe(next);
+    expect(current.value.notice).toEqual({ id: 'A', name: 'example badge 413' });
+    await current.value.undo();
+    expect(render().children.props.children[0].props.synced).toEqual(draft);
+    await render().value.next('A', 'example badge 413', draft);
+    expect(render().children.props.children[1].props.children).toBe(next);
+    expect(render().value.count).toBe(1);
+    expect(apiSend).not.toHaveBeenCalled();
+  } finally {
+    read.mockRestore();
+    ack.mockRestore();
+  }
+});
 it('keeps the same next form and recovery id while undo edits only A', async () => {
   const { data, render, loadAction, history } = setup();
   render();

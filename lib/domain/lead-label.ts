@@ -1,8 +1,10 @@
 import { parseContactFormAnswers } from './contact-form';
+import { linkedinProfileHref } from './linkedin';
 
 type LeadIdentity = {
   prospect_name?: string | null;
   prospect_company?: string | null;
+  linkedin_url?: string | null;
   prospect_form_answers?: unknown;
   card_leads?: { name: string | null; company: string | null; created_at?: string }[] | null;
 };
@@ -34,7 +36,19 @@ export function leadIdentity(lead: LeadIdentity): { name: string | null; company
 
 export function leadLabel(lead: LeadIdentity): string {
   const { name, company } = leadIdentity(lead);
-  return name || company || 'New lead';
+  const identity = name || company;
+  if (identity) return identity;
+  const profile = linkedinProfileHref(lead.linkedin_url ?? null);
+  if (!profile) return 'New lead';
+  try {
+    const handle = decodeURIComponent(profile.split('/').at(-1) ?? '')
+      .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+      .trim();
+    if (handle) return handle;
+  } catch {
+    // Older links can contain malformed percent escapes.
+  }
+  return 'New lead';
 }
 
 export const LEAD_IDENTITY_COLUMNS =

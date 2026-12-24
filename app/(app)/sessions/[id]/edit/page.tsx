@@ -327,12 +327,18 @@ async function renderSession(
     ask ? { channel: ask.channel, contact: ask.contact } : null,
     draftInput,
   );
+  const linkedinWithoutEmail =
+    !targets.email.href && targets.linkedin.href && !targets.linkedin.search;
   const options = reachOptions(prefs, ask?.channel ?? null, first).filter(
     (o) => o.channel !== 'call' || targets.call.href,
   );
+  if (linkedinWithoutEmail && !options.some((o) => o.channel === 'linkedin')) {
+    options.push({ channel: 'linkedin', label: 'LinkedIn', askedNote: null });
+  }
   const order = options.map((o) => o.channel);
   const channel =
     ask?.channel ??
+    (linkedinWithoutEmail ? 'linkedin' : null) ??
     firstUsable(order, (c) => !!targets[c].href && !targets[c].search) ??
     (fallback === 'call' && !targets.call.href ? (order[0] ?? null) : fallback);
   const composerOrder = order.map(toComposerChannel).filter((c): c is ComposerChannel => !!c);
@@ -361,6 +367,7 @@ async function renderSession(
             : bestChannel(
                 composerContactsFor,
                 toComposerChannel(ask?.channel ?? null) ??
+                  (linkedinWithoutEmail ? 'linkedin' : null) ??
                   firstUsable(composerOrder, (c) => !!composerContactsFor[c]) ??
                   toComposerChannel(channel),
               )

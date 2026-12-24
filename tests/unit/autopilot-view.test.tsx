@@ -60,6 +60,24 @@ const row = (patch: object = {}) => ({
 const on = { enabled: true, paused: false };
 
 describe('sorting', () => {
+  it('labels a nameless LinkedIn lead on hold for email', () => {
+    const { needs } = sortSends(
+      [
+        row({
+          state: 'held',
+          reason: 'no_email',
+          to_email: null,
+          sessions: {
+            prospect_name: null,
+            prospect_company: null,
+            linkedin_url: 'https://www.linkedin.com/in/example-badge-413',
+          },
+        }),
+      ],
+      NOW,
+    );
+    expect(needs[0]?.name).toBe('example badge 413');
+  });
   it('splits what goes from what needs the rep, and keeps quiet about the rest', () => {
     const { upcoming, needs } = sortSends(
       [

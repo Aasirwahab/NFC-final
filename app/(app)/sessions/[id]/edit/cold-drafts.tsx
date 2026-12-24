@@ -1,4 +1,5 @@
 import { visibleDrafts, draftStatus } from '@/lib/capture/phone-save';
+import { leadLabel } from '@/lib/domain/lead-label';
 import type { Draft } from '@/lib/offline/store';
 import s from './session.module.css';
 export function ColdDrafts({
@@ -18,12 +19,12 @@ export function ColdDrafts({
       {mine.map((d) =>
         d.joinedTo ? (
           <a className={s.row} key={d.id} href={'/sessions/' + d.joinedTo + '/edit'}>
-            <bdi>{d.fields.prospect_name || d.fields.prospect_company || 'Contact'}</bdi>
+            <bdi>{leadLabel(d.fields)}</bdi>
             <small>{draftStatus(d)}</small>
           </a>
         ) : (
           <button className={s.row} key={d.id} onClick={() => open(d)}>
-            <bdi>{d.fields.prospect_name || d.fields.prospect_company || 'No name yet'}</bdi>
+            <bdi>{leadLabel(d.fields)}</bdi>
             <small>{draftStatus(d)}</small>
           </button>
         ),

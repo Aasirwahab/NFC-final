@@ -30,6 +30,7 @@ export function FollowupCard({
   const who = leadLabel({
     prospect_name: item.prospectName,
     prospect_company: item.prospectCompany,
+    linkedin_url: item.linkedinUrl,
   });
 
   async function copy() {

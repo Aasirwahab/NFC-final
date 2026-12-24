@@ -37,7 +37,11 @@ type Row = {
   subject: string | null;
   body: string | null;
   to_email: string | null;
-  sessions: { prospect_name: string | null; prospect_company: string | null };
+  sessions: {
+    prospect_name: string | null;
+    prospect_company: string | null;
+    linkedin_url?: string | null;
+  };
 };
 
 /** Waiting for a machine, or for the rep's own switch: nothing to ask the rep. */
@@ -92,7 +96,7 @@ export async function listSends(userId: string, now: number) {
     await serviceClient()
       .from('autopilot_sends')
       .select(
-        'session_id, kind, state, reason, due_at, version, subject, body, to_email, sessions!inner(prospect_name, prospect_company)',
+        'session_id, kind, state, reason, due_at, version, subject, body, to_email, sessions!inner(prospect_name, prospect_company, linkedin_url)',
       )
       .eq('user_id', userId)
       .in('state', ['planned', 'held', 'failed'])

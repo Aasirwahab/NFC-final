@@ -224,7 +224,8 @@ export function nearestBoardEvent<T extends { name: string; event_date: string |
 }
 
 export function leadTitle(
-  session: Pick<BoardSession, 'prospect_name'> & Partial<Pick<BoardSession, 'prospect_company'>>,
+  session: Pick<BoardSession, 'prospect_name'> &
+    Partial<Pick<BoardSession, 'prospect_company' | 'linkedin_url'>>,
 ): string {
   return leadLabel(session);
 }

@@ -334,7 +334,14 @@ const otherProfile = 'https://www.linkedin.com/in/jo-example';
 
 function liveForm(
   extra: Partial<Row<'sessions'>> = {},
-  { online = true, full = false, denied = false, lookup = false, speechEnabled = false } = {},
+  {
+    online = true,
+    full = false,
+    denied = false,
+    lookup = false,
+    speechEnabled = false,
+    scanEnabled = true,
+  } = {},
 ) {
   vi.useFakeTimers();
   const store = new Map<string, string>();
@@ -427,6 +434,7 @@ function liveForm(
   const current = () =>
     form(true, { prospect_name: 'Ada Example', ...extra }, lookup, render, {
       speechEnabled,
+      scanEnabled,
       niches: speechEnabled
         ? [{ name: 'Events', problems: ['Needs a demo', 'Needs samples'] }]
         : [],
@@ -640,7 +648,7 @@ it.each(['offline', 'invalid', 'failed'] as const)(
     expect(rep.scanner().linkedinNotice).toBe(
       {
         offline: 'No signal. LinkedIn is on this phone.',
-        invalid: 'LinkedIn on this phone. Add their name, then Save.',
+        invalid: 'LinkedIn on this phone. Tap Save.',
         failed: 'LinkedIn on this phone. Tap Save.',
       }[reason],
     );
@@ -815,11 +823,85 @@ it('does not PATCH an unchanged profile already on the server', async () => {
   expect(apiSend).not.toHaveBeenCalled();
 });
 
-it('asks for a name before automatically saving a QR link', async () => {
+it('saves a nameless LinkedIn QR with paid features off and lets Topics add an email', async () => {
+  vi.mocked(apiSend).mockResolvedValue(savedEdit());
+  const rep = liveForm({ prospect_name: '' }, { scanEnabled: false });
+  await rep.scan({ kind: 'linkedin', url: profile });
+  expect(apiSend).toHaveBeenCalledExactlyOnceWith(
+    '/api/sessions/fictional-scan',
+    'PATCH',
+    expect.objectContaining({ prospect_name: '', linkedin_url: profile }),
+    expect.any(Object),
+  );
+  expect(
+    rep
+      .nodes()
+      .some(({ props }) => props['aria-current'] === 'step' && props.children === 'Topics'),
+  ).toBe(true);
+  expect(rep.scanner().linkedinNotice).toBe('LinkedIn saved');
+  expect(
+    rep.nodes().find(({ props }) => props.title === 'How can you reach them?')?.props.open,
+  ).toBe(false);
+  rep.click('Add contact');
+  expect(
+    rep.nodes().find(({ props }) => props.title === 'How can you reach them?')?.props.open,
+  ).toBe(true);
+  rep.click('Add phone or email');
+  rep.edit('email', 'attendee@example.test');
+  rep.click('Next person');
+  await Promise.resolve();
+  expect(apiSend).toHaveBeenLastCalledWith(
+    '/api/sessions/fictional-scan',
+    'PATCH',
+    expect.objectContaining({
+      prospect_email: 'attendee@example.test',
+      linkedin_url: profile,
+      edit: expect.objectContaining({ expected_revision: 1 }),
+    }),
+    expect.any(Object),
+  );
+});
+
+it.each(['', 'Rep Example'])(
+  'fills only an empty name after a slow LinkedIn lookup (%s)',
+  async (name) => {
+    const lookup = Promise.withResolvers<{ profile: LinkedInProfile }>();
+    vi.mocked(apiSend).mockImplementation(async (path) =>
+      path.includes('/lookup/') ? lookup.promise : savedEdit(),
+    );
+    const rep = liveForm({ prospect_name: '' }, { lookup: true, scanEnabled: false });
+    await rep.scan({ kind: 'linkedin', url: profile });
+    expect(rep.scanner().linkedinNotice).toBe('LinkedIn saved');
+    if (name) rep.edit('name', name);
+    rep.nodes();
+    lookup.resolve({
+      profile: { name: 'Found Example', headline: null, company: null, title: null },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rep.nodes().find(({ props }) => props.id === 'name')?.props.value).toBe(
+      name || 'Found Example',
+    );
+  },
+);
+
+it('keeps the saved profile on Retake and returns to Topics on the same QR', async () => {
+  vi.mocked(apiSend).mockResolvedValue(savedEdit());
   const rep = liveForm({ prospect_name: '' });
   await rep.scan({ kind: 'linkedin', url: profile });
-  expect(apiSend).not.toHaveBeenCalled();
-  expect(rep.scanner().linkedinNotice).toBe('LinkedIn on this phone. Add their name, then Save.');
+  rep.click('Who');
+  (rep.scanner().onRetake as () => void)();
+  await rep.scan({ kind: 'linkedin', url: otherProfile });
+  expect(
+    rep.nodes().some(({ props }) => props['aria-label'] === 'Keep my linkedin: ' + profile),
+  ).toBe(true);
+  await rep.scan({ kind: 'linkedin', url: profile });
+  expect(
+    rep
+      .nodes()
+      .some(({ props }) => props['aria-current'] === 'step' && props.children === 'Topics'),
+  ).toBe(true);
+  expect(rep.scanner().linkedinNotice).toBe('LinkedIn saved');
+  expect(apiSend).toHaveBeenCalledOnce();
 });
 
 it.each([true, false])('checks eligibility again on reconnect (topic added: %s)', async (topic) => {
