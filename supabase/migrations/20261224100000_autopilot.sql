@@ -470,7 +470,6 @@ declare
   v_rep_email text;
   v_facts jsonb;
   v_callback boolean;
-  v_local_day date;
 begin
   select session_id into v_sid from public.autopilot_sends where id = p_send_id and user_id = p_user_id;
   if v_sid is null or p_attempt_id is null then return 'gone'; end if;
@@ -553,15 +552,6 @@ begin
        is distinct from p_send_snapshot then return 'changed'; end if;
 
   if p_dispatch then
-    -- A reservation can cross midnight while waiting on locks.
-    begin
-      v_local_day := (clock_timestamp() at time zone coalesce(v_facts->'rep'->>'timezone', 'UTC'))::date;
-    exception when invalid_parameter_value then
-      v_local_day := (clock_timestamp() at time zone 'UTC')::date;
-    end;
-    if extract(isodow from v_local_day) >= 6
-       or to_char(v_local_day, 'MM-DD') in ('12-25', '12-26', '01-01')
-    then return 'send_day'; end if;
     update public.autopilot_sends set dispatched_at = now() where id = p_send_id;
     return 'dispatched';
   end if;

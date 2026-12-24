@@ -94,6 +94,12 @@ export function nameIsDoubtful(name: string | null, email: string): boolean {
   );
 }
 
+/** ella@ or e.moss@ for Ella Moss. A forwarded link can bring in someone else's address. */
+function addressNamesThem(name: string | null, email: string): boolean {
+  const local = plain(email.split('@')[0]);
+  return nameWords(name).some((word) => word.length >= 3 && local.includes(word));
+}
+
 export function decide(
   kind: SendKind,
   f: Facts,
@@ -151,7 +157,7 @@ export function decide(
   }
   const sameSaved = session.prospect_email?.trim().toLowerCase() === address.email.toLowerCase();
   const corroborated =
-    address.callback ||
+    (address.callback && addressNamesThem(session.prospect_name, address.email)) ||
     (sameSaved && (address.own || (type === 'work' && !doubtful && session.rep_email_reviewed)));
   if (!corroborated && !clearedForRecipient('unconfirmed_address'))
     return hold('unconfirmed_address');

@@ -408,8 +408,9 @@ describe('planning', () => {
         store: {
           ...store,
           claim: async (args) => {
-            if (args.dispatch) vi.setSystemTime(new Date('2026-12-25T00:00:00Z'));
-            return store.claim(args);
+            const claimed = await store.claim(args);
+            if (!args.dispatch) vi.setSystemTime(new Date('2026-12-25T00:00:00Z'));
+            return claimed;
           },
         },
       });

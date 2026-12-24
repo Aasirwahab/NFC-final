@@ -153,7 +153,9 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
             ) : null
           }
           autopilotNeeds={
-            autopilotRead.ok && autopilotRead.value?.settings.enabled
+            autopilotRead.ok &&
+            autopilotRead.value?.settings.enabled &&
+            !autopilotRead.value.settings.paused
               ? autopilotRead.value.needs
               : undefined
           }

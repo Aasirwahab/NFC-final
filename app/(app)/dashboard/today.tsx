@@ -191,7 +191,10 @@ export function Today({
   const batchIds = new Set(batch.map(({ sessionId }) => sessionId));
   const autopilotByLead = new Map(
     autopilotNeeds
-      .filter(({ sessionId }) => byId.has(sessionId) && !planned.has(sessionId))
+      .filter(
+        ({ sessionId, reason }) =>
+          reason !== 'mailbox' && byId.has(sessionId) && !planned.has(sessionId),
+      )
       .map(({ sessionId, reason }) => [sessionId, reason]),
   );
   const queue = todayQueue({
@@ -234,7 +237,9 @@ export function Today({
   });
   const waitingCount = queue.count;
   const todo = [...queue.assigned.keys()]
-    .filter((id) => !batchIds.has(id) || queue.assigned.get(id) === 'callback')
+    .filter(
+      (id) => !batchIds.has(id) || !['batch', 'send', 'needs'].includes(queue.assigned.get(id)!),
+    )
     .map((id) => byId.get(id)!);
   const next = todo.shift();
   const nextReason = next ? queue.assigned.get(next.id) : undefined;

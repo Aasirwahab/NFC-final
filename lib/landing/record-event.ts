@@ -50,7 +50,9 @@ export async function recordLandingEvent(raw: string, type: LandingEventType): P
   if (!offered) {
     // 'unavailable' is a failed read (or a rep with no profile), never a miss: it must
     // not spend the visitor's miss budget. 'held' is a page that does exist.
-    if (gate.kind !== 'held' && gate.kind !== 'unavailable') {
+    // A rep's own card shows the example before it has a lead.
+    const ownCard = gate.kind === 'no_session' && type === 'example_opened';
+    if (gate.kind !== 'held' && gate.kind !== 'unavailable' && !ownCard) {
       await checkRateLimit('landingMiss', ip);
     }
     return done();

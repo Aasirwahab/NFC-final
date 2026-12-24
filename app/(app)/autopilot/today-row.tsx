@@ -30,9 +30,14 @@ export function AutopilotToday({
   if (!view?.settings.enabled) return null;
   const outgoing = view.upcoming.length > 0;
   const sent = view.results?.sent ? `Sent ${view.results.sent}` : null;
-  const line = outgoing
-    ? goingOut(view.upcoming, now.getTime(), timeZone)
-    : (sent ?? 'Nothing waiting to go');
+  // One problem, said once, however many people it holds up.
+  const line = view.settings.paused
+    ? 'Autopilot is paused'
+    : view.needs.some(({ reason }) => reason === 'mailbox')
+      ? 'Reconnect your email'
+      : outgoing
+        ? goingOut(view.upcoming, now.getTime(), timeZone)
+        : (sent ?? 'Nothing waiting to go');
   return (
     <Link
       href="/autopilot"

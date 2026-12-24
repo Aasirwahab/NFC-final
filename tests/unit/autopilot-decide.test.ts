@@ -130,6 +130,10 @@ describe('decide: the first message', () => {
     expect(run({ session, send: null, settings: { approved_count: 0 } })).toBe(
       'hold:needs_approval',
     );
+    // A forwarded link: somebody else asked, so the rep looks first.
+    expect(
+      run({ session: { ...session, prospect_submitted_email: 'chefking@gmail.com' }, send: null }),
+    ).toBe('hold:unconfirmed_address');
     expect(run({ session: { ...session, prospect_name: 'Sarah Jones' } })).toBe(
       'hold:doubtful_name',
     );
