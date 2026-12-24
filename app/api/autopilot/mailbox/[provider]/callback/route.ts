@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { fail, withRep } from '@/lib/api';
-import { mailboxConnected } from '@/lib/autopilot/service';
+import { mailboxConnected, saveSettings } from '@/lib/autopilot/service';
 import { env } from '@/lib/env';
 import { availableProviders, finishConnect, type ConnectResult } from '@/lib/mailbox';
 import { isOAuthProvider, oauthCookie } from '@/lib/mailbox/cookie';
@@ -46,7 +46,11 @@ const callback = withRep(async (rep, request, context: Context) => {
     );
     return back('failed');
   }
-  if (result === 'connected') await mailboxConnected(rep.userId);
+  if (result === 'connected') {
+    await mailboxConnected(rep.userId);
+    // Setup offers "Follow-ups that send themselves", so connecting there is switching it on.
+    if (welcome) await saveSettings(rep.userId, { enabled: true });
+  }
   return back(result);
 });
 

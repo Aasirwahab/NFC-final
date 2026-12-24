@@ -113,8 +113,14 @@
   flex: 1;
   min-width: 0;
 }
+.row:has(> [data-manual-booking]) {
+  flex-wrap: wrap;
+}
 .row > [data-manual-booking] {
-  flex: 0 0 auto;
+  flex: 1 0 100%;
+}
+.row > [data-manual-booking] > div {
+  display: flex;
 }
 .pill,
 .primary,

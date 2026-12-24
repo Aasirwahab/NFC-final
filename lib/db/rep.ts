@@ -208,19 +208,20 @@ export async function listSessions(
         id: string;
         status: string;
       })[];
-      session_events?: { occurred_at: string }[];
+      booking_opens?: { occurred_at: string }[];
       prospect_consent_at: string | null;
       callback_events?: { occurred_at: string }[];
       followup_events?: { created_at: string }[];
     };
     const readPage = async (after?: string) => {
       let query = sessionsQuery(
-        `${SESSION_LIST_COLUMNS}, view_count, last_viewed_at, prospect_phone, prospect_consent_at, problems, custom_problems, memorable_info, details_revision, pitch_approved_revision, followup_outcome, followup_sent_at, rep_pitch, bookings(status, starts_at), prospect_requests(id, status, channel, created_at, best_time), session_events(occurred_at), callback_events:session_events(occurred_at), followup_events(created_at)`,
+        `${SESSION_LIST_COLUMNS}, view_count, last_viewed_at, prospect_phone, prospect_consent_at, problems, custom_problems, memorable_info, details_revision, pitch_approved_revision, followup_outcome, followup_sent_at, rep_pitch, bookings(status, starts_at), prospect_requests(id, status, channel, created_at, best_time), booking_opens:session_events(occurred_at), callback_events:session_events(occurred_at), followup_events(created_at)`,
       )
         .eq('prospect_requests.status', 'open')
-        .eq('session_events.type', 'booking_opened')
-        .order('occurred_at', { referencedTable: 'session_events', ascending: false })
-        .limit(1, { referencedTable: 'session_events' })
+        // Two reads of one table: without its own alias, each filter lands on the wrong one.
+        .eq('booking_opens.type', 'booking_opened')
+        .order('occurred_at', { referencedTable: 'booking_opens', ascending: false })
+        .limit(1, { referencedTable: 'booking_opens' })
         .eq('callback_events.type', 'contact_captured')
         .eq('callback_events.meta->>source', 'prospect_page')
         .eq('callback_events.meta->>consent_version', CALLBACK_CONSENT_VERSION)
@@ -240,7 +241,7 @@ export async function listSessions(
       ({
         rep_pitch,
         prospect_requests,
-        session_events,
+        booking_opens,
         followup_events,
         prospect_consent_at,
         callback_events,
@@ -250,7 +251,7 @@ export async function listSessions(
         return {
           ...listLeadIdentity(row),
           has_rep_pitch: Boolean(rep_pitch?.trim()),
-          bookingOpenedAt: session_events?.[0]?.occurred_at ?? null,
+          bookingOpenedAt: booking_opens?.[0]?.occurred_at ?? null,
           lastSentAt: followup_events?.[0]?.created_at ?? null,
           callbackRequestedAt:
             row.prospect_submitted_email &&

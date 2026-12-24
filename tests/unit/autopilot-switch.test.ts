@@ -117,6 +117,14 @@ describe('switched on', () => {
     expect(m.optOut).toHaveBeenCalledOnce();
   });
 
+  it('switches follow-ups on when the mailbox is connected in setup, not elsewhere', async () => {
+    m.providers.mockReturnValue(['fake']);
+    expect((await mailbox.POST(request({}))).status).toBe(200);
+    expect(m.saveSettings).not.toHaveBeenCalled();
+    expect((await mailbox.POST(request({ welcome: true }))).status).toBe(200);
+    expect(m.saveSettings).toHaveBeenCalledExactlyOnceWith(rep, { enabled: true });
+  });
+
   it('needs a signed-in rep and our own page', async () => {
     expect(
       (await sends.POST(request({ sessionId, action: 'stop' }, 'POST', 'https://evil.example')))

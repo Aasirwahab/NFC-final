@@ -21,7 +21,7 @@ export function Mailbox({
   async function fake() {
     setBusy(true);
     try {
-      await apiSend('/api/autopilot/mailbox', 'POST', {});
+      await apiSend('/api/autopilot/mailbox', 'POST', { welcome: true });
       await practiceStep('practice');
     } catch {
       setError(true);

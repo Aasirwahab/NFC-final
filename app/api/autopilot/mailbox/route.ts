@@ -1,5 +1,5 @@
-import { fail, json, withRep } from '@/lib/api';
-import { mailboxConnected } from '@/lib/autopilot/service';
+import { fail, json, readJson, withRep } from '@/lib/api';
+import { mailboxConnected, saveSettings } from '@/lib/autopilot/service';
 import { env } from '@/lib/env';
 import { availableProviders, connectFake, disconnect } from '@/lib/mailbox';
 import { sameOrigin } from '@/lib/security/origin';
@@ -9,6 +9,8 @@ const connect = withRep(async (rep, request) => {
   if (!availableProviders().includes('fake')) return fail('not_found', 404);
   await connectFake(rep.userId, rep.email);
   await mailboxConnected(rep.userId);
+  const body = (await readJson(request)) as { welcome?: unknown } | null;
+  if (body?.welcome === true) await saveSettings(rep.userId, { enabled: true });
   return json({ ok: true });
 });
 
