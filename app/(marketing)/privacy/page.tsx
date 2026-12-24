@@ -1,4 +1,5 @@
 import { env } from '@/lib/env';
+import { CONTACT_EMAIL, legalCompanyName } from '../trust-details';
 
 export const metadata = {
   title: 'Privacy notice',
@@ -19,16 +20,6 @@ export const metadata = {
  *      Phase 7's purge duration must match the final approved number.
  */
 
-/**
- * PLACEHOLDERS: only Zaid can supply these. Set CONTROLLER_CONFIRMED to true once
- * CONTROLLER is the registered company name and CONTACT_EMAIL is a monitored mailbox.
- * Until then the page says, in plain words, that the company name is still to be
- * confirmed rather than presenting the brand name as the legal controller.
- */
-const CONTROLLER = 'INSIGNAR'; // TODO(zaid): registered company name
-const CONTROLLER_CONFIRMED = false; // TODO(zaid): flip once CONTROLLER is the registered name
-const CONTACT_EMAIL = 'hello@insignar.com'; // TODO(zaid): confirm this mailbox exists and is monitored
-
 /** Pilot requests are purged on a fixed 12 months (purge_expired_sessions), not RETENTION_MONTHS. */
 const PILOT_RETENTION = 'after 12 months with no activity on it';
 
@@ -38,9 +29,7 @@ function months(n: number): string {
 
 export default function PrivacyPage() {
   const retention = `${months(env.RETENTION_MONTHS)} from the last activity on your record`;
-  const controller = CONTROLLER_CONFIRMED
-    ? CONTROLLER
-    : `${CONTROLLER} (registered company name to be confirmed)`;
+  const controller = legalCompanyName ?? 'INSIGNAR (registered company name to be confirmed)';
   return (
     <article className="max-w-xl">
       <h1 className="font-display text-ink text-3xl font-bold tracking-tight">Privacy notice</h1>

@@ -7,7 +7,7 @@ export function RepBack({
   href,
   label,
 }: {
-  href: '/dashboard' | '/settings' | '/events';
+  href: '/dashboard' | '/settings' | '/settings/privacy' | '/events';
   label: string;
 }) {
   return (
