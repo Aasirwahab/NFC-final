@@ -1,10 +1,13 @@
 import 'server-only';
 import { enrichmentDisabled } from '@/lib/ai/models';
+import { autopilotDeps } from '@/lib/autopilot/deps';
+import { createAutopilotPlanHandler, createAutopilotSendHandler } from '@/lib/autopilot/handlers';
 import { productionEnrichDeps } from '@/lib/enrich/deps';
 import { createEnrichHandler } from '@/lib/enrich/pipeline';
 import { createProfileFetchHandler } from '@/lib/enrich/person/profile';
 import { productionProfileFetchDeps } from '@/lib/enrich/person/deps';
 import { emailConfigured } from '@/lib/email/mailer';
+import { env } from '@/lib/env';
 import { productionFollowupDeps } from '@/lib/followup/deps';
 import { createFollowupHandler } from '@/lib/followup/handler';
 import { createNotifyCardLeadHandler } from '@/lib/notify/card-lead';
@@ -96,6 +99,17 @@ const notifyCardLead: Handlers[string] = needsEmail('notify_card_lead', (context
   createNotifyCardLeadHandler(productionNotifyCardLeadDeps())(context),
 );
 
+/**
+ * Autopilot's two jobs exist only while the switch is on. Off, any already queued wait untouched,
+ * so nothing is sent; on again, a message that is hours late gets a new time and a new preview.
+ */
+const autopilot: Handlers = env.AUTOPILOT_ENABLED
+  ? {
+      autopilot_plan: (context) => createAutopilotPlanHandler(autopilotDeps())(context),
+      autopilot_send: (context) => createAutopilotSendHandler(autopilotDeps())(context),
+    }
+  : {};
+
 export const handlers: Handlers = enrichEnabled
   ? {
       enrich: (context) => createEnrichHandler(productionEnrichDeps())(context),
@@ -105,6 +119,7 @@ export const handlers: Handlers = enrichEnabled
       event_digest: eventDigest,
       followup,
       profile_fetch: profileFetch,
+      ...autopilot,
     }
   : {
       notify_tap: notifyTap,
@@ -113,4 +128,5 @@ export const handlers: Handlers = enrichEnabled
       event_digest: eventDigest,
       followup,
       profile_fetch: profileFetch,
+      ...autopilot,
     };

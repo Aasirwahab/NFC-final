@@ -31,6 +31,9 @@ describe('migrations', () => {
     const tables = rows.map((r) => r.table_name);
 
     expect(tables).toEqual([
+      'autopilot_events',
+      'autopilot_sends',
+      'autopilot_settings',
       'bookings',
       'business_profiles',
       'card_batches',
@@ -40,6 +43,7 @@ describe('migrations', () => {
       'chat_messages',
       'chat_unanswered',
       'deleted_session_markers',
+      'do_not_contact',
       'early_access_requests',
       'erased_booking_uids',
       'event_digests',
@@ -51,6 +55,7 @@ describe('migrations', () => {
       'jobs',
       'knowledge_base',
       'lead_profile',
+      'mailbox_connections',
       'pitch_ratings',
       'playbook_entries',
       'profiles',

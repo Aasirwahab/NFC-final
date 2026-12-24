@@ -1,0 +1,186 @@
+'use client';
+
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Field, Input, Textarea } from '@/components/ui/field';
+import type { NeedCopy, RepAction } from '@/lib/autopilot/copy';
+import type { SendKind } from '@/lib/autopilot/types';
+import { ApiError, apiSend, NetworkError } from '@/lib/http/client';
+import signal from '../signal.module.css';
+
+type Target = { sessionId: string; kind: SendKind; version: number };
+
+function useAction(target: Target) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function run(action: RepAction, extra: { subject?: string; body?: string } = {}) {
+    setBusy(true);
+    setError(null);
+    try {
+      await apiSend('/api/autopilot/sends', 'POST', { ...target, action, ...extra });
+      router.refresh();
+      return true;
+    } catch (caught) {
+      const code = caught instanceof ApiError ? caught.code : null;
+      setError(
+        code === 'sending' || code === 'sent'
+          ? 'Too late. It has gone.'
+          : code === 'changed' || code === 'gone' || code === 'invalid'
+            ? 'This has changed. Look again.'
+            : caught instanceof NetworkError
+              ? caught.message
+              : "Couldn't save. Try again.",
+      );
+      if (code) router.refresh();
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { busy, error, run };
+}
+
+const Problem = ({ text }: { text: string | null }) =>
+  text ? (
+    <p role="alert" className="text-crit text-[13px]">
+      {text}
+    </p>
+  ) : null;
+
+/** The one button for something that needs the rep. */
+export function NeedButton({ target, copy }: { target: Target; copy: NeedCopy }) {
+  const { busy, error, run } = useAction(target);
+  if ('href' in copy)
+    return (
+      <Link href={copy.href} className={signal.roundPill}>
+        {copy.button}
+      </Link>
+    );
+  return (
+    <span className="grid shrink-0 justify-items-end gap-1">
+      <button
+        type="button"
+        className={signal.roundPill}
+        disabled={busy}
+        onClick={() => run(copy.action)}
+      >
+        {busy ? 'Saving…' : copy.button}
+      </button>
+      <Problem text={error} />
+    </span>
+  );
+}
+
+/** One quiet button: Stop, Hold. */
+export function QuietAction({
+  target,
+  action,
+  label,
+}: {
+  target: Target;
+  action: 'stop' | 'hold';
+  label: string;
+}) {
+  const { busy, error, run } = useAction(target);
+  return (
+    <span className="grid gap-1">
+      <button
+        type="button"
+        className={signal.roundPill}
+        disabled={busy}
+        onClick={() => run(action)}
+      >
+        {busy ? 'Saving…' : label}
+      </button>
+      <Problem text={error} />
+    </span>
+  );
+}
+
+/** The message as it will go, with Stop and Edit. */
+export function MessageActions({
+  target,
+  subject,
+  body,
+  stop = true,
+}: {
+  target: Target;
+  subject: string;
+  body: string;
+  stop?: boolean;
+}) {
+  const { busy, error, run } = useAction(target);
+  const [editing, setEditing] = useState(false);
+  const field = `${target.sessionId}-${target.kind}`;
+
+  if (!editing)
+    return (
+      <>
+        <p className="text-ink font-medium">
+          <bdi>{subject}</bdi>
+        </p>
+        <p className="text-ink-2 whitespace-pre-line">{body}</p>
+        <p className="text-ink-3 text-[13px]">
+          Your links and a way to opt out are added below it.
+        </p>
+        <Problem text={error} />
+        <div className="flex gap-2">
+          {stop ? (
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => run('stop')}>
+              {busy ? 'Saving…' : 'Stop'}
+            </Button>
+          ) : null}
+          <Button type="button" variant="secondary" onClick={() => setEditing(true)}>
+            Edit
+          </Button>
+        </div>
+      </>
+    );
+
+  return (
+    <form
+      className="grid gap-3"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        const saved = await run('edit', {
+          subject: String(form.get('subject') ?? ''),
+          body: String(form.get('body') ?? ''),
+        });
+        if (saved) setEditing(false);
+      }}
+    >
+      <Field label="Subject" htmlFor={`${field}-subject`}>
+        <Input
+          id={`${field}-subject`}
+          name="subject"
+          defaultValue={subject}
+          maxLength={100}
+          required
+        />
+      </Field>
+      <Field label="Message" htmlFor={`${field}-body`}>
+        <Textarea
+          id={`${field}-body`}
+          name="body"
+          rows={9}
+          defaultValue={body}
+          maxLength={1500}
+          required
+        />
+      </Field>
+      <Problem text={error} />
+      <div className="flex gap-2">
+        <Button type="submit" disabled={busy}>
+          {busy ? 'Saving…' : 'Save'}
+        </Button>
+        <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}

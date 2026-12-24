@@ -1,0 +1,1085 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createAutopilotPlanHandler, createAutopilotSendHandler } from '@/lib/autopilot/handlers';
+import { planSend, sendOne, SENDING_STALE_MS, type EngineDeps } from '@/lib/autopilot/engine';
+import { autopilotStore } from '@/lib/autopilot/store';
+import type { SendKind, SendRow } from '@/lib/autopilot/types';
+import { createBudget } from '@/lib/jobs/budget';
+import { runNext } from '@/lib/jobs/runner';
+import type { Handlers } from '@/lib/jobs/types';
+import { readOptOutToken } from '@/lib/mailbox/crypto';
+import { newOutbox, openFakeMailbox, type FakeOutbox } from '@/lib/mailbox/fake';
+import { createTestDb, seedFixture, type Fixture, type TestDb } from './harness';
+import { pgliteJobStore } from './job-store';
+
+/**
+ * Autopilot against the real SQL: the production engine, handlers, job runner and store, with only
+ * the transport and the mailbox replaced. Made-up people. Nothing is ever sent.
+ *
+ * PGlite has one connection, so "two workers" here interleave between statements; they do not hold
+ * two transactions open at once. The locks themselves are the ones every other writer uses.
+ */
+const secret = 'a-made-up-key-for-tests-only-0123456789';
+const fakeVars = { NODE_ENV: 'test', AUTOPILOT_FAKE_MAILBOX: true };
+
+let db: TestDb;
+let rep: Fixture;
+let other: Fixture;
+let outbox: FakeOutbox;
+let skew = 0;
+let seesReplies = false;
+let signedOut = false;
+
+async function rpc(name: string, args: Record<string, unknown>) {
+  const names = Object.keys(args);
+  const { rows } = await db.query<{ r: unknown }>(
+    `select public.${name}(${names.map((n, i) => `${n} => $${i + 1}`).join(', ')}) as r`,
+    Object.values(args),
+  );
+  return rows[0]!.r;
+}
+const one = async <T>(sql: string, args: unknown[] = []) =>
+  (await db.query<T>(sql, args)).rows[0] as T;
+
+const store = autopilotStore({
+  rpc,
+  readSend: async (id, userId) =>
+    (
+      await one<{ j: SendRow } | undefined>(
+        'select to_jsonb(s) as j from public.autopilot_sends s where id = $1 and user_id = $2',
+        [id, userId],
+      )
+    )?.j ?? null,
+  mailboxLost: async (userId) => {
+    await db.query(
+      `update public.mailbox_connections set status = 'disconnected' where user_id = $1`,
+      [userId],
+    );
+  },
+});
+
+const makeDeps = (patch: Partial<EngineDeps> = {}): EngineDeps => ({
+  store,
+  openMailbox: async (userId) => {
+    const row = await one<{ address: string } | undefined>(
+      `select address from public.mailbox_connections where user_id = $1 and status = 'connected'`,
+      [userId],
+    );
+    return row && !signedOut ? openFakeMailbox(row.address, fakeVars, outbox, seesReplies) : null;
+  },
+  secret,
+  appUrl: 'https://app.example',
+  now: () => Date.now() + skew,
+  log: () => {},
+  ...patch,
+});
+
+async function connect(userId: string, approved = 3) {
+  await rpc('autopilot_save_settings', {
+    p_user_id: userId,
+    p_enabled: true,
+    p_send_minute: null,
+    p_paused: null,
+  });
+  await db.query(
+    `update public.autopilot_settings set approved_count = $2, enabled_at = now() - interval '1 day', paused_at = null where user_id = $1`,
+    [userId, approved],
+  );
+  await db.query(
+    `insert into public.mailbox_connections(user_id, provider, address) values ($1, 'fake', $2)
+     on conflict (user_id) do update set status = 'connected'`,
+    [userId, `rep-${userId.slice(0, 8)}@examplefleet.co.uk`],
+  );
+}
+
+let nextPerson = 0;
+/** Someone met, with details saved the way the app saves them. */
+async function meet(who: Fixture = rep, details: Record<string, unknown> = {}) {
+  const id = crypto.randomUUID();
+  await db.query("select public.register_card($1, $2, $3, $4, 'Rep', null)", [
+    id,
+    who.codes.pop(),
+    who.eventId,
+    who.userId,
+  ]);
+  await saveDetails(id, who.userId, details);
+  return id;
+}
+async function saveDetails(id: string, userId: string, details: Record<string, unknown> = {}) {
+  await db.query('select public.save_session_details($1, $2, $3::jsonb, false)', [
+    id,
+    userId,
+    JSON.stringify({
+      prospect_name: 'Tom Smith',
+      prospect_company: 'BuildRite Plant Ltd',
+      prospect_email: `tom.smith${++nextPerson}@buildrite.co.uk`,
+      problems: ['Idle machine tracking'],
+      ...details,
+    }),
+  ]);
+}
+const plan = (
+  sessionId: string,
+  kind: SendKind = 'first',
+  userId = rep.userId,
+  deps = makeDeps(),
+) => planSend(deps, { sessionId, userId, kind });
+const row = (sessionId: string, kind: SendKind = 'first') =>
+  one<SendRow>('select * from public.autopilot_sends where session_id = $1 and kind = $2', [
+    sessionId,
+    kind,
+  ]);
+const dueNow = (sessionId: string, kind: SendKind = 'first') =>
+  db.query(
+    `update public.autopilot_sends set due_at = now() - interval '1 minute' where session_id = $1 and kind = $2`,
+    [sessionId, kind],
+  );
+async function send(
+  sessionId: string,
+  kind: SendKind = 'first',
+  deps = makeDeps(),
+  lastTry = false,
+) {
+  const r = await row(sessionId, kind);
+  return sendOne(deps, { sendId: r.id, userId: r.user_id, version: r.version, lastTry });
+}
+const act = (
+  sessionId: string,
+  action: string,
+  extra: Record<string, unknown> = {},
+  userId = rep.userId,
+) =>
+  rpc('autopilot_rep_action', {
+    p_session_id: sessionId,
+    p_user_id: userId,
+    p_kind: 'first',
+    p_action: action,
+    ...extra,
+  });
+const mails = () => outbox.calls.length;
+async function sentFirst(details: Record<string, unknown> = {}) {
+  const id = await meet(rep, details);
+  await plan(id);
+  await dueNow(id);
+  expect(await send(id)).toEqual({ kind: 'done', result: 'sent' });
+  return id;
+}
+/** The first message went three days ago. */
+const threeDaysOn = (id: string) =>
+  db.query(
+    `update public.autopilot_sends set sent_at = sent_at - interval '3 days', sending_at = sending_at - interval '3 days' where session_id = $1 and kind = 'first'`,
+    [id],
+  );
+
+beforeAll(async () => {
+  db = await createTestDb();
+  rep = await seedFixture(db, { cards: 80 });
+  other = await seedFixture(db, { cards: 10 });
+  await connect(rep.userId);
+  await connect(other.userId);
+});
+afterAll(async () => db.close());
+beforeEach(async () => {
+  outbox = newOutbox();
+  skew = 0;
+  seesReplies = false;
+  signedOut = false;
+  await connect(rep.userId);
+});
+
+describe('planning', () => {
+  it('needs no tap: saving the details is what plans the message', async () => {
+    const id = await meet();
+    const jobs = await db.query(
+      `select type, session_id from public.jobs where payload->>'session_id' = $1`,
+      [id],
+    );
+    expect(jobs.rows).toContainEqual({ type: 'autopilot_plan', session_id: null });
+    expect(await plan(id)).toEqual({ kind: 'saved', state: 'planned' });
+    const r = await row(id);
+    expect(r.state).toBe('planned');
+    expect(Date.parse(r.due_at as unknown as string) - Date.now()).toBeGreaterThanOrEqual(
+      2 * 3_600_000 - 5000,
+    );
+    expect(r.body).toContain('Hi Tom,');
+    // Planned again with nothing new: the same row, version and time.
+    expect(await plan(id)).toEqual({ kind: 'unchanged' });
+    expect((await row(id)).version).toBe(r.version);
+    // Exactly one job for this version.
+    const send = await db.query(`select payload from public.jobs where payload->>'send_id' = $1`, [
+      r.id,
+    ]);
+    expect(send.rows).toEqual([{ payload: { send_id: r.id, version: r.version } }]);
+  });
+
+  it('never touches people met before it was switched on, or a rep without it', async () => {
+    const id = await meet();
+    await db.query(
+      `update public.sessions set registered_at = now() - interval '2 days' where id = $1`,
+      [id],
+    );
+    expect(await plan(id)).toEqual({ kind: 'none' });
+    const off = await seedFixture(db, { cards: 1 });
+    const theirs = await meet(off);
+    const jobs = await db.query(`select 1 from public.jobs where payload->>'session_id' = $1`, [
+      theirs,
+    ]);
+    expect(jobs.rows).toEqual([]);
+    expect(await plan(theirs, 'first', off.userId)).toEqual({ kind: 'none' });
+  });
+
+  it('waits for the page, then goes ahead without it', async () => {
+    const id = await meet();
+    await db.query(`update public.sessions set enrichment_status = 'processing' where id = $1`, [
+      id,
+    ]);
+    const deps = makeDeps();
+    expect(
+      await planSend(deps, { sessionId: id, userId: rep.userId, kind: 'first', waitForPage: true }),
+    ).toEqual({ kind: 'wait' });
+    expect(await plan(id)).toMatchObject({ kind: 'saved' });
+  });
+
+  it('holds with a reason, and plans once the rep has fixed it', async () => {
+    // A lead without a card may be saved before there is anything to talk about.
+    const id = crypto.randomUUID();
+    await db.query('select public.create_rep_lead($1, $2)', [id, rep.userId]);
+    await saveDetails(id, rep.userId, { problems: [], prospect_email: 'tom.smith@example.org' });
+    await plan(id);
+    expect(await row(id)).toMatchObject({ state: 'held', reason: 'no_topic' });
+    await saveDetails(id, rep.userId, { prospect_email: 'tom.smith@example.org' });
+    await plan(id);
+    let r = await row(id);
+    expect(r).toMatchObject({ state: 'held', reason: 'unknown_address' });
+    expect(await act(id, 'clear', { p_version: r.version })).toBe('ok');
+    await plan(id);
+    r = await row(id);
+    expect(r).toMatchObject({ state: 'planned', reason: null, cleared: ['unknown_address'] });
+    // What was settled was about that address only.
+    await saveDetails(id, rep.userId, { prospect_email: 'tom.smith@another.example' });
+    await plan(id);
+    expect(await row(id)).toMatchObject({ state: 'held', reason: 'unknown_address', cleared: [] });
+  });
+
+  it('a name the rep confirmed says nothing about the next name', async () => {
+    const id = await meet(rep, { prospect_email: 'info@buildrite.co.uk' });
+    await plan(id);
+    let r = await row(id);
+    expect(r.reason).toBe('doubtful_name');
+    await act(id, 'clear', { p_version: r.version });
+    await plan(id);
+    expect((await row(id)).state).toBe('planned');
+    await saveDetails(id, rep.userId, {
+      prospect_name: 'Unknown',
+      prospect_email: 'info@buildrite.co.uk',
+    });
+    await plan(id);
+    r = await row(id);
+    expect(r).toMatchObject({ state: 'held', reason: 'doubtful_name' });
+  });
+
+  it('writes to one address once, even as two leads', async () => {
+    const email = 'tom.twice@buildrite.co.uk';
+    await sentFirst({ prospect_email: email });
+    const again = await meet(rep, { prospect_email: 'Tom.Twice@buildrite.co.uk' });
+    await plan(again);
+    expect(await row(again)).toMatchObject({ state: 'held', reason: 'earlier_contact' });
+  });
+
+  it('two leads with one address, planned together: the claim lets only one go', async () => {
+    const email = 'tom.pair@buildrite.co.uk';
+    const [a, b] = [
+      await meet(rep, { prospect_email: email }),
+      await meet(rep, { prospect_email: email }),
+    ];
+    await plan(a);
+    await plan(b);
+    await dueNow(a);
+    await dueNow(b);
+    await Promise.all([send(a), send(b)]);
+    expect(mails()).toBe(1);
+  });
+});
+
+describe('sending', () => {
+  it('sends once, from the rep, and marks the lead followed up', async () => {
+    const id = await sentFirst({ prospect_email: 'tom.once@buildrite.co.uk' });
+    const r = await row(id);
+    const mail = outbox.sent.get(r.idempotency_key)!;
+    expect(mail.to).toBe('tom.once@buildrite.co.uk');
+    expect(mail.from.address).toBe(`rep-${rep.userId.slice(0, 8)}@examplefleet.co.uk`);
+    const s = await one<{ followup_sent_at: string | null }>(
+      'select followup_sent_at from public.sessions where id = $1',
+      [id],
+    );
+    expect(s.followup_sent_at).not.toBeNull();
+    // Nothing about it can send again: not the same job, not a new plan.
+    expect(await send(id)).toMatchObject({ kind: 'done' });
+    expect(await plan(id)).toEqual({ kind: 'none' });
+    expect(mails()).toBe(1);
+  });
+
+  it('a crash after sending but before saving never sends twice', async () => {
+    const id = await meet();
+    await plan(id);
+    await dueNow(id);
+    // The message leaves; the process dies before anything is written down.
+    const dying = makeDeps({
+      store: { ...store, finish: async () => Promise.reject(new Error('process killed')) },
+    });
+    await expect(send(id, 'first', dying)).rejects.toThrow('process killed');
+    expect(mails()).toBe(1);
+    expect((await row(id)).state).toBe('sending');
+    // The job is handed to another worker at once, and again later.
+    expect(await send(id)).toMatchObject({ kind: 'wait' });
+    skew = SENDING_STALE_MS + 1000;
+    expect(await send(id)).toEqual({ kind: 'done', result: 'unsure' });
+    expect(await send(id)).toMatchObject({ kind: 'done' });
+    expect(await plan(id)).toEqual({ kind: 'none' });
+    expect(mails()).toBe(1);
+    // The rep looks in Sent and says so. That sends nothing either.
+    const r = await row(id);
+    expect(r).toMatchObject({ state: 'failed', reason: 'unsure' });
+    expect(await act(id, 'retry', { p_version: r.version })).toBe('invalid');
+    expect(await act(id, 'mark_sent', { p_version: r.version })).toBe('ok');
+    expect((await row(id)).state).toBe('sent');
+    expect(mails()).toBe(1);
+  });
+
+  it('a crash after claiming but before sending is not guessed at either', async () => {
+    const id = await meet();
+    await plan(id);
+    await dueNow(id);
+    outbox.next.push(new Error('socket closed'));
+    expect(await send(id)).toEqual({ kind: 'done', result: 'unsure' });
+    expect((await row(id)).reason).toBe('unsure');
+  });
+
+  it('two workers, one send', async () => {
+    const id = await meet();
+    await plan(id);
+    await dueNow(id);
+    const results = await Promise.all([send(id), send(id), send(id)]);
+    expect(mails()).toBe(1);
+    expect(results.filter((r) => r.kind === 'done' && r.result === 'sent')).toHaveLength(1);
+  });
+
+  it('two workers through the real job queue, one send', async () => {
+    const id = await meet();
+    await plan(id);
+    const r = await row(id);
+    await db.query(`delete from public.jobs`);
+    await dueNow(id);
+    for (let i = 0; i < 2; i++)
+      await db.query(
+        `insert into public.jobs(type, user_id, payload) values ('autopilot_send', $1, $2::jsonb)`,
+        [rep.userId, JSON.stringify({ send_id: r.id, version: r.version })],
+      );
+    const handlers: Handlers = {
+      autopilot_plan: createAutopilotPlanHandler(makeDeps()),
+      autopilot_send: createAutopilotSendHandler(makeDeps()),
+    };
+    const worker = (name: string) =>
+      runNext({
+        store: pgliteJobStore(db),
+        handlers,
+        worker: name,
+        budget: createBudget(60_000),
+        random: () => 0.5,
+        alert: () => {},
+      });
+    await Promise.all([worker('a'), worker('b')]);
+    expect(mails()).toBe(1);
+    expect((await row(id)).state).toBe('sent');
+  });
+
+  it('a definite "not now" is tried again as the same message, then handed to the rep', async () => {
+    const id = await meet();
+    await plan(id);
+    await dueNow(id);
+    outbox.next.push({ status: 'not_sent', retry: true }, { status: 'not_sent', retry: true });
+    expect(await send(id)).toEqual({ kind: 'retry' });
+    expect((await row(id)).state).toBe('planned');
+    expect(await send(id, 'first', makeDeps(), true)).toEqual({ kind: 'done', result: 'refused' });
+    const r = await row(id);
+    expect(r).toMatchObject({ state: 'failed', reason: 'refused' });
+    expect(new Set(outbox.calls).size).toBe(1);
+    expect(await act(id, 'retry', { p_version: r.version })).toBe('ok');
+    await plan(id);
+    expect((await row(id)).state).toBe('planned');
+  });
+
+  it('a signed-out mailbox holds the message and asks for one reconnect', async () => {
+    const id = await meet();
+    await plan(id);
+    await dueNow(id);
+    signedOut = true;
+    await send(id);
+    expect(await row(id)).toMatchObject({ state: 'held', reason: 'mailbox' });
+    signedOut = false;
+    await connect(rep.userId);
+    await plan(id);
+    expect((await row(id)).state).toBe('planned');
+    await dueNow(id);
+    outbox.next.push({ status: 'signed_out' });
+    await send(id);
+    expect(await row(id)).toMatchObject({ state: 'held', reason: 'mailbox' });
+    expect(outbox.sent.size).toBe(0);
+  });
+
+  it('a message hours late gets a new time instead of going out in the afternoon', async () => {
+    const id = await meet();
+    await plan(id);
+    await db.query(
+      `update public.autopilot_sends set due_at = now() - interval '4 hours' where session_id = $1`,
+      [id],
+    );
+    expect(await send(id)).toEqual({ kind: 'done', result: 'late' });
+    expect(mails()).toBe(0);
+    expect(Date.parse((await row(id)).due_at as unknown as string)).toBeGreaterThan(Date.now());
+  });
+});
+
+describe('what lands between the plan and the send stops it', () => {
+  const changes: [string, (id: string, email: string) => Promise<unknown>, string][] = [
+    [
+      'a reply',
+      (id) =>
+        db.query(`update public.sessions set followup_outcome = 'replied' where id = $1`, [id]),
+      'replied',
+    ],
+    [
+      'a booking',
+      (id) =>
+        db.query(
+          `select public.record_booking($1, 'confirmed', $2, now(), 'x@example.com', 'X', null)`,
+          [crypto.randomUUID(), id],
+        ),
+      'booked',
+    ],
+    [
+      'a booking marked by hand',
+      (id) => db.query('select public.mark_session_booked($1, $2)', [id, rep.userId]),
+      'booked',
+    ],
+    [
+      'an opt-out',
+      async (id, email) =>
+        rpc('autopilot_opt_out', {
+          p_user_id: rep.userId,
+          p_address_hash: await rpc('autopilot_address_hash', {
+            p_user_id: rep.userId,
+            p_email: email,
+          }),
+        }),
+      'opted_out',
+    ],
+    [
+      'a request for contact',
+      (id) =>
+        db.query(
+          `insert into public.prospect_requests(session_id, kind, channel, contact_value, consent_version, consent_at, requester_token_hash)
+         select $1, 'details', 'email', 'x@example.com', 'v1', now(), repeat('a', 64)`,
+          [id],
+        ),
+      'replied',
+    ],
+    [
+      'a send by hand',
+      (id) => db.query('select public.mark_followup_sent($1, $2)', [id, rep.userId]),
+      'sent_by_hand',
+    ],
+    [
+      'met in person',
+      (id) => db.query('select public.mark_met_in_person($1, $2)', [id, rep.userId]),
+      'met_in_person',
+    ],
+    [
+      'an erasure request',
+      (id) =>
+        db.query(`select public.prospect_remove_session($1, $2, 'first_visit')`, [id, rep.userId]),
+      'removed',
+    ],
+    [
+      'a voided lead',
+      (id) => db.query('select public.void_session($1, $2)', [id, rep.userId]),
+      'removed',
+    ],
+    ['Stop', (id) => act(id, 'stop'), 'rep'],
+  ];
+  it.each(changes)('%s', async (_, change, reason) => {
+    const email = `tom.smith.${crypto.randomUUID().slice(0, 6)}@buildrite.co.uk`;
+    const id = await meet(rep, { prospect_email: email });
+    await plan(id);
+    const before = await row(id);
+    await dueNow(id);
+    await change(id, email);
+    expect(await row(id)).toMatchObject({ state: 'stopped', reason });
+    // The job for the version planned earlier still arrives.
+    await sendOne(makeDeps(), {
+      sendId: before.id,
+      userId: rep.userId,
+      version: before.version,
+      lastTry: false,
+    });
+    expect(mails()).toBe(0);
+  });
+
+  it.each(changes)('%s, in the last moment after the checks', async (_, change) => {
+    const email = `tom.smith.${crypto.randomUUID().slice(0, 6)}@buildrite.co.uk`;
+    const id = await meet(rep, { prospect_email: email });
+    await plan(id);
+    await dueNow(id);
+    // Everything was read and allowed; the change commits just before the claim.
+    const late = makeDeps({
+      store: {
+        ...store,
+        claim: async (args) => {
+          await change(id, email);
+          return store.claim(args);
+        },
+      },
+    });
+    await send(id, 'first', late);
+    expect(mails()).toBe(0);
+    expect((await row(id)).state).toBe('stopped');
+  });
+
+  it('the claim refuses by itself, even if nothing had stopped the row', async () => {
+    const id = await meet();
+    await plan(id);
+    await dueNow(id);
+    const r = await row(id);
+    const email = (
+      await one<{ e: string }>('select prospect_email as e from public.sessions where id = $1', [
+        id,
+      ])
+    ).e;
+    const claim = () =>
+      store.claim({
+        sendId: r.id,
+        userId: rep.userId,
+        version: r.version,
+        detailsRevision: 1,
+        to: email,
+      });
+    await db.query(`alter table public.sessions disable trigger sessions_autopilot`);
+    await db.query(`update public.sessions set followup_outcome = 'replied' where id = $1`, [id]);
+    expect(await claim()).toBe('closed');
+    await db.query(`update public.sessions set followup_outcome = null where id = $1`, [id]);
+    await db.query(`alter table public.sessions enable trigger sessions_autopilot`);
+    await db.query(`insert into public.do_not_contact values ($1, $2, 'opted_out')`, [
+      rep.userId,
+      r.to_hash,
+    ]);
+    expect(await claim()).toBe('do_not_contact');
+    await db.query(`delete from public.do_not_contact`);
+    await db.query(`update public.autopilot_settings set paused_at = now() where user_id = $1`, [
+      rep.userId,
+    ]);
+    expect(await claim()).toBe('off');
+    await db.query(
+      `update public.autopilot_settings set paused_at = null, approved_count = 0 where user_id = $1`,
+      [rep.userId],
+    );
+    expect(await claim()).toBe('needs_approval');
+    await connect(rep.userId);
+    expect(
+      await store.claim({
+        sendId: r.id,
+        userId: rep.userId,
+        version: r.version,
+        detailsRevision: 1,
+        to: 'someone@else.example',
+      }),
+    ).toBe('changed');
+    expect(
+      await store.claim({
+        sendId: r.id,
+        userId: rep.userId,
+        version: r.version,
+        detailsRevision: 2,
+        to: email,
+      }),
+    ).toBe('changed');
+    expect(await claim()).toBe('claimed');
+    expect(await claim()).toBe('not_planned');
+  });
+});
+
+describe('editing', () => {
+  it('sends the rep’s words, at the same time', async () => {
+    const id = await meet();
+    await plan(id);
+    const r = await row(id);
+    expect(
+      await act(id, 'edit', { p_version: r.version, p_subject: 'Hello', p_body: 'My own words.' }),
+    ).toBe('ok');
+    expect((await row(id)).due_at).toEqual(r.due_at);
+    // A newly written page does not replace them.
+    await db.query(
+      `update public.sessions set enrichment_status = 'completed', generated_pitch = 'A new note.' where id = $1`,
+      [id],
+    );
+    await plan(id);
+    await dueNow(id);
+    await send(id);
+    const mail = [...outbox.sent.values()][0]!;
+    expect(mail.subject).toBe('Hello');
+    expect(mail.text).toContain('My own words.');
+  });
+
+  it('an edit during sending: before the claim it wins, after it the rep is told', async () => {
+    const id = await meet();
+    await plan(id);
+    await dueNow(id);
+    const r = await row(id);
+    const before = makeDeps({
+      store: {
+        ...store,
+        claim: async (args) => {
+          await act(id, 'edit', {
+            p_version: r.version,
+            p_subject: 'Better',
+            p_body: 'Better words.',
+          });
+          return store.claim(args);
+        },
+      },
+    });
+    await send(id, 'first', before);
+    expect(mails()).toBe(0); // the old words did not go
+    let answer: unknown;
+    const box = openFakeMailbox('rep@examplefleet.co.uk', fakeVars, outbox);
+    const during = makeDeps({
+      openMailbox: async () => ({
+        ...box,
+        send: async (message, key) => {
+          const now = await row(id);
+          answer = await act(id, 'edit', {
+            p_version: now.version,
+            p_subject: 'Late',
+            p_body: 'Too late.',
+          });
+          return box.send(message, key);
+        },
+      }),
+    });
+    await dueNow(id);
+    await send(id, 'first', during);
+    expect(answer).toBe('sending');
+    expect(mails()).toBe(1);
+    expect([...outbox.sent.values()][0]!.text).toContain('Better words.');
+    expect((await row(id)).body).toBe('Better words.');
+  });
+
+  it('a new name or address drops words written for the old one', async () => {
+    const id = await meet();
+    await plan(id);
+    const r = await row(id);
+    await act(id, 'edit', {
+      p_version: r.version,
+      p_subject: 'Hi',
+      p_body: 'Hi Tom, my own words.',
+    });
+    await saveDetails(id, rep.userId, {
+      prospect_name: 'Tim Smith',
+      prospect_email: 'tim.smith@buildrite.co.uk',
+    });
+    await dueNow(id);
+    await send(id);
+    expect(mails()).toBe(0);
+    expect((await row(id)).body).toContain('Hi Tim,');
+  });
+
+  it('refuses a tap on something out of date', async () => {
+    const id = await meet();
+    await plan(id);
+    const r = await row(id);
+    expect(await act(id, 'edit', { p_version: r.version + 1, p_subject: 'a', p_body: 'b' })).toBe(
+      'changed',
+    );
+    expect(await act(id, 'edit', { p_subject: 'a', p_body: 'b' })).toBe('changed');
+  });
+});
+
+describe('the first three need the rep', () => {
+  it('waits for approval, then goes by itself', async () => {
+    await connect(rep.userId, 0);
+    const ids = [await meet(), await meet(), await meet(), await meet()];
+    for (const id of ids) {
+      await plan(id);
+      expect(await row(id)).toMatchObject({ state: 'held', reason: 'needs_approval' });
+    }
+    for (const id of ids.slice(0, 3)) {
+      expect(await act(id, 'approve', { p_version: (await row(id)).version })).toBe('ok');
+      await plan(id);
+      expect((await row(id)).state).toBe('planned');
+    }
+    await plan(ids[3]!);
+    expect((await row(ids[3]!)).state).toBe('planned');
+    // Approving twice counts once.
+    expect(await act(ids[0]!, 'approve', { p_version: (await row(ids[0]!)).version })).toBe(
+      'invalid',
+    );
+    expect(
+      (
+        await one<{ n: number }>(
+          'select approved_count as n from public.autopilot_settings where user_id = $1',
+          [rep.userId],
+        )
+      ).n,
+    ).toBe(3);
+  });
+
+  it('approval is for the words seen, not later ones', async () => {
+    await connect(rep.userId, 0);
+    const id = await meet();
+    await plan(id);
+    await act(id, 'approve', { p_version: (await row(id)).version });
+    await plan(id);
+    await db.query(
+      `update public.sessions set enrichment_status = 'completed', generated_pitch = 'Here is a different note about your depot.' where id = $1`,
+      [id],
+    );
+    await dueNow(id);
+    await send(id);
+    expect(mails()).toBe(0);
+    expect(await row(id)).toMatchObject({
+      state: 'held',
+      reason: 'needs_approval',
+      approved_at: null,
+    });
+  });
+});
+
+describe('Hold and the switch', () => {
+  it('Hold works before anything is planned and until it is let go', async () => {
+    const id = await meet();
+    expect(await act(id, 'hold')).toBe('ok');
+    await plan(id);
+    let r = await row(id);
+    expect(r).toMatchObject({ state: 'held', reason: 'rep_hold' });
+    expect(await act(id, 'release', { p_version: r.version })).toBe('ok');
+    await plan(id);
+    r = await row(id);
+    expect(r.state).toBe('planned');
+  });
+
+  it('switching off keeps everything back; switching on gives a new preview', async () => {
+    const id = await meet();
+    await plan(id);
+    const settings = (enabled: boolean) =>
+      rpc('autopilot_save_settings', {
+        p_user_id: rep.userId,
+        p_enabled: enabled,
+        p_send_minute: null,
+        p_paused: null,
+      });
+    await settings(false);
+    await dueNow(id);
+    await send(id);
+    expect(mails()).toBe(0);
+    expect(await row(id)).toMatchObject({ state: 'held', reason: 'paused' });
+    await db.query('delete from public.jobs');
+    await settings(true);
+    const queued = await db.query(
+      `select payload->>'session_id' as id from public.jobs where type = 'autopilot_plan'`,
+    );
+    expect(queued.rows).toContainEqual({ id });
+    await plan(id);
+    const r = await row(id);
+    expect(r.state).toBe('planned');
+    expect(Date.parse(r.due_at as unknown as string)).toBeGreaterThan(
+      Date.now() + 2 * 3_600_000 - 5000,
+    );
+  });
+
+  it('a new send time moves what is waiting, with a job for it', async () => {
+    const id = await meet();
+    await plan(id);
+    const due = new Date(Date.now() + 5 * 3_600_000).toISOString();
+    await rpc('autopilot_set_due', { p_user_id: rep.userId, p_due_at: due });
+    const r = await row(id);
+    expect(new Date(r.due_at as unknown as string).toISOString()).toBe(due);
+    const jobs = await db.query(
+      `select 1 from public.jobs where payload->>'send_id' = $1 and (payload->>'version')::int = $2`,
+      [r.id, r.version],
+    );
+    expect(jobs.rows).toHaveLength(1);
+  });
+});
+
+describe('the nudge', () => {
+  it('asks the rep first, then goes once, on the third day', async () => {
+    const id = await sentFirst();
+    const queued = await one<{ days: number }>(
+      `select extract(epoch from (run_after - now())) / 86400 as days from public.jobs where payload->>'session_id' = $1 and payload->>'kind' = 'nudge'`,
+      [id],
+    );
+    expect(Number(queued.days)).toBeGreaterThan(2.8);
+    await threeDaysOn(id);
+    await plan(id, 'nudge');
+    let r = await row(id, 'nudge');
+    expect(r).toMatchObject({ state: 'held', reason: 'reply_unknown' });
+    expect(await act(id, 'no_reply', { p_kind: 'nudge', p_version: r.version })).toBe('ok');
+    await plan(id, 'nudge');
+    await dueNow(id, 'nudge');
+    expect(await send(id, 'nudge')).toEqual({ kind: 'done', result: 'sent' });
+    expect(mails()).toBe(2);
+    r = await row(id, 'nudge');
+    const nudge = outbox.sent.get(r.idempotency_key)!;
+    expect(nudge.inReplyTo).toContain((await row(id)).idempotency_key);
+    // Never a third.
+    expect(await plan(id, 'nudge')).toEqual({ kind: 'none' });
+    expect(await plan(id)).toEqual({ kind: 'none' });
+    const more = await db.query(`select 1 from public.autopilot_sends where session_id = $1`, [id]);
+    expect(more.rows).toHaveLength(2);
+  });
+
+  it('an old "no reply yet" does not count', async () => {
+    const id = await sentFirst();
+    await threeDaysOn(id);
+    await plan(id, 'nudge');
+    await act(id, 'no_reply', { p_kind: 'nudge', p_version: (await row(id, 'nudge')).version });
+    await plan(id, 'nudge');
+    await db.query(
+      `update public.autopilot_sends set no_reply_confirmed_at = now() - interval '2 days' where session_id = $1 and kind = 'nudge'`,
+      [id],
+    );
+    await dueNow(id, 'nudge');
+    await send(id, 'nudge');
+    expect(mails()).toBe(1);
+    expect((await row(id, 'nudge')).reason).toBe('reply_unknown');
+  });
+
+  it('with a mailbox that sees replies: goes by itself, or stops on a reply or bounce', async () => {
+    seesReplies = true;
+    const quiet = await sentFirst();
+    await threeDaysOn(quiet);
+    await plan(quiet, 'nudge');
+    expect((await row(quiet, 'nudge')).state).toBe('planned');
+
+    const replied = await sentFirst({ prospect_email: 'tom.reply@buildrite.co.uk' });
+    await threeDaysOn(replied);
+    await plan(replied, 'nudge');
+    await dueNow(replied, 'nudge');
+    outbox.replies.set('tom.reply@buildrite.co.uk', 'replied'); // lands after the plan
+    const calls = mails();
+    await send(replied, 'nudge');
+    expect(mails()).toBe(calls);
+    expect(await row(replied, 'nudge')).toMatchObject({ state: 'stopped', reason: 'replied' });
+
+    const bounced = await sentFirst({ prospect_email: 'tom.bounce@buildrite.co.uk' });
+    await threeDaysOn(bounced);
+    outbox.replies.set('tom.bounce@buildrite.co.uk', 'bounced');
+    await plan(bounced, 'nudge');
+    expect(await row(bounced, 'nudge')).toBeUndefined();
+    const events = await db.query<{ kind: string }>(
+      'select kind from public.autopilot_events where session_id = any($1) order by kind',
+      [[replied, bounced]],
+    );
+    expect(events.rows.map((e) => e.kind)).toEqual(['bounced', 'replied', 'sent', 'sent']);
+  });
+
+  it('a booking after the first message ends it and is counted once', async () => {
+    const id = await sentFirst();
+    await threeDaysOn(id);
+    await plan(id, 'nudge');
+    for (let i = 0; i < 2; i++)
+      await db.query(
+        `select public.record_booking($1, 'confirmed', $2, now(), 'x@example.com', 'X', null)`,
+        [crypto.randomUUID(), id],
+      );
+    expect(await row(id, 'nudge')).toMatchObject({ state: 'stopped', reason: 'booked' });
+    const events = await db.query(
+      `select 1 from public.autopilot_events where session_id = $1 and kind = 'booked'`,
+      [id],
+    );
+    expect(events.rows).toHaveLength(1);
+  });
+});
+
+describe('the way out', () => {
+  const tokenIn = (text: string) => readOptOutToken(secret, /\/u\/([\w-]+)/.exec(text)![1]!)!;
+
+  it('works from the link alone, covers every lead with the address, and can be repeated', async () => {
+    const email = 'tom.out@buildrite.co.uk';
+    await sentFirst({ prospect_email: email });
+    const twin = await meet(rep, { prospect_email: email.toUpperCase() });
+    await plan(twin);
+    const { userId, addressHash } = tokenIn([...outbox.sent.values()][0]!.text);
+    expect(userId).toBe(rep.userId);
+    for (let i = 0; i < 2; i++)
+      expect(
+        await rpc('autopilot_opt_out', { p_user_id: userId, p_address_hash: addressHash }),
+      ).toBe(true);
+    expect(await row(twin)).toMatchObject({ state: 'stopped', reason: 'opted_out' });
+    const s = await one<{ o: string }>(
+      'select followup_outcome as o from public.sessions where id = $1',
+      [twin],
+    );
+    expect(s.o).toBe('dropped');
+  });
+
+  it('still holds after the lead is erased and the person is added again', async () => {
+    const email = 'tom.gone@buildrite.co.uk';
+    const id = await sentFirst({ prospect_email: email });
+    const { userId, addressHash } = tokenIn([...outbox.sent.values()][0]!.text);
+    await db.query('select public.delete_session($1, $2)', [id, rep.userId]);
+    await rpc('autopilot_opt_out', { p_user_id: userId, p_address_hash: addressHash });
+    const again = await meet(rep, { prospect_email: email });
+    expect(await plan(again)).toEqual({ kind: 'none' });
+    expect(await row(again)).toBeUndefined();
+  });
+
+  it('is per rep, and stores no address', async () => {
+    const email = 'tom.shared@buildrite.co.uk';
+    await sentFirst({ prospect_email: email });
+    const { userId, addressHash } = tokenIn([...outbox.sent.values()][0]!.text);
+    await rpc('autopilot_opt_out', { p_user_id: userId, p_address_hash: addressHash });
+    const theirs = await meet(other, { prospect_email: email });
+    await plan(theirs, 'first', other.userId);
+    expect((await row(theirs)).state).toBe('planned');
+    const all = await db.query('select * from public.do_not_contact');
+    expect(JSON.stringify(all.rows)).not.toContain('buildrite');
+  });
+});
+
+describe('one rep never sees or sends another’s', () => {
+  it('refuses every function', async () => {
+    const id = await meet(other);
+    await plan(id, 'first', other.userId);
+    await dueNow(id);
+    const r = await row(id);
+    expect(await store.facts(id, rep.userId, 'first')).toBeNull();
+    expect(await store.send(r.id, rep.userId)).toBeNull();
+    for (const action of ['stop', 'hold', 'approve', 'edit'])
+      expect(await act(id, action, { p_version: r.version, p_subject: 'x', p_body: 'x' })).toBe(
+        'gone',
+      );
+    expect(
+      await store.claim({
+        sendId: r.id,
+        userId: rep.userId,
+        version: r.version,
+        detailsRevision: 1,
+        to: 'x@y.co',
+      }),
+    ).toBe('gone');
+    expect(await store.finish(r.id, rep.userId, 'sent')).toBe(false);
+    expect(await store.signal(id, rep.userId, 'replied')).toBe(false);
+    expect(await plan(id)).toEqual({ kind: 'none' });
+    expect(
+      await sendOne(makeDeps(), {
+        sendId: r.id,
+        userId: rep.userId,
+        version: r.version,
+        lastTry: false,
+      }),
+    ).toEqual({ kind: 'done', result: 'gone' });
+    expect(mails()).toBe(0);
+    expect(await row(id)).toEqual(r);
+  });
+
+  it('gives the API roles nothing, and RLS as the backstop', async () => {
+    const tables = [
+      'autopilot_settings',
+      'autopilot_sends',
+      'autopilot_events',
+      'do_not_contact',
+      'mailbox_connections',
+    ];
+    const id = await meet(other);
+    await plan(id, 'first', other.userId);
+    await db.exec('set role authenticated');
+    try {
+      for (const t of tables)
+        await expect(db.query(`select * from public.${t}`)).rejects.toThrow(/permission denied/);
+      await expect(
+        db.query(`select public.autopilot_facts($1, $2, 'first')`, [id, other.userId]),
+      ).rejects.toThrow(/permission denied/);
+      await expect(
+        db.query(`select public.autopilot_opt_out($1, repeat('a', 64))`, [other.userId]),
+      ).rejects.toThrow(/permission denied/);
+    } finally {
+      await db.exec('reset role');
+    }
+    await db.exec(
+      `grant select on public.sessions, ${tables.map((t) => `public.${t}`).join(', ')} to authenticated`,
+    );
+    try {
+      await db.exec(`set role authenticated; set request.jwt.claim.sub = '${rep.userId}'`);
+      const seen = await db.query<{ user_id: string }>(
+        'select user_id from public.autopilot_sends',
+      );
+      expect(seen.rows.length).toBeGreaterThan(0);
+      expect(seen.rows.every((s) => s.user_id === rep.userId)).toBe(true);
+      // Not even their own tokens.
+      expect((await db.query('select * from public.mailbox_connections')).rows).toEqual([]);
+    } finally {
+      await db.exec(`reset role; reset request.jwt.claim.sub`);
+      await db.exec(
+        `revoke select on public.sessions, ${tables.map((t) => `public.${t}`).join(', ')} from authenticated`,
+      );
+    }
+  });
+});
+
+describe('erasure and purge', () => {
+  const left = async (id: string) =>
+    (
+      await db.query(
+        'select 1 from public.autopilot_sends where session_id = $1 union all select 1 from public.autopilot_events where session_id = $1',
+        [id],
+      )
+    ).rows.length;
+
+  it('deleting the lead deletes every message and outcome', async () => {
+    const id = await sentFirst();
+    expect(await left(id)).toBeGreaterThan(0);
+    await db.query('select public.delete_session($1, $2)', [id, rep.userId]);
+    expect(await left(id)).toBe(0);
+    // Its waiting nudge job finds nothing and ends.
+    expect(await plan(id, 'nudge')).toEqual({ kind: 'none' });
+  });
+
+  it('the daily purge covers it, for a due removal and for an old lead', async () => {
+    const removed = await meet();
+    await plan(removed);
+    await db.query(`select public.prospect_remove_session($1, $2, 'first_visit')`, [
+      removed,
+      rep.userId,
+    ]);
+    await db.query(
+      `update public.sessions set erasure_requested_at = now() - interval '8 days' where id = $1`,
+      [removed],
+    );
+    const old = await sentFirst();
+    await db.query("select public.purge_expired_sessions(12, now() + interval '13 months')");
+    expect(await left(removed)).toBe(0);
+    expect(await left(old)).toBe(0);
+  });
+
+  it('deleting the account deletes the rest: settings, mailbox, do-not-contact', async () => {
+    const gone = await seedFixture(db, { cards: 1 });
+    await connect(gone.userId);
+    await rpc('autopilot_opt_out', { p_user_id: gone.userId, p_address_hash: 'a'.repeat(64) });
+    await db.query('delete from auth.users where id = $1', [gone.userId]);
+    for (const t of ['autopilot_settings', 'mailbox_connections', 'do_not_contact'])
+      expect(
+        (await db.query(`select 1 from public.${t} where user_id = $1`, [gone.userId])).rows,
+        t,
+      ).toEqual([]);
+    expect(
+      await rpc('autopilot_opt_out', { p_user_id: gone.userId, p_address_hash: 'a'.repeat(64) }),
+    ).toBe(false);
+  });
+
+  it('refuses to store a token that is not encrypted', async () =>
+    expect(
+      db.query(
+        `update public.mailbox_connections set refresh_token_cipher = 'plain' where user_id = $1`,
+        [rep.userId],
+      ),
+    ).rejects.toThrow(/check constraint/));
+});

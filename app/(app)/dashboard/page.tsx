@@ -24,6 +24,7 @@ import { activeBoardEvent, boardDateContext, peopleHref } from '@/lib/rep/board'
 import { dueFollowups } from '@/lib/rep/today';
 import { dueReminders } from '@/lib/followup/store';
 import { env } from '@/lib/env';
+import { AutopilotToday } from '../autopilot/today-row';
 import { Today } from './today';
 import { parseFollowupPrefs } from '@/lib/domain/followup-prefs';
 import signal from '../signal.module.css';
@@ -100,6 +101,9 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
           due={due}
           followups={followups}
         />
+        {env.AUTOPILOT_ENABLED ? (
+          <AutopilotToday userId={rep.userId} timeZone={timezone} now={now} />
+        ) : null}
         {bookings.length ? (
           <details className={signal.folded}>
             <summary>Meetings · {bookings.length}</summary>

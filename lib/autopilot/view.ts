@@ -1,0 +1,200 @@
+import 'server-only';
+import { readMany, readOne } from '@/lib/db/read';
+import { serviceClient } from '@/lib/db/service';
+import { leadLabel } from '@/lib/domain/lead-label';
+import { getConnection, type Connection } from '@/lib/mailbox';
+import { LATE_MS } from './schedule';
+import type { SendKind } from './types';
+
+/** What the rep's screens show. Every read is scoped to the signed-in rep. */
+
+export type SendItem = {
+  sessionId: string;
+  kind: SendKind;
+  name: string;
+  version: number;
+  dueAt: number | null;
+  subject: string;
+  body: string;
+};
+export type NeedItem = SendItem & { reason: string };
+
+export type AutopilotSettings = {
+  enabled: boolean;
+  paused: boolean;
+  sendMinute: number;
+  approvedCount: number;
+};
+
+type Row = {
+  session_id: string;
+  kind: string;
+  state: string;
+  reason: string | null;
+  due_at: string | null;
+  version: number;
+  subject: string | null;
+  body: string | null;
+  sessions: { prospect_name: string | null; prospect_company: string | null };
+};
+
+/** Waiting for a machine, or for the rep's own switch: nothing to ask the rep. */
+const QUIET = new Set(['checking', 'paused', 'rep_hold']);
+
+/** Pure: what goes out, and what needs the rep. A planned one hours late needs them too. */
+export function sortSends(rows: Row[], now: number): { upcoming: SendItem[]; needs: NeedItem[] } {
+  const upcoming: SendItem[] = [];
+  const needs: NeedItem[] = [];
+  for (const row of rows) {
+    const dueAt = row.due_at ? Date.parse(row.due_at) : null;
+    const item: SendItem = {
+      sessionId: row.session_id,
+      kind: row.kind as SendKind,
+      name: leadLabel(row.sessions),
+      version: row.version,
+      dueAt,
+      subject: row.subject ?? '',
+      body: row.body ?? '',
+    };
+    if (row.state === 'planned' && dueAt !== null && now - dueAt <= LATE_MS) upcoming.push(item);
+    else if (row.state === 'planned') needs.push({ ...item, reason: 'late' });
+    else if (row.reason && !QUIET.has(row.reason)) needs.push({ ...item, reason: row.reason });
+  }
+  upcoming.sort((a, b) => a.dueAt! - b.dueAt! || a.name.localeCompare(b.name));
+  return { upcoming, needs };
+}
+
+export async function getAutopilotSettings(userId: string): Promise<AutopilotSettings | null> {
+  const row = readOne(
+    'autopilot settings read',
+    await serviceClient()
+      .from('autopilot_settings')
+      .select('enabled, paused_at, send_minute, approved_count')
+      .eq('user_id', userId)
+      .maybeSingle(),
+  );
+  return row
+    ? {
+        enabled: row.enabled,
+        paused: row.paused_at !== null,
+        sendMinute: row.send_minute,
+        approvedCount: row.approved_count,
+      }
+    : null;
+}
+
+export async function listSends(userId: string, now: number) {
+  const rows = readMany(
+    'autopilot sends read',
+    await serviceClient()
+      .from('autopilot_sends')
+      .select(
+        'session_id, kind, state, reason, due_at, version, subject, body, sessions!inner(prospect_name, prospect_company)',
+      )
+      .eq('user_id', userId)
+      .in('state', ['planned', 'held', 'failed'])
+      .eq('sessions.user_id', userId)
+      .eq('sessions.status', 'active')
+      .is('sessions.erasure_requested_at', null)
+      .order('created_at', { ascending: false })
+      .limit(500)
+      .returns<Row[]>(),
+  );
+  return sortSends(rows, now);
+}
+
+export type Results = { sent: number; replied: number; booked: number };
+
+/** Pure: of the people written to, how many replied or booked. Each person counts once. */
+export function countResults(events: { session_id: string; kind: string }[]): Results | null {
+  const people = (kind: string) =>
+    new Set(events.filter((e) => e.kind === kind).map((e) => e.session_id));
+  const sent = people('sent');
+  if (!sent.size) return null;
+  const among = (kind: string) => [...people(kind)].filter((id) => sent.has(id)).length;
+  return { sent: sent.size, replied: among('replied'), booked: among('booked') };
+}
+
+const WEEK_MS = 7 * 86_400_000;
+
+/** The last seven days. */
+export async function getResults(userId: string, now: number): Promise<Results | null> {
+  return countResults(
+    readMany(
+      'autopilot events read',
+      await serviceClient()
+        .from('autopilot_events')
+        .select('session_id, kind')
+        .eq('user_id', userId)
+        .in('kind', ['sent', 'replied', 'booked'])
+        .gte('created_at', new Date(now - WEEK_MS).toISOString())
+        .limit(1000),
+    ),
+  );
+}
+
+export type AutopilotView = {
+  settings: AutopilotSettings;
+  connection: Connection | null;
+  upcoming: SendItem[];
+  needs: NeedItem[];
+  results: Results | null;
+};
+
+/** Null for a rep who never set Autopilot up. */
+export async function loadAutopilot(userId: string, now: number): Promise<AutopilotView | null> {
+  const settings = await getAutopilotSettings(userId);
+  if (!settings) return null;
+  const [connection, sends, results] = await Promise.all([
+    getConnection(userId),
+    listSends(userId, now),
+    getResults(userId, now),
+  ]);
+  return { settings, connection, ...reallyGoing(sends, settings, connection), results };
+}
+
+/** Pure: nothing is shown as going out that the switch or the mailbox would hold back. */
+export function reallyGoing(
+  { upcoming, needs }: { upcoming: SendItem[]; needs: NeedItem[] },
+  settings: Pick<AutopilotSettings, 'enabled' | 'paused'>,
+  connection: Pick<Connection, 'status'> | null,
+): { upcoming: SendItem[]; needs: NeedItem[] } {
+  if (!settings.enabled || settings.paused) return { upcoming: [], needs };
+  if (connection?.status === 'connected') return { upcoming, needs };
+  return {
+    upcoming: [],
+    needs: [...upcoming.map((item) => ({ ...item, reason: 'mailbox' })), ...needs],
+  };
+}
+
+export type LeadSend = {
+  kind: SendKind;
+  state: string;
+  reason: string | null;
+  dueAt: number | null;
+  sentAt: number | null;
+  version: number;
+};
+
+/** The latest message of one lead. */
+export async function leadSend(userId: string, sessionId: string): Promise<LeadSend | null> {
+  const rows = readMany(
+    'autopilot lead read',
+    await serviceClient()
+      .from('autopilot_sends')
+      .select('kind, state, reason, due_at, sent_at, version')
+      .eq('user_id', userId)
+      .eq('session_id', sessionId),
+  );
+  const row = rows.find((r) => r.kind === 'nudge') ?? rows[0];
+  return row
+    ? {
+        kind: row.kind as SendKind,
+        state: row.state,
+        reason: row.reason,
+        dueAt: row.due_at ? Date.parse(row.due_at) : null,
+        sentAt: row.sent_at ? Date.parse(row.sent_at) : null,
+        version: row.version,
+      }
+    : null;
+}

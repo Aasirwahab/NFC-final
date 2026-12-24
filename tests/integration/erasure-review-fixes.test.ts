@@ -595,6 +595,10 @@ describe('write guards', () => {
       // whose caller already holds the locks.
       'followup_cancel_reminders_on_close',
       'followup_cancel_reminders_on_booking',
+      // Autopilot's triggers, the same way: they only stop, note or re-plan its own rows.
+      'autopilot_on_session_change',
+      'autopilot_on_booking',
+      'autopilot_on_request',
     ]);
     const { rows } = await db.query<{ proname: string; def: string }>(
       `select p.proname, pg_get_functiondef(p.oid) as def
