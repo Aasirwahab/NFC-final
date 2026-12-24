@@ -101,13 +101,27 @@ const notifyCardLead: Handlers[string] = needsEmail('notify_card_lead', (context
 );
 
 /**
- * Autopilot's two jobs exist only while the switch is on. Off, any already queued wait untouched,
+ * Autopilot's jobs exist only while the switch is on. Off, any already queued wait untouched,
  * so nothing is sent; on again, a message that is hours late gets a new time and a new preview.
  */
 const autopilot: Handlers = env.AUTOPILOT_ENABLED
   ? {
-      autopilot_plan: (context) => createAutopilotPlanHandler(autopilotDeps())(context),
-      autopilot_send: (context) => createAutopilotSendHandler(autopilotDeps())(context),
+      autopilot_sender_check: async (context) => {
+        const { senderCheck } = await import('@/lib/mailbox/worker');
+        await senderCheck(context);
+      },
+      autopilot_plan: async (context) => {
+        const { checkRecipientDomain } = await import('@/lib/mailbox/worker');
+        await createAutopilotPlanHandler({ ...autopilotDeps(), checkDomain: checkRecipientDomain })(
+          context,
+        );
+      },
+      autopilot_send: async (context) => {
+        const { checkRecipientDomain } = await import('@/lib/mailbox/worker');
+        await createAutopilotSendHandler({ ...autopilotDeps(), checkDomain: checkRecipientDomain })(
+          context,
+        );
+      },
     }
   : {};
 

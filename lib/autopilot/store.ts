@@ -15,7 +15,7 @@ export type AutopilotDb = {
 export function autopilotStore(db: AutopilotDb): AutopilotStore {
   return {
     async facts(sessionId, userId, kind) {
-      return (await db.rpc('autopilot_facts', {
+      return (await db.rpc('autopilot_plan_facts', {
         p_session_id: sessionId,
         p_user_id: userId,
         p_kind: kind,

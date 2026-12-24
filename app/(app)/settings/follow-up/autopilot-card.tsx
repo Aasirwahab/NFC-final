@@ -1,5 +1,6 @@
 'use client';
 
+import { CopyButton } from '@/components/copy-button';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button, buttonStyles } from '@/components/ui/button';
@@ -26,7 +27,12 @@ export function AutopilotCard({
   result,
 }: {
   providers: MailboxProviderId[];
-  connection: { provider: MailboxProviderId; address: string; status: string } | null;
+  connection: {
+    provider: MailboxProviderId;
+    address: string;
+    status: string;
+    senderWarning?: string | null;
+  } | null;
   enabled: boolean;
   sendMinute: number;
   result?: string;
@@ -84,6 +90,12 @@ export function AutopilotCard({
         ) : null}
         {connected ? (
           <>
+            {connection.senderWarning ? (
+              <div className={signal.strictRow}>
+                <p>{connection.senderWarning}</p>
+                <CopyButton text={connection.senderWarning} />
+              </div>
+            ) : null}
             {enabled ? (
               <div className={signal.strictRow}>
                 <label htmlFor="autopilot-time">Send at</label>

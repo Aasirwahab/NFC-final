@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { fail, json, readJson, withRep } from '@/lib/api';
+import { BATCH_LIMIT } from '@/lib/autopilot/batch';
 import { REP_BODY_MAX, REP_SUBJECT_MAX } from '@/lib/autopilot/message';
 import { repAction } from '@/lib/autopilot/service';
 import { isUuid } from '@/lib/domain/ids';
@@ -12,11 +13,30 @@ const base = {
 };
 const version = z.number().int().min(1);
 const schema = z.discriminatedUnion('action', [
+  z
+    .object({
+      action: z.literal('send_all_now'),
+      rows: z
+        .array(z.object({ sessionId: base.sessionId, version }).strict())
+        .min(2)
+        .max(BATCH_LIMIT),
+    })
+    .strict(),
   z.object({ ...base, action: z.enum(['stop', 'hold']), version: version.optional() }).strict(),
   z
     .object({
       ...base,
-      action: z.enum(['approve', 'clear', 'mark_sent', 'no_reply', 'release', 'retry']),
+      action: z.enum([
+        'approve',
+        'clear',
+        'mark_sent',
+        'no_reply',
+        'release',
+        'retry',
+        'bounced',
+        'correct_email',
+        'send_now',
+      ]),
       version,
     })
     .strict(),
@@ -35,6 +55,20 @@ const act = withRep(async (rep, request) => {
   if (!sameOrigin(request)) return fail('forbidden', 403);
   const parsed = schema.safeParse(await readJson(request));
   if (!parsed.success) return fail('invalid_request', 400);
+  if (parsed.data.action === 'send_all_now') {
+    let skipped = 0;
+    let blocked = 0;
+    for (const row of parsed.data.rows) {
+      try {
+        const result = await repAction(rep.userId, { ...row, kind: 'first', action: 'send_now' });
+        if (result === 'paused' || result === 'mailbox') blocked++;
+        else if (result !== 'ok') skipped++;
+      } catch {
+        blocked++;
+      }
+    }
+    return json({ skipped, blocked });
+  }
   const result = await repAction(rep.userId, parsed.data);
   if (result === 'ok') return json({ ok: true });
   return fail(result, result === 'gone' ? 404 : 409);

@@ -196,6 +196,12 @@ const SEEDS: Seed[] = [
     childOfSession: true,
   },
   {
+    table: 'autopilot_dispatches',
+    sql: (x) =>
+      `insert into public.autopilot_dispatches (attempt_id, user_id, mailbox_key, dispatched_at)
+       values (gen_random_uuid(), ${q(x.u)}, md5('m${x.n}') || md5('b${x.n}'), now())`,
+  },
+  {
     table: 'autopilot_events',
     sql: (x) =>
       `insert into public.autopilot_events (session_id, user_id, kind) values (${q(x.s)}, ${q(x.u)}, 'replied')`,

@@ -31,6 +31,7 @@ describe('migrations', () => {
     const tables = rows.map((r) => r.table_name);
 
     expect(tables).toEqual([
+      'autopilot_dispatches',
       'autopilot_events',
       'autopilot_sends',
       'autopilot_settings',

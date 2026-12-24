@@ -158,8 +158,54 @@ it('shows the message, Stop and Edit, and one Reconnect for a signed-out mailbox
   expect(html).toContain('2 waiting');
   expect(html).toContain('>Stop</button>');
   expect(html).toContain('>Edit</button>');
+  expect(html.match(/>Send now<\/button>/g)).toHaveLength(1);
+  expect(html).not.toContain('>Send all now</button>');
   expect(html).toContain('>Approve</button>');
   expect(html).not.toContain('<b>Hi</b>');
+});
+
+it('offers Send now only for planned first messages, with one bulk control and immediate status', () => {
+  const view: AutopilotView = {
+    settings: { ...on, sendMinute: 540, approvedCount: 3 },
+    connection: { provider: 'fake', address: 'rep@example.test', status: 'connected' },
+    results: null,
+    ...sortSends(
+      [
+        row(),
+        row(),
+        row({ kind: 'nudge' }),
+        row({ send_now_version: 1, due_at: new Date(NOW).toISOString() }),
+        row({ send_now_version: 1, state: 'sending', due_at: new Date(NOW).toISOString() }),
+      ],
+      NOW,
+    ),
+  };
+  const html = renderToStaticMarkup(<AutopilotLists view={view} now={NOW} timeZone="UTC" />);
+  expect(html.match(/>Send now<\/button>/g)).toHaveLength(2);
+  expect(html.match(/>Send all now<\/button>/g)).toHaveLength(1);
+  expect(html).toContain('Going out now');
+  expect(html).toContain('Sending');
+
+  const props = {
+    sessionId: 'lead',
+    settings: view.settings,
+    connected: true,
+    now: new Date(NOW),
+    timezone: 'UTC',
+    send: { ...view.upcoming.at(-1)!, state: 'planned', reason: null, sentAt: null },
+  };
+  const first = { ...props.send, kind: 'first' as const };
+  expect(renderToStaticMarkup(<AutopilotStatus {...props} send={first} />)).toContain(
+    '>Send now</button>',
+  );
+  expect(
+    renderToStaticMarkup(<AutopilotStatus {...props} send={{ ...first, kind: 'nudge' }} />),
+  ).not.toContain('>Send now</button>');
+  const sending = renderToStaticMarkup(
+    <AutopilotStatus {...props} send={{ ...first, sendNow: true }} />,
+  );
+  expect(sending).toContain('Going out now');
+  expect(sending).not.toContain('>Send now</button>');
 });
 
 it('shows one pretend connect button and lets the rep switch off while reconnect is needed', () => {
@@ -305,4 +351,89 @@ it('shows the submitted address while a previously missing email is being replan
   expect(html).toContain('ella@mossworks.test');
   expect(html).toContain('Checking email');
   expect(html).not.toContain('No email');
+});
+
+it('shows the limit, typo action, and sent-row bounce action', () => {
+  const view: AutopilotView = {
+    settings: { ...on, sendMinute: 540, approvedCount: 3 },
+    connection: { provider: 'google', address: 'rep@company.example', status: 'connected' },
+    results: null,
+    ...sortSends(
+      [
+        row({ limit_deferred: true }),
+        row({ state: 'held', reason: 'check_email', to_email: 'tom@gmial.com' }),
+      ],
+      NOW,
+    ),
+  };
+  const sent = [
+    {
+      sessionId: 'older',
+      kind: 'first' as const,
+      name: 'Tom',
+      version: 1,
+      sentAt: NOW,
+      bounced: false,
+    },
+  ];
+  const list = renderToStaticMarkup(
+    <AutopilotLists view={view} sent={sent} now={NOW} timeZone="UTC" />,
+  );
+  expect(list).toContain('Daily limit reached');
+  expect(list).toContain('Check this email');
+  expect(list).toContain('Use gmail.com?');
+  expect(list).toContain('It bounced');
+  const today = renderToStaticMarkup(
+    <AutopilotToday read={{ ok: true, value: view }} now={new Date(NOW)} timeZone="UTC" />,
+  );
+  expect(today).toContain('Daily limit reached');
+});
+
+it('puts the bounce action in the lead’s More menu and asks for a replacement after a bounce', () => {
+  const props = {
+    sessionId: 'lead',
+    settings: { ...on, sendMinute: 540, approvedCount: 3 },
+    connected: true,
+    now: new Date(NOW),
+    timezone: 'UTC',
+    send: {
+      kind: 'first' as const,
+      state: 'sent',
+      reason: null,
+      dueAt: null,
+      sentAt: NOW,
+      email: 'tom@example.com',
+      version: 1,
+      subject: '',
+      body: '',
+      bounceTarget: { kind: 'first' as const, version: 1 },
+    },
+  };
+  expect(renderToStaticMarkup(<AutopilotStatus {...props} />)).toMatch(
+    /<summary>More<\/summary>.*It bounced/,
+  );
+  expect(
+    renderToStaticMarkup(
+      <AutopilotStatus {...props} send={{ ...props.send, reason: 'bounced' }} />,
+    ),
+  ).toContain('Email bounced. Add a new address.');
+});
+
+it('shows a single sender warning with a Copy button', () => {
+  const html = renderToStaticMarkup(
+    <AutopilotCard
+      providers={['google']}
+      enabled
+      sendMinute={540}
+      connection={{
+        provider: 'google',
+        address: 'rep@company.example',
+        status: 'connected',
+        senderWarning:
+          'Your email may land in spam. Ask whoever runs your company email to add: SPF and DMARC',
+      }}
+    />,
+  );
+  expect(html.match(/Your email may land in spam/g)).toHaveLength(1);
+  expect(html).toContain('>Copy</button>');
 });

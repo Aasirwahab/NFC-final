@@ -1,21 +1,41 @@
+import { suggestedDomain } from './address';
 import { tabHref } from '@/lib/domain/lead-tabs';
 
 /** What the rep reads and the one thing to tap, for each reason a message waits. PURE. */
 
 export type RepAction =
-  'approve' | 'clear' | 'edit' | 'hold' | 'mark_sent' | 'no_reply' | 'release' | 'retry' | 'stop';
+  | 'approve'
+  | 'bounced'
+  | 'correct_email'
+  | 'clear'
+  | 'edit'
+  | 'hold'
+  | 'mark_sent'
+  | 'no_reply'
+  | 'release'
+  | 'retry'
+  | 'send_now'
+  | 'stop';
 
 export type NeedCopy = { text: string } & (
   { button: string; action: RepAction } | { button: string; href: string }
 );
 
-export function needCopy(reason: string, sessionId: string): NeedCopy {
+export function needCopy(reason: string, sessionId: string, email: string | null = null): NeedCopy {
   const details = tabHref(sessionId, 'details');
   switch (reason) {
     case 'no_topic':
       return { text: 'No topic yet', button: 'Add topic', href: details };
     case 'no_email':
       return { text: 'No email', button: 'Add email', href: details };
+    case 'check_email': {
+      const domain = suggestedDomain(email);
+      return domain
+        ? { text: 'Check this email', button: `Use ${domain}?`, action: 'correct_email' }
+        : { text: 'Check this email', button: 'Edit email', href: details };
+    }
+    case 'bounced':
+      return { text: 'Email bounced. Add a new address.', button: 'Edit email', href: details };
     case 'doubtful_name':
       return { text: 'Is the name right?', button: "It's right", action: 'clear' };
     case 'personal_address':
@@ -60,6 +80,9 @@ export function needCopy(reason: string, sessionId: string): NeedCopy {
       return { text: "Didn't go out", button: 'Try again', action: 'retry' };
   }
 }
+
+export const LIMIT_LINE = 'Daily limit reached. Remaining emails move to the next send day.';
+export const BOUNCE_PAUSE_LINE = 'Autopilot paused because too many emails bounced.';
 
 export const stoppedText: Record<string, string> = {
   replied: 'They replied',

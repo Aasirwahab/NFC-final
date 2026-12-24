@@ -1,11 +1,11 @@
 import Link from 'next/link';
 import type { BatchItem } from '@/lib/autopilot/batch';
 import { BatchReview } from './batch-review';
-import { needCopy, whenLabel } from '@/lib/autopilot/copy';
+import { LIMIT_LINE, needCopy, whenLabel } from '@/lib/autopilot/copy';
 import { tabHref } from '@/lib/domain/lead-tabs';
-import type { AutopilotView, NeedItem, Results, SendItem } from '@/lib/autopilot/view';
+import type { AutopilotView, NeedItem, Results, SendItem, SentItem } from '@/lib/autopilot/view';
 import signal from '../signal.module.css';
-import { MessageActions, NeedButton } from './send-actions';
+import { MessageActions, NeedButton, QuietAction, SendAllNow } from './send-actions';
 
 export const resultLine = ({ sent, replied, booked }: Results) =>
   [`Sent ${sent}`, `${replied} replied`, `${booked} booked`].join(' · ');
@@ -14,6 +14,7 @@ export const resultLine = ({ sent, replied, booked }: Results) =>
 export function goingOut(upcoming: SendItem[], now: number, timeZone: string): string {
   const next = upcoming[0];
   if (!next) return 'Nothing waiting to go';
+  if (next.sendNow) return 'Going out now';
   const together = upcoming.filter((item) => item.dueAt === next.dueAt).length;
   return `${together} ${together === 1 ? 'goes' : 'go'} out ${whenLabel(Math.max(next.dueAt!, now), now, timeZone)}`;
 }
@@ -26,15 +27,21 @@ export function foldMailbox(needs: NeedItem[]): { items: NeedItem[]; mailbox: nu
   };
 }
 
-const target = ({ sessionId, kind, version }: SendItem) => ({ sessionId, kind, version });
+const target = ({
+  sessionId,
+  kind,
+  version,
+}: Pick<SendItem, 'sessionId' | 'kind' | 'version'>) => ({ sessionId, kind, version });
 
 export function AutopilotLists({
   view,
+  sent = [],
   now,
   timeZone,
   batch = [],
 }: {
   view: AutopilotView;
+  sent?: SentItem[];
   batch?: BatchItem[];
   now: number;
   timeZone: string;
@@ -43,8 +50,12 @@ export function AutopilotLists({
   const { items, mailbox } = foldMailbox(
     view.needs.filter(({ sessionId, kind }) => kind !== 'first' || !included.has(sessionId)),
   );
+  const sendNowTargets = view.upcoming
+    .filter((item) => item.kind === 'first' && !item.sendNow && !item.sending)
+    .map(({ sessionId, version }) => ({ sessionId, version }));
   return (
     <>
+      {view.upcoming.some(({ limitDeferred }) => limitDeferred) && <p>{LIMIT_LINE}</p>}
       <BatchReview items={batch} />
       {items.length || mailbox ? (
         <section className={signal.workList} aria-labelledby="needs-you">
@@ -64,7 +75,7 @@ export function AutopilotLists({
               </li>
             ) : null}
             {items.map((need) => {
-              const copy = needCopy(need.reason, need.sessionId);
+              const copy = needCopy(need.reason, need.sessionId, need.email);
               const readable = ['needs_approval', 'reply_unknown'].includes(need.reason);
               return (
                 <li key={`${need.sessionId}-${need.kind}`} className="px-3.5 py-1">
@@ -80,6 +91,7 @@ export function AutopilotLists({
                         'needs_approval',
                         'unknown_address',
                         'doubtful_name',
+                        'check_email',
                       ].includes(need.reason) ? (
                         <small className="break-all">
                           <bdi>{need.email}</bdi>
@@ -109,9 +121,12 @@ export function AutopilotLists({
         </section>
       ) : null}
       <section className={signal.workList} aria-labelledby="going-out">
-        <h2 id="going-out" className={signal.label}>
-          Going out
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="going-out" className={signal.label}>
+            Going out
+          </h2>
+          <SendAllNow rows={sendNowTargets} />
+        </div>
         {view.upcoming.length ? (
           <ul>
             {view.upcoming.map((item) => (
@@ -122,16 +137,27 @@ export function AutopilotLists({
                       <bdi>{item.name}</bdi>
                       <small>
                         {item.kind === 'nudge' ? 'Reminder ' : ''}
-                        {whenLabel(Math.max(item.dueAt!, now), now, timeZone)}
+                        {item.sending
+                          ? 'Sending'
+                          : item.sendNow
+                            ? 'Going out now'
+                            : whenLabel(Math.max(item.dueAt!, now), now, timeZone)}
                       </small>
                     </span>
                     <span className={signal.workEnd} style={{ flex: 'none' }}>
                       Open
                     </span>
                   </summary>
-                  <div className="grid gap-2 pb-3 text-[14px]">
-                    <MessageActions target={target(item)} subject={item.subject} body={item.body} />
-                  </div>
+                  {!item.sending && (
+                    <div className="grid gap-2 pb-3 text-[14px]">
+                      <MessageActions
+                        target={target(item)}
+                        subject={item.subject}
+                        body={item.body}
+                        sendNow={!item.sendNow}
+                      />
+                    </div>
+                  )}
                 </details>
               </li>
             ))}
@@ -140,6 +166,28 @@ export function AutopilotLists({
           <p className={signal.emptyWork}>Nothing waiting to go.</p>
         )}
       </section>
+      {sent.length ? (
+        <section className={signal.workList} aria-labelledby="autopilot-sent">
+          <h2 id="autopilot-sent" className={signal.label}>
+            Sent
+          </h2>
+          <ul>
+            {sent.map((item) => (
+              <li key={`${item.sessionId}-${item.kind}`} className={`${signal.workRow} px-3.5`}>
+                <span>
+                  <Link href={tabHref(item.sessionId, 'follow')}>
+                    <bdi>{item.name}</bdi>
+                  </Link>
+                  <small>{item.bounced ? 'Bounced' : whenLabel(item.sentAt, now, timeZone)}</small>
+                </span>
+                {!item.bounced && (
+                  <QuietAction target={target(item)} action="bounced" label="It bounced" />
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </>
   );
 }

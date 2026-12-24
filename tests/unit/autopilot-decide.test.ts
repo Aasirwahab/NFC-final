@@ -70,11 +70,11 @@ describe('decide: the first message', () => {
       'hold:no_topic',
     ],
     ['no email', { session: { prospect_email: null } }, 'hold:no_email'],
-    ['broken email', { session: { prospect_email: 'tom@' } }, 'hold:no_email'],
+    ['broken email', { session: { prospect_email: 'tom@' } }, 'hold:check_email'],
     [
       'extra fields in the email',
       { session: { prospect_email: 'a@b.co?cc=x@y.co' } },
-      'hold:no_email',
+      'hold:check_email',
     ],
     ['no name', { session: { prospect_name: null } }, 'hold:doubtful_name'],
     [

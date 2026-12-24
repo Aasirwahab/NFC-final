@@ -11,6 +11,7 @@ export const HOLD_REASONS = [
   'paused',
   'no_topic',
   'no_email',
+  'check_email',
   'doubtful_name',
   'personal_address',
   'unknown_address',
@@ -62,6 +63,7 @@ export type SendRow = {
   state: SendState;
   reason: string | null;
   due_at: string | null;
+  send_now_version: number | null;
   subject: string | null;
   body: string | null;
   to_email: string | null;

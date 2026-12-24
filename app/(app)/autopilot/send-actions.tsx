@@ -30,11 +30,15 @@ function useAction(target: Target) {
           ? 'The send has started.'
           : code === 'sent'
             ? 'It has already gone.'
-            : code === 'changed' || code === 'gone' || code === 'invalid'
-              ? 'This has changed. Look again.'
-              : caught instanceof NetworkError
-                ? caught.message
-                : "Couldn't save. Try again.",
+            : code === 'paused'
+              ? 'Autopilot is paused.'
+              : code === 'mailbox'
+                ? 'Reconnect your email.'
+                : code === 'changed' || code === 'gone' || code === 'invalid'
+                  ? 'This has changed. Look again.'
+                  : caught instanceof NetworkError
+                    ? caught.message
+                    : "Couldn't save. Try again.",
       );
       if (code) router.refresh();
       return false;
@@ -83,7 +87,7 @@ export function QuietAction({
   label,
 }: {
   target: Target;
-  action: 'stop' | 'hold';
+  action: 'stop' | 'hold' | 'bounced';
   label: string;
 }) {
   const { busy, error, run } = useAction(target);
@@ -102,17 +106,96 @@ export function QuietAction({
   );
 }
 
-/** The message as it will go, with Stop and Edit. */
+export function ResumeButton() {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function resume() {
+    setBusy(true);
+    setError(null);
+    try {
+      await apiSend('/api/autopilot/settings', 'POST', { paused: false });
+      router.refresh();
+    } catch {
+      setError("Couldn't resume. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <span>
+      <button type="button" className={signal.roundPill} disabled={busy} onClick={resume}>
+        {busy ? 'Resuming…' : 'Resume'}
+      </button>
+      <Problem text={error} />
+    </span>
+  );
+}
+
+export function SendAllNow({ rows }: { rows: Pick<Target, 'sessionId' | 'version'>[] }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  async function send() {
+    setBusy(true);
+    setStatus('');
+    setError(null);
+    try {
+      const { skipped, blocked } = await apiSend<{ skipped: number; blocked: number }>(
+        '/api/autopilot/sends',
+        'POST',
+        { action: 'send_all_now', rows },
+      );
+      setStatus(
+        [
+          skipped
+            ? `${skipped} skipped because ${skipped === 1 ? 'it changed' : 'they changed'}.`
+            : '',
+          blocked ? `${blocked} couldn't be queued.` : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
+      );
+    } catch {
+      setError("Couldn't queue all emails. Try again.");
+    } finally {
+      router.refresh();
+      setBusy(false);
+    }
+  }
+
+  if (rows.length < 2 && !status && !error && !busy) return null;
+  return (
+    <div className="grid justify-items-end gap-1">
+      {rows.length >= 2 && (
+        <Button type="button" variant="secondary" disabled={busy} onClick={send}>
+          {busy ? 'Queuing…' : 'Send all now'}
+        </Button>
+      )}
+      {status && (
+        <span role="status" className="text-[13px]">
+          {status}
+        </span>
+      )}
+      <Problem text={error} />
+    </div>
+  );
+}
+
+/** The message as it will go. */
 export function MessageActions({
   target,
   subject,
   body,
   stop = true,
+  sendNow = false,
 }: {
   target: Target;
   subject: string;
   body: string;
   stop?: boolean;
+  sendNow?: boolean;
 }) {
   const { busy, error, run } = useAction(target);
   const [editing, setEditing] = useState(false);
@@ -129,13 +212,28 @@ export function MessageActions({
           Your links and a way to opt out are added below it.
         </p>
         <Problem text={error} />
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {sendNow && target.kind === 'first' && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => run('send_now')}
+            >
+              Send now
+            </Button>
+          )}
           {stop ? (
             <Button type="button" variant="secondary" disabled={busy} onClick={() => run('stop')}>
               {busy ? 'Saving…' : 'Stop'}
             </Button>
           ) : null}
-          <Button type="button" variant="secondary" onClick={() => setEditing(true)}>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => setEditing(true)}
+          >
             Edit
           </Button>
         </div>

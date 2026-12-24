@@ -1,7 +1,7 @@
 import { domainFromEmail, domainFromWebsite, companyWords } from '@/lib/enrich/domain';
 import { hasConversation } from '@/lib/domain/pitch';
 import { cardServesPage, isHeld } from '@/lib/domain/render-state';
-import { emailHref } from '@/lib/landing/contact-links';
+import { emailDomain, suggestedDomain } from './address';
 import { recipientKey, sameRecipient } from './message';
 import { APPROVALS_NEEDED, type Decision, type Facts, type SendKind } from './types';
 
@@ -35,11 +35,10 @@ const nameWords = (name: string | null) =>
 export function chooseAddress(
   session: Facts['session'],
 ): { email: string; own: boolean; callback?: boolean } | null {
-  const valid = (value: string | null) => emailHref(value)?.slice('mailto:'.length) ?? null;
-  const submitted = valid(session.prospect_submitted_email);
+  const submitted = session.prospect_submitted_email?.trim();
   if (submitted && session.prospect_consent_at)
     return { email: submitted, own: true, callback: session.callback_requested };
-  const saved = valid(session.prospect_email);
+  const saved = session.prospect_email?.trim();
   return saved ? { email: saved, own: Boolean(session.capture_email_shared) } : null;
 }
 
@@ -137,6 +136,7 @@ export function decide(
   const talked = session.has_typed_conversation || hasConversation({ problems: session.problems });
   if (!saved || (!talked && !f.offer)) return hold('no_topic');
   if (!address) return hold('no_email');
+  if (!emailDomain(address.email) || suggestedDomain(address.email)) return hold('check_email');
   const firstRecipientMatches =
     kind === 'nudge' &&
     sameRecipient(f.first?.source_key ?? null, recipientKey(session.prospect_name, address.email));

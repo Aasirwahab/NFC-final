@@ -4,6 +4,7 @@ import { serviceClient } from '@/lib/db/service';
 import { env } from '@/lib/env';
 import { callMailApi } from '@/lib/http/mail-api';
 import { open, seal } from './crypto';
+import { senderWarning } from './dns-checks';
 import { fakeMailboxAllowed, openFakeMailbox } from './fake';
 import {
   authorizeUrl,
@@ -24,6 +25,7 @@ export type Connection = {
   provider: MailboxProviderId;
   address: string;
   status: 'connected' | 'disconnected';
+  senderWarning?: string | null;
 };
 
 function client(provider: OAuthProviderId): OAuthClient | null {
@@ -48,11 +50,20 @@ export function availableProviders(): MailboxProviderId[] {
 export async function getConnection(userId: string): Promise<Connection | null> {
   const { data, error } = await serviceClient()
     .from('mailbox_connections')
-    .select('provider, address, status')
+    .select('provider, address, status, sender_auth')
     .eq('user_id', userId)
     .maybeSingle();
   if (error) throw new Error('mailbox read failed');
-  return data as Connection | null;
+  if (!data) return null;
+  const { sender_auth, ...connection } = data;
+  return {
+    ...connection,
+    senderWarning: senderWarning(
+      sender_auth && typeof sender_auth === 'object' && !Array.isArray(sender_auth)
+        ? sender_auth
+        : null,
+    ),
+  } as Connection;
 }
 
 const tokenContext = (userId: string, provider: string) => `${userId}:${provider}`;
@@ -85,6 +96,8 @@ async function saveConnection(
       provider,
       address,
       status: 'connected',
+      sender_checked_at: null,
+      sender_auth: null,
       ...sealedTokens(connectionContext(userId, provider, address, id), tokens),
     });
   if (error) throw new Error('mailbox save failed');

@@ -4,7 +4,7 @@
  * Run `npm run db:types` after changing anything in supabase/migrations/.
  * CI fails if this file is out of date with the migrations.
  *
- * Generated from 43 tables by scripts/gen-types.ts.
+ * Generated from 44 tables by scripts/gen-types.ts.
  */
 
 export type Json = string | number | boolean | null | { [key: string]: Json } | Json[];
@@ -12,6 +12,41 @@ export type Json = string | number | boolean | null | { [key: string]: Json } | 
 export type Database = {
   public: {
     Tables: {
+      autopilot_dispatches: {
+        Row: {
+          attempt_id: string;
+          user_id: string;
+          mailbox_key: string;
+          dispatched_at: string;
+          finished_at: string | null;
+          counted: boolean;
+        };
+        Insert: {
+          attempt_id: string;
+          user_id: string;
+          mailbox_key: string;
+          dispatched_at: string;
+          finished_at?: string | null;
+          counted?: boolean;
+        };
+        Update: {
+          attempt_id?: string;
+          user_id?: string;
+          mailbox_key?: string;
+          dispatched_at?: string;
+          finished_at?: string | null;
+          counted?: boolean;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'autopilot_dispatches_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       autopilot_events: {
         Row: {
           id: string;
@@ -70,6 +105,8 @@ export type Database = {
           state: string;
           reason: string | null;
           due_at: string | null;
+          send_now_version: number | null;
+          limit_deferred: boolean;
           subject: string | null;
           body: string | null;
           to_email: string | null;
@@ -101,6 +138,8 @@ export type Database = {
           state: string;
           reason?: string | null;
           due_at?: string | null;
+          send_now_version?: number | null;
+          limit_deferred?: boolean;
           subject?: string | null;
           body?: string | null;
           to_email?: string | null;
@@ -132,6 +171,8 @@ export type Database = {
           state?: string;
           reason?: string | null;
           due_at?: string | null;
+          send_now_version?: number | null;
+          limit_deferred?: boolean;
           subject?: string | null;
           body?: string | null;
           to_email?: string | null;
@@ -180,6 +221,8 @@ export type Database = {
           send_minute: number;
           approved_count: number;
           paused_at: string | null;
+          bounce_paused: boolean;
+          bounce_epoch: number;
           created_at: string;
           updated_at: string;
         };
@@ -190,6 +233,8 @@ export type Database = {
           send_minute?: number;
           approved_count?: number;
           paused_at?: string | null;
+          bounce_paused?: boolean;
+          bounce_epoch?: number;
           created_at?: string;
           updated_at?: string;
         };
@@ -200,6 +245,8 @@ export type Database = {
           send_minute?: number;
           approved_count?: number;
           paused_at?: string | null;
+          bounce_paused?: boolean;
+          bounce_epoch?: number;
           created_at?: string;
           updated_at?: string;
         };
@@ -654,18 +701,21 @@ export type Database = {
           address_hash: string;
           reason: string;
           created_at: string;
+          bounce_epoch: number | null;
         };
         Insert: {
           user_id: string;
           address_hash: string;
           reason: string;
           created_at?: string;
+          bounce_epoch?: number | null;
         };
         Update: {
           user_id?: string;
           address_hash?: string;
           reason?: string;
           created_at?: string;
+          bounce_epoch?: number | null;
         };
         Relationships: [
           {
@@ -1351,6 +1401,8 @@ export type Database = {
           refresh_token_cipher: string | null;
           access_token_cipher: string | null;
           access_expires_at: string | null;
+          sender_checked_at: string | null;
+          sender_auth: Json | null;
           created_at: string;
           updated_at: string;
         };
@@ -1363,6 +1415,8 @@ export type Database = {
           refresh_token_cipher?: string | null;
           access_token_cipher?: string | null;
           access_expires_at?: string | null;
+          sender_checked_at?: string | null;
+          sender_auth?: Json | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -1375,6 +1429,8 @@ export type Database = {
           refresh_token_cipher?: string | null;
           access_token_cipher?: string | null;
           access_expires_at?: string | null;
+          sender_checked_at?: string | null;
+          sender_auth?: Json | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -1865,6 +1921,7 @@ export type Database = {
           erasure_requested_at: string | null;
           preferred_channel: string | null;
           offline_save_id: string | null;
+          autopilot_ignored_submission_hash: string | null;
           capture_email_shared_at: string | null;
           capture_email_reviewed: boolean;
         };
@@ -1923,6 +1980,7 @@ export type Database = {
           erasure_requested_at?: string | null;
           preferred_channel?: string | null;
           offline_save_id?: string | null;
+          autopilot_ignored_submission_hash?: string | null;
           capture_email_shared_at?: string | null;
           capture_email_reviewed?: boolean;
         };
@@ -1981,6 +2039,7 @@ export type Database = {
           erasure_requested_at?: string | null;
           preferred_channel?: string | null;
           offline_save_id?: string | null;
+          autopilot_ignored_submission_hash?: string | null;
           capture_email_shared_at?: string | null;
           capture_email_reviewed?: boolean;
         };
@@ -2182,6 +2241,44 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      autopilot_record_signal: {
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_signal: 'replied' | 'bounced';
+          p_kind?: 'first' | 'nudge';
+          p_version?: number;
+        };
+        Returns: boolean;
+      };
+      autopilot_correct_address: {
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_kind: string;
+          p_version: number;
+          p_old: string;
+          p_new: string;
+        };
+        Returns: string;
+      };
+      autopilot_plan_facts: {
+        Args: { p_session_id: string; p_user_id: string; p_kind: string };
+        Returns: Json;
+      };
+      autopilot_rep_action: {
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_kind: string;
+          p_action: string;
+          p_version?: number | null;
+          p_subject?: string | null;
+          p_body?: string | null;
+          p_snapshot?: string | null;
+        };
+        Returns: string;
+      };
       autopilot_opt_out: {
         Args: { p_user_id: string; p_address_hash: string; p_address_only?: boolean };
         Returns: boolean;
