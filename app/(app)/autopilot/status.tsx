@@ -1,5 +1,6 @@
 import { needCopy, stoppedText, whenLabel } from '@/lib/autopilot/copy';
 import type { AutopilotSettings, LeadSend } from '@/lib/autopilot/view';
+import { emailHref } from '@/lib/landing/contact-links';
 import signal from '../signal.module.css';
 import { MessageActions, NeedButton } from './send-actions';
 
@@ -8,6 +9,7 @@ export function AutopilotStatus({
   settings,
   send,
   connected,
+  submittedEmail,
   now,
   timezone,
 }: {
@@ -15,11 +17,14 @@ export function AutopilotStatus({
   settings: AutopilotSettings;
   send: LeadSend;
   connected: boolean;
+  submittedEmail?: string | null;
   now: Date;
   timezone: string;
 }) {
   const when = (at: number) => whenLabel(at, now.getTime(), timezone);
   const target = { sessionId, kind: send.kind, version: send.version };
+  const email =
+    send.reason === 'no_email' && emailHref(submittedEmail) ? submittedEmail : send.email;
   const what = send.kind === 'nudge' ? 'Reminder' : 'Email';
 
   let text: string;
@@ -36,7 +41,8 @@ export function AutopilotStatus({
   else if (send.state === 'stopped')
     text = `No more emails. ${stoppedText[send.reason ?? ''] ?? 'You stopped it'}`;
   else if (send.reason === 'paused') text = 'Autopilot is paused';
-  else if (send.reason === 'checking') text = 'Checking';
+  else if (send.reason === 'checking' || (send.reason === 'no_email' && email))
+    text = 'Checking email';
   else {
     const copy = needCopy(send.reason ?? '', sessionId);
     text = copy.text;
@@ -49,9 +55,9 @@ export function AutopilotStatus({
       <div className={signal.workRow}>
         <span>
           <strong>{text}</strong>
-          {send.email && ['planned', 'held'].includes(send.state) && (
+          {email && ['planned', 'held'].includes(send.state) && (
             <small className="break-all">
-              <bdi>{send.email}</bdi>
+              <bdi>{email}</bdi>
             </small>
           )}
         </span>

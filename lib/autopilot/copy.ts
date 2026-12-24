@@ -66,6 +66,7 @@ export const stoppedText: Record<string, string> = {
   booked: 'They booked',
   opted_out: 'They asked for no more emails',
   bounced: 'Their address bounced',
+  callback_answered: 'You answered their request',
   recipient_changed: 'Recipient details changed',
   sent_by_hand: 'You wrote yourself',
   met_in_person: 'Met in person',

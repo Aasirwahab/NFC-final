@@ -12,6 +12,12 @@ import { Face, Sheet } from './elements';
 import { offerKeys } from './card';
 import s from './welcome.module.css';
 
+function displayValue(key: string, value: string) {
+  return ['website', 'linkedin', 'booking_link'].includes(key) || key.startsWith('example_link')
+    ? value.replace(/^https?:\/\//i, '').replace(/\/$/, '')
+    : value;
+}
+
 type Field = [string, string];
 type Edit = { title: string; fields: Field[]; extra?: Field[]; add?: number };
 export function Review({
@@ -50,7 +56,7 @@ export function Review({
       >
         <span>
           {values[key] && <small>{label}</small>}
-          <b dir="auto">{values[key] || missing}</b>
+          <b dir="auto">{values[key] ? displayValue(key, values[key]) : missing}</b>
         </span>
       </button>
     );
@@ -59,7 +65,7 @@ export function Review({
     return (
       <label key={k}>
         {label}
-        {source[k] && <small>Draft · {source[k]}</small>}
+        {source[k] && <small>Draft · {displayValue(k, source[k])}</small>}
         <input
           name={k}
           dir="auto"

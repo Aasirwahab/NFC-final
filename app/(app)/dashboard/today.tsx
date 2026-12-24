@@ -1,3 +1,5 @@
+import { needCopy } from '@/lib/autopilot/copy';
+import type { NeedItem } from '@/lib/autopilot/view';
 import type { BatchItem } from '@/lib/autopilot/batch';
 import { BatchReview } from '../autopilot/batch-review';
 import type { ReactNode } from 'react';
@@ -19,6 +21,7 @@ import {
   todaySections,
   todayWorkOrder,
   type DueFollowup,
+  type QueueReason,
 } from '@/lib/rep/today';
 import { needsContact, recoveryAction } from '@/lib/rep/recovery';
 import { PhoneDrafts } from './phone-drafts';
@@ -29,13 +32,17 @@ import { composerChannelLabels, type ComposerChannel } from '@/lib/followup/comp
 import styles from '../signal.module.css';
 
 type Lead = ReturnType<typeof buildLead>;
-type Reason = 'reply' | 'due' | 'booking' | 'recovery' | 'needs' | 'send';
 type Row = { lead: Lead; href: string; description: string; end: string; action: string };
 
 const reminderHref = (item: DueFollowup) =>
   `${tabHref(item.sessionId, 'follow')}&reminder=${item.versionId}`;
 
-function rowFor(lead: Lead, reason: Reason | undefined, reminder: DueFollowup | undefined) {
+function rowFor(
+  lead: Lead,
+  reason: QueueReason | undefined,
+  reminder: DueFollowup | undefined,
+  autopilotReason?: string,
+) {
   const { session, ask, now } = lead.cardProps;
   const age = relativeTime(session.registered_at, now).replace(/ ago$/, '');
   const row: Row = {
@@ -45,7 +52,10 @@ function rowFor(lead: Lead, reason: Reason | undefined, reminder: DueFollowup | 
     end: age,
     action: 'Open lead',
   };
-  if (reason === 'reply') {
+  if (reason === 'callback') {
+    row.description = 'Asked you to get back to them';
+    row.action = 'Open follow-up';
+  } else if (reason === 'reply') {
     const channel = ask?.channel;
     row.description = channel
       ? `Asked for ${{ call: 'a call', email: 'an email', text: 'a text', linkedin: 'LinkedIn', whatsapp: 'WhatsApp' }[channel]}`
@@ -73,6 +83,9 @@ function rowFor(lead: Lead, reason: Reason | undefined, reminder: DueFollowup | 
     row.description = 'No way to reach them';
     row.end = 'Add';
     row.action = label;
+  } else if (reason === 'needs' && autopilotReason) {
+    row.description = needCopy(autopilotReason, lead.id).text;
+    row.action = 'Open follow-up';
   } else if (reason === 'needs') {
     row.href = tabHref(lead.id, 'details');
     row.description =
@@ -104,6 +117,7 @@ export function Today({
   due = [],
   followups = [],
   autopilotPlanned = [],
+  autopilotNeeds = [],
   batch = [],
   autopilot,
   firstRun,
@@ -122,6 +136,7 @@ export function Today({
   rep?: { name?: string | null; photoUrl?: string | null };
   followups?: FollowupItem[];
   autopilotPlanned?: string[];
+  autopilotNeeds?: Pick<NeedItem, 'sessionId' | 'kind' | 'reason'>[];
   batch?: BatchItem[];
   autopilot?: ReactNode;
 }) {
@@ -173,7 +188,28 @@ export function Today({
       !lead.state.metInPerson &&
       lead.cardProps.session.followup_outcome !== 'replied',
   );
+  const batchIds = new Set(batch.map(({ sessionId }) => sessionId));
+  const autopilotByLead = new Map(
+    autopilotNeeds
+      .filter(({ sessionId }) => byId.has(sessionId) && !planned.has(sessionId))
+      .map(({ sessionId, reason }) => [sessionId, reason]),
+  );
   const queue = todayQueue({
+    callback: leads
+      .filter(
+        ({ cardProps: { session }, booked }) =>
+          session.callbackRequestedAt &&
+          !booked &&
+          !session.followup_outcome &&
+          ![session.followup_sent_at, session.lastSentAt].some(
+            (at) => Date.parse(at ?? '') >= Date.parse(session.callbackRequestedAt!),
+          ),
+      )
+      .sort(
+        (a, b) =>
+          Date.parse(a.cardProps.session.callbackRequestedAt!) -
+          Date.parse(b.cardProps.session.callbackRequestedAt!),
+      ),
     reply: replyNow,
     due: [...dueByLead.keys()].map((id) => ({ id })),
     booking: leads
@@ -189,21 +225,30 @@ export function Today({
     recovery: leads
       .filter(({ id, cardProps }) => !planned.has(id) && needsContact(cardProps.session))
       .sort(todayWorkOrder),
-    needs: needsYou.filter(({ id }) => !planned.has(id)),
+    needs: [
+      ...needsYou.filter(({ id }) => !planned.has(id)),
+      ...Array.from(autopilotByLead.keys(), (id) => ({ id })),
+    ],
     send: toSend.sort(todayWorkOrder),
+    batch: batch.map(({ sessionId }) => ({ id: sessionId })),
   });
-  const batchIds = new Set(batch.map(({ sessionId }) => sessionId));
-  const waitingCount = new Set([...queue.assigned.keys(), ...batchIds]).size;
+  const waitingCount = queue.count;
   const todo = [...queue.assigned.keys()]
-    .filter((id) => !batchIds.has(id))
+    .filter((id) => !batchIds.has(id) || queue.assigned.get(id) === 'callback')
     .map((id) => byId.get(id)!);
   const next = todo.shift();
   const nextReason = next ? queue.assigned.get(next.id) : undefined;
-  const hero = next && rowFor(next, nextReason, dueByLead.get(next.id)?.[0]);
+  const makeRow = (lead: Lead) =>
+    rowFor(
+      lead,
+      queue.assigned.get(lead.id),
+      dueByLead.get(lead.id)?.[0],
+      autopilotByLead.get(lead.id),
+    );
+  const hero = next && makeRow(next);
+  const nextUp = hero ? <NextUp row={hero} phoneOff={phoneOff} quiet={batch.length > 0} /> : null;
   const recent = leads.filter((lead) => !queue.assigned.has(lead.id) && inView(lead));
   const done = recent.sort((a, b) => b.registeredAt - a.registeredAt);
-  const toRows = (group: Lead[]) =>
-    group.map((lead) => rowFor(lead, queue.assigned.get(lead.id), dueByLead.get(lead.id)?.[0]));
   const waiting = replyNow.reduce(
     (count, lead) =>
       lead.id !== next?.id && lead.asked
@@ -254,18 +299,19 @@ export function Today({
             <SentCapsules met={event ? metCount : met.length} sent={sent} />
           </div>
 
+          {nextReason === 'callback' && nextUp}
           {autopilot}
           <BatchReview items={batch} />
           <TodayTabs
             replies={waiting}
-            hero={hero ? <NextUp row={hero} phoneOff={phoneOff} quiet={batch.length > 0} /> : null}
+            hero={nextReason !== 'callback' && nextUp}
             todo={
               <TodayRows
-                rows={toRows(todo)}
+                rows={todo.map(makeRow)}
                 empty={next || batch.length ? 'Nothing else to do.' : 'All clear.'}
               />
             }
-            done={<TodayRows rows={toRows(done)} empty="Nobody here yet." />}
+            done={<TodayRows rows={done.map(makeRow)} empty="Nobody here yet." />}
           />
         </>
       )}

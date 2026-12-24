@@ -142,6 +142,7 @@ import { GET as status } from '@/app/api/landing/[code]/status/route';
 import { POST as email } from '@/app/api/landing/[code]/email/route';
 import { POST as remove } from '@/app/api/landing/[code]/remove/route';
 import { POST as bookingOpened } from '@/app/api/landing/[code]/booking-opened/route';
+import { POST as exampleOpened } from '@/app/api/landing/[code]/example-opened/route';
 import { POST as linkedinOpened } from '@/app/api/landing/[code]/linkedin-opened/route';
 import { GET as contact } from '@/app/c/[code]/contact/route';
 
@@ -589,7 +590,7 @@ describe('remove my details', () => {
   });
 });
 
-describe('click events (booking and LinkedIn)', () => {
+describe('click events (booking, example and LinkedIn)', () => {
   const click = (route: typeof bookingOpened) => route(post('/x'), params);
   it.each(['unverified', 'no details', 'held'])('Book is not recorded when %s', async (name) => {
     set(name);
@@ -601,7 +602,7 @@ describe('click events (booking and LinkedIn)', () => {
     await click(linkedinOpened);
     expect(state.inserts).toEqual([]);
   });
-  it('records LinkedIn on a held page (it is offered there) and both on a ready page', async () => {
+  it('records LinkedIn on a held page and all three taps on a ready page', async () => {
     set('held');
     await click(linkedinOpened);
     expect(state.inserts).toHaveLength(1);
@@ -609,9 +610,11 @@ describe('click events (booking and LinkedIn)', () => {
     state.screenCookie = undefined;
     set('ready');
     await click(bookingOpened);
+    await click(exampleOpened);
     await click(linkedinOpened);
     expect(state.inserts.map((i) => (i.row as { type: string }).type)).toEqual([
       'booking_opened',
+      'example_opened',
       'linkedin_opened',
     ]);
   });
@@ -793,6 +796,11 @@ it('opens a durable page without a QR cookie and gates the same lead for both au
   expect((await status(new Request('https://app.example'), context)).status).toBe(200);
   expect(await pageGate(code)).toMatchObject({ kind: 'ready', session: { id: baseSession.id } });
   await bookingOpened(post('/booking-opened'), context);
+  await exampleOpened(post('/example-opened'), context);
+  expect(state.inserts).toContainEqual({
+    table: 'session_events',
+    row: { session_id: baseSession.id, type: 'example_opened' },
+  });
   expect(state.inserts).toContainEqual({
     table: 'session_events',
     row: { session_id: baseSession.id, type: 'booking_opened' },

@@ -5,6 +5,7 @@ export type PeopleLead = {
   stage?: string;
   scheduled?: boolean;
   nextAction?: string;
+  autopilotAction?: string;
   channels?: string[];
   noContact?: boolean;
   /** Opened the booking calendar and did not book. */
@@ -51,7 +52,7 @@ export const groupChips = [
   { key: 'all', label: 'All' },
   { key: 'hot', label: 'Hot' },
   { key: 'waiting', label: 'Waiting' },
-  { key: 'card-free', label: 'Card-free' },
+  { key: 'card-free', label: 'Without a card' },
   { key: 'needs-you', label: 'Needs you' },
 ] as const satisfies readonly { key: PeopleChip; label: string }[];
 

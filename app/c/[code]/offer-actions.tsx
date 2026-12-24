@@ -168,6 +168,35 @@ export function StandActions({
   );
 }
 
+export function ExampleLink({
+  code,
+  href,
+  children,
+  className,
+}: {
+  code?: string;
+  href?: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <a
+      href={href}
+      className={className}
+      aria-disabled={!href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={
+        href && code
+          ? () => void apiSend(`/api/landing/${code}/example-opened`, 'POST').catch(() => {})
+          : undefined
+      }
+    >
+      {children}
+    </a>
+  );
+}
+
 export function SocialLink({
   code,
   href,

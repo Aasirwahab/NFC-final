@@ -26,14 +26,15 @@ it('offers Mark as booked with an optional time when the lead is not booked', ()
   expect(markup).not.toContain('Undo');
 });
 
-it('shows Undo only for a by-hand booking, and the date or "time in your calendar"', () => {
+it('keeps a manual booking and Undo on one compact line', () => {
   const manual = renderToStaticMarkup(
     <MarkBooked
       sessionId={id}
       booked={{ id: 'b', label: 'time in your calendar', manual: true }}
     />,
   );
-  expect(manual).toContain('Booked · time in your calendar');
+  expect(manual).toContain('role="status" title="Booked · time in your calendar">Booked</p>');
+  expect(manual).not.toContain('flex-wrap');
   expect(manual).toContain('Undo');
   const cal = renderToStaticMarkup(
     <MarkBooked sessionId={id} booked={{ id: 'c', label: 'Tue 8 Dec', manual: false }} />,

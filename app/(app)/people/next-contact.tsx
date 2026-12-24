@@ -34,6 +34,7 @@ export function peopleNeedsAction(lead: PeopleLead) {
   if (lead.status === 'Reply now' || lead.stage === 'Requested' || lead.stage === 'Replied')
     return true;
   if (lead.scheduled) return false;
+  if (lead.autopilotAction) return true;
   if (lead.openedBooking) return true;
   if (lead.stage && ['Closed', 'Booked', 'Sent', 'Met'].includes(lead.stage)) return false;
   return Boolean(

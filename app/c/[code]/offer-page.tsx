@@ -10,7 +10,7 @@ import { contactLinks, whatsappHref } from '@/lib/landing/contact-links';
 import { exampleUrl } from '@/lib/rep/offer-fields';
 import { parseBookingUrl } from '@/lib/booking/link';
 import { askLabel, firstName, initials } from './prospect-note';
-import { StandActions, EmailBox, SocialLink } from './offer-actions';
+import { StandActions, EmailBox, ExampleLink, SocialLink } from './offer-actions';
 import { ChatWidget } from './chat-widget';
 import { VisitMark } from './visit-mark';
 import { RemoveDetails } from './remove-details';
@@ -163,13 +163,7 @@ export function OfferPage({
       </nav>
     ) : null;
   const tile = offer?.example ? (
-    <a
-      className={css.demo}
-      href={preview ? undefined : offer.example}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-disabled={preview}
-    >
+    <ExampleLink code={code} className={css.demo} href={preview ? undefined : offer.example}>
       <span className={css.shot} aria-hidden="true">
         <i />
         <i />
@@ -185,7 +179,7 @@ export function OfferPage({
         </small>
       </span>
       <ChevronRight />
-    </a>
+    </ExampleLink>
   ) : offer?.price ? (
     <p className={css.price} dir="auto">
       {offer.price}
@@ -238,16 +232,14 @@ export function OfferPage({
               )}
             </section>
             {offer?.example && (
-              <a
+              <ExampleLink
+                code={code}
                 className={css.b + ' ' + css.k}
                 href={preview ? undefined : offer.example}
-                aria-disabled={preview}
-                target="_blank"
-                rel="noopener noreferrer"
               >
                 <Play fill="currentColor" />
                 {sample ? 'Try the 2-minute example' : 'Try the example'}
-              </a>
+              </ExampleLink>
             )}
             {!!offer?.steps.length && (
               <section className={css.card}>

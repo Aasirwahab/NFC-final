@@ -394,6 +394,8 @@ describe('Today queue', () => {
   it('counts distinct people and takes the first person from the most urgent group', () => {
     const ids = (...values: string[]) => values.map((id) => ({ id }));
     const groups = {
+      callback: [],
+      batch: ids('send'),
       reply: ids('reply'),
       due: ids('reply', 'due'),
       booking: [],
@@ -406,7 +408,16 @@ describe('Today queue', () => {
     expect(todayQueue({ ...groups, reply: [], due: [] }).next?.reason).toBe('recovery');
     expect(todayQueue({ ...groups, reply: [], due: [], needs: [] }).next?.reason).toBe('recovery');
     expect(
-      todayQueue({ reply: [], due: [], booking: [], needs: [], recovery: [], send: [] }),
+      todayQueue({
+        callback: [],
+        batch: [],
+        reply: [],
+        due: [],
+        booking: [],
+        needs: [],
+        recovery: [],
+        send: [],
+      }),
     ).toMatchObject({
       count: 0,
       next: undefined,
@@ -770,7 +781,7 @@ it('leaves a planned person out of waiting on you even when their notes or conta
   expect(html).toContain('All clear');
 });
 
-it('shows the send action instead of Card-free for a ready person', () => {
+it('shows readiness for a person without a card', () => {
   const html = renderToStaticMarkup(
     <People
       sessions={[session('ready', { cards: null, prospect_email: 'alex@example.test' })]}
@@ -780,5 +791,88 @@ it('shows the send action instead of Card-free for a ready person', () => {
       now={now}
     />,
   );
-  expect(html).toMatch(/data-alert[^>]*>Send follow-up</);
+  expect(html).toMatch(/data-alert[^>]*>Ready to send</);
+});
+
+it('puts a callback first and counts each person once across the queue and Autopilot', () => {
+  const callback = session('ella', {
+    prospect_name: 'Ella Moss',
+    prospect_submitted_email: 'ella@mossworks.test',
+    callbackRequestedAt: now.toISOString(),
+  });
+  const held = session('held', {
+    followup_sent_at: now.toISOString(),
+    prospect_email: 'held@example.test',
+  });
+  const html = renderToStaticMarkup(
+    <Today
+      sessions={[session('other'), callback, held]}
+      events={[]}
+      timezone="UTC"
+      reviewBeforeLive={false}
+      now={now}
+      autopilotPlanned={['ella']}
+      autopilotNeeds={[
+        { sessionId: 'other', kind: 'first', reason: 'needs_approval' },
+        { sessionId: 'held', kind: 'nudge', reason: 'reply_unknown' },
+      ]}
+      batch={[
+        {
+          sessionId: 'other',
+          version: 1,
+          key: 'other',
+          kind: 'first',
+          name: 'Other',
+          email: 'other@example.test',
+          subject: 'Follow-up',
+          text: 'Message',
+        },
+      ]}
+    />,
+  );
+  expect(html).toMatch(/3 <\/span>waiting on you/);
+  expect(html).toMatch(/Next up.*Ella Moss.*Asked you to get back to them.*Ready to send/);
+  expect(today([{ ...callback, followup_sent_at: now.toISOString() }], [])).not.toContain(
+    'Asked you to get back to them',
+  );
+});
+
+it('shows the actual Autopilot state in People', () => {
+  const ready = (id: string, over: Partial<BoardSession> = {}) =>
+    session(id, { prospect_email: `${id}@example.test`, cards: null, ...over });
+  const html = renderToStaticMarkup(
+    <People
+      sessions={[
+        ready('check'),
+        ready('ready'),
+        ready('missing', { prospect_email: null }),
+        ready('planned'),
+        ready('sent', { followup_sent_at: now.toISOString() }),
+        ready('booked', { bookings: [{ status: 'confirmed' }] }),
+      ]}
+      events={[]}
+      timezone="UTC"
+      reviewBeforeLive={false}
+      now={now}
+      needs={[
+        { sessionId: 'check', kind: 'first', reason: 'unconfirmed_address' },
+        { sessionId: 'ready', kind: 'first', reason: 'needs_approval' },
+        { sessionId: 'missing', kind: 'first', reason: 'no_email' },
+      ]}
+      planned={[{ sessionId: 'planned', dueAt: Date.parse('2026-12-09T09:00:00Z') }]}
+    />,
+  );
+  for (const [id, label] of [
+    ['check', 'Check email'],
+    ['ready', 'Ready to send'],
+    ['missing', 'Add contact'],
+    ['planned', 'Going out Wed 9 Dec'],
+    ['sent', 'Sent'],
+    ['booked', 'Booked'],
+  ]) {
+    const row = html.split(`id="lead-${id}"`)[1]?.split('</li>')[0];
+    expect(row).toContain(`>${label}<`);
+  }
+  expect(html).toContain('Without a card');
+  expect(html).not.toContain('Card-free');
 });

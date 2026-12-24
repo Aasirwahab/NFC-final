@@ -113,6 +113,9 @@
   flex: 1;
   min-width: 0;
 }
+.row > [data-manual-booking] {
+  flex: 0 0 auto;
+}
 .pill,
 .primary,
 .next,

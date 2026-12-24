@@ -51,9 +51,10 @@ function rowStatus(lead: PeopleLead) {
   if (lead.openedBooking) return 'Opened booking';
   if (lead.stage === 'Closed' || lead.stage === 'Sent' || lead.stage === 'Replied')
     return lead.stage;
-  if (lead.status.startsWith('Booked')) return 'Booked';
+  if (lead.stage === 'Booked' || lead.status.startsWith('Booked')) return 'Booked';
+  if (lead.autopilotAction) return lead.autopilotAction;
   if (lead.stage === 'Ready' && !['Check draft', 'Review note'].includes(lead.status)) {
-    return lead.group === 'hot' ? 'Viewed' : 'Send follow-up';
+    return lead.group === 'hot' ? 'Viewed' : 'Ready to send';
   }
   if (lead.stage === 'Unidentified') return 'Add name';
   if (lead.stage === 'Contact needed') return 'Add contact';

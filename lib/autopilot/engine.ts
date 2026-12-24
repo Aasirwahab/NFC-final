@@ -4,7 +4,14 @@ import { optOutToken } from '@/lib/mailbox/crypto';
 import type { Mailbox } from '@/lib/mailbox/types';
 import { chooseAddress, decide } from './decide';
 import { composeDraft, recipientKey, renderMessage, sameRecipient, sourceKey } from './message';
-import { LATE_MS, nextSlot, NUDGE_AFTER_DAYS, nudgeDayReached, PREVIEW_MS } from './schedule';
+import {
+  allowedSendDay,
+  LATE_MS,
+  nextSlot,
+  NUDGE_AFTER_DAYS,
+  nudgeDayReached,
+  PREVIEW_MS,
+} from './schedule';
 import type { Facts, SendKind, SendRow } from './types';
 
 /**
@@ -134,7 +141,8 @@ export async function planSend(
         recipientKey(session.prospect_name, address.email),
       );
     const connected = facts.mailbox?.status === 'connected' ? facts.mailbox : null;
-    const checkMailbox = kind === 'nudge' && firstRecipientMatches && connected;
+    const checkMailbox =
+      kind === 'nudge' && !address?.callback && firstRecipientMatches && connected;
     const mailbox = checkMailbox ? await deps.openMailbox(userId) : null;
     if (checkMailbox && !mailbox) {
       await store.mailboxLost(userId, checkMailbox.id);
@@ -183,7 +191,11 @@ export async function planSend(
       decision.action === 'send' ? 'planned' : decision.action === 'hold' ? 'held' : 'stopped';
     const reason = decision.action === 'send' ? null : decision.reason;
     const currentDue = Date.parse(row?.due_at ?? '');
-    const keepDue = row?.state === 'planned' && sameText && currentDue > now;
+    const keepDue =
+      row?.state === 'planned' &&
+      sameText &&
+      currentDue > now &&
+      allowedSendDay(currentDue, facts.rep?.timezone);
     if (
       row &&
       row.state === state &&
@@ -278,6 +290,8 @@ export async function sendOne(
 
   const facts = await store.facts(row.session_id, userId, row.kind);
   if (!facts?.mailbox) return replan('no_mailbox');
+  const zone = facts.rep?.timezone;
+  if (!allowedSendDay(now, zone) || !allowedSendDay(due, zone)) return replan('send_day');
   if (!usablePage(facts.card)) return replan('page_changed');
   const current = facts.send;
   if (!current || current.version !== row.version) return { kind: 'done', result: 'superseded' };
@@ -348,6 +362,10 @@ export async function sendOne(
   if (claimed === 'gone' || claimed === 'not_planned') return { kind: 'done', result: claimed };
   if (claimed !== 'claimed') return replan(claimed);
 
+  if (!allowedSendDay(deps.now(), zone)) {
+    await store.finish(sendId, userId, attemptId, 'not_sent');
+    return replan('send_day');
+  }
   const dispatch = await store.claim({ ...claim, dispatch: true });
   if (dispatch !== 'dispatched') {
     await store.finish(sendId, userId, attemptId, 'not_sent');

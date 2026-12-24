@@ -1,6 +1,6 @@
 'use client';
 
-import { X } from 'lucide-react';
+import { ChevronRight, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { apiSend } from '@/lib/http/client';
@@ -17,12 +17,12 @@ export function BatchReview({ items }: { items: BatchItem[] }) {
   const count = shown.filter(({ key }) => !excluded.includes(key)).length;
   if (!shown.length && !status) return null;
   return (
-    <section className={signal.workList} aria-label="Ready to send">
+    <section className={signal.workCard} aria-label="Ready to send">
       {shown.length > 0 && (
         <>
-          <h2 className={signal.label}>Ready to send</h2>
+          <h2 className={`${signal.label} px-3.5 pt-3`}>Ready to send</h2>
           <ul>
-            {shown.map(({ key, name, email, subject, text }) => {
+            {shown.map(({ key, name, email, headline, subject, text }) => {
               const skipped = excluded.includes(key);
               return (
                 <li
@@ -30,12 +30,19 @@ export function BatchReview({ items }: { items: BatchItem[] }) {
                   className="border-line grid grid-cols-[minmax(0,1fr)_auto] items-start gap-1 border-b px-3.5 py-1"
                 >
                   <details className="min-w-0">
-                    <summary className="min-h-11 cursor-pointer py-2">
-                      <bdi className="font-semibold">{name}</bdi>
-                      <small className="text-ink-3 block break-all">
-                        <bdi>{email}</bdi>
-                      </small>
-                      <small className="text-ink-2 block truncate">{text.split('\n')[0]}</small>
+                    <summary className="grid min-h-11 cursor-pointer list-none grid-cols-[auto_minmax(0,1fr)] items-start gap-1 py-2 [&::-webkit-details-marker]:hidden">
+                      <ChevronRight
+                        size={16}
+                        aria-hidden="true"
+                        className="mt-0.5 [[open]>summary>&]:rotate-90"
+                      />
+                      <span className="min-w-0">
+                        <bdi className="font-semibold">{name}</bdi>
+                        <small className="text-ink-3 block break-all">
+                          <bdi>{email}</bdi>
+                        </small>
+                        <small className="text-ink-2 block truncate">{headline || subject}</small>
+                      </span>
                     </summary>
                     <p className="my-2 text-sm font-semibold break-words">{subject}</p>
                     <p className="pb-3 text-sm break-words whitespace-pre-wrap">{text}</p>
@@ -60,7 +67,7 @@ export function BatchReview({ items }: { items: BatchItem[] }) {
           <div className="p-3.5">
             <button
               type="button"
-              className={signal.primary}
+              className={`${signal.primary} w-full`}
               disabled={busy || !count}
               onClick={async () => {
                 setBusy(true);

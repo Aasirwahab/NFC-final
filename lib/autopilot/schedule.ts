@@ -58,6 +58,20 @@ const addDays = (day: Day, days: number): Day => {
   return { year: at.getUTCFullYear(), month: at.getUTCMonth() + 1, day: at.getUTCDate() };
 };
 
+function allowedDay(day: Day): boolean {
+  const weekday = new Date(calendarDate(day)).getUTCDay();
+  return (
+    weekday !== 0 &&
+    weekday !== 6 &&
+    !(day.month === 12 && (day.day === 25 || day.day === 26)) &&
+    !(day.month === 1 && day.day === 1)
+  );
+}
+
+export function allowedSendDay(at: number, zoneName: string | null | undefined): boolean {
+  return allowedDay(parts(at, safeZone(zoneName)));
+}
+
 export function nudgeDayReached(now: number, sentAt: number, zoneName: string | null | undefined) {
   const zone = safeZone(zoneName);
   return calendarDate(parts(now, zone)) >= calendarDate(parts(sentAt, zone), NUDGE_AFTER_DAYS);
@@ -79,7 +93,7 @@ export function nextSlot(
   }
   for (;;) {
     const slot = zonedInstant(day, sendMinute, zone);
-    if (slot >= now + leadMs) return slot;
+    if (slot >= now + leadMs && allowedDay(day)) return slot;
     day = addDays(day, 1);
   }
 }

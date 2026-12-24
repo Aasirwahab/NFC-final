@@ -1,4 +1,4 @@
-import { whenLabel } from '@/lib/autopilot/copy';
+import type { NeedItem } from '@/lib/autopilot/view';
 import { emailHref, phoneHref } from '@/lib/landing/contact-links';
 import { linkedinProfileHref } from '@/lib/domain/linkedin';
 import { ScreenHeader } from '../screen-header';
@@ -31,12 +31,14 @@ export function peopleLeads(
     phoneOff = false,
     now,
     planned = [],
+    needs = [],
   }: {
     timezone: string;
     reviewBeforeLive: boolean;
     phoneOff?: boolean;
     now: Date;
     planned?: { sessionId: string; dueAt: number | null }[];
+    needs?: Pick<NeedItem, 'sessionId' | 'reason' | 'kind'>[];
   },
 ): PeopleLead[] {
   const dateContext = boardDateContext(now, timezone);
@@ -49,6 +51,11 @@ export function peopleLeads(
     now,
   };
   const scheduled = new Map(planned.map(({ sessionId, dueAt }) => [sessionId, dueAt]));
+  const held = new Map(
+    needs
+      .filter(({ kind }) => kind === 'first')
+      .map(({ sessionId, reason }) => [sessionId, reason]),
+  );
   return newestLeadsFirst(
     sessions.map((session) => {
       const lead = buildLead(session, context);
@@ -64,9 +71,25 @@ export function peopleLeads(
       const dueAt = scheduled.get(session.id);
       const goes =
         dueAt != null && !request && !lead.state.booked && !session.followup_outcome
-          ? `Goes ${whenLabel(Math.max(dueAt, now.getTime()), now.getTime(), timezone)}`
+          ? `Going out ${new Intl.DateTimeFormat('en-GB', { timeZone: timezone, weekday: 'short', day: 'numeric', month: 'short' }).format(Math.max(dueAt, now.getTime())).replace(',', '')}`
           : null;
       const outcome = session.followup_outcome;
+      const reason = held.get(session.id);
+      const autopilotAction =
+        reason === 'needs_approval'
+          ? 'Ready to send'
+          : reason === 'no_email' && !session.prospect_submitted_email
+            ? 'Add contact'
+            : reason === 'no_email' ||
+                (reason &&
+                  [
+                    'doubtful_name',
+                    'personal_address',
+                    'unknown_address',
+                    'unconfirmed_address',
+                  ].includes(reason))
+              ? 'Check email'
+              : undefined;
       const openedBooking =
         !request && openedNotBooked(session, lead.state.booked, context.now.getTime());
       const [stage, nextAction] =
@@ -119,7 +142,9 @@ export function peopleLeads(
         opens: session.view_count,
         stage,
         scheduled: Boolean(goes),
-        nextAction: goes || (openedBooking ? 'Opened booking, not booked' : nextAction),
+        autopilotAction,
+        nextAction:
+          goes || autopilotAction || (openedBooking ? 'Opened booking, not booked' : nextAction),
         openedBooking,
         channels,
         noContact: needsContact(session),
@@ -176,6 +201,7 @@ export function People({
   action,
   footer,
   planned,
+  needs,
 }: {
   owner?: string;
   sessions: BoardSession[];
@@ -191,6 +217,7 @@ export function People({
   action?: ReactNode;
   footer?: ReactNode;
   planned?: Parameters<typeof peopleLeads>[2]['planned'];
+  needs?: Parameters<typeof peopleLeads>[2]['needs'];
 }) {
   const leads = peopleLeads(sessions, events, {
     timezone,
@@ -198,6 +225,7 @@ export function People({
     phoneOff,
     now,
     planned,
+    needs,
   });
   const known = events.some(({ id }) => id === eventId);
   // ?filter= with an event keeps that event as the scope; otherwise ?event= picks a chip.

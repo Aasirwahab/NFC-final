@@ -100,3 +100,25 @@ it('shows LinkedIn and counts hidden offer details, questions and proof', () => 
   expect(html).toContain('1 question');
   expect(html).toContain('1 proof');
 });
+
+it('shortens links on the review screen without altering the source values', () => {
+  const links = {
+    website: 'https://studio.example/',
+    linkedin: 'https://www.linkedin.com/in/example/',
+    booking_link: 'https://cal.com/example/intro/',
+  };
+  const html = render(
+    <Review
+      values={links}
+      source={links}
+      state={{ typed: {}, screen: 'review', input: '', answer: '', pasted: {} }}
+      patch={() => {}}
+      onPhoto={() => {}}
+    />,
+  );
+  expect(html).toContain('>studio.example<');
+  expect(html).toContain('>www.linkedin.com/in/example<');
+  expect(html).toContain('>cal.com/example/intro<');
+  expect(html).not.toContain('https://');
+  expect(links.website).toBe('https://studio.example/');
+});

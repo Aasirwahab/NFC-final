@@ -1,3 +1,4 @@
+import { LEGACY_PAGE } from '@/lib/landing/page-switches';
 import { hasSavedLead } from '@/lib/capture/lead-validation';
 import { speechModel } from '@/lib/capture/speech';
 import { conversation } from '@/lib/domain/conversation';
@@ -472,6 +473,8 @@ async function renderSession(
       key={id}
       navigation={peopleNavigation}
       canRewrite={!enrichmentDisabled()}
+      showPitch={LEGACY_PAGE}
+      pageOffer={resolved?.offer}
       callCount={leads.filter((x) => x.group === 'hot').length}
       photo={facts?.usedForPitch ? facts.facts.photoUrl : null}
       live={steps[1]?.reached}
@@ -532,6 +535,7 @@ async function renderSession(
             settings={autopilotSettings}
             send={autopilotSend}
             connected={autopilotConnection?.status === 'connected'}
+            submittedEmail={session.prospect_submitted_email}
             now={now}
             timezone={timezone}
           />

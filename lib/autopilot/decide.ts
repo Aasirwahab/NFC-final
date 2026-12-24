@@ -32,10 +32,13 @@ const nameWords = (name: string | null) =>
  * Prefer the address they provided with consent. The database supplies the rep's saved address
  * or an accepted finder result as the fallback.
  */
-export function chooseAddress(session: Facts['session']): { email: string; own: boolean } | null {
+export function chooseAddress(
+  session: Facts['session'],
+): { email: string; own: boolean; callback?: boolean } | null {
   const valid = (value: string | null) => emailHref(value)?.slice('mailto:'.length) ?? null;
   const submitted = valid(session.prospect_submitted_email);
-  if (submitted && session.prospect_consent_at) return { email: submitted, own: true };
+  if (submitted && session.prospect_consent_at)
+    return { email: submitted, own: true, callback: session.callback_requested };
   const saved = valid(session.prospect_email);
   return saved ? { email: saved, own: Boolean(session.capture_email_shared) } : null;
 }
@@ -116,6 +119,9 @@ export function decide(
   if (session.followup_outcome) return stop('met_in_person');
   if (kind === 'first' && session.followup_sent_at) return stop('sent_by_hand');
   if (kind === 'nudge' && f.first?.state !== 'sent') return stop('no_first');
+  const address = chooseAddress(session);
+  // A request to get back to them authorizes one answer.
+  if (kind === 'nudge' && address?.callback) return stop('callback_answered');
 
   // ---- not without the rep
   const cleared = send?.cleared ?? [];
@@ -124,7 +130,6 @@ export function decide(
   const saved = Boolean(session.details_completed_at || session.details_revision);
   const talked = session.has_typed_conversation || hasConversation({ problems: session.problems });
   if (!saved || (!talked && !f.offer)) return hold('no_topic');
-  const address = chooseAddress(session);
   if (!address) return hold('no_email');
   const firstRecipientMatches =
     kind === 'nudge' &&
@@ -146,7 +151,8 @@ export function decide(
   }
   const sameSaved = session.prospect_email?.trim().toLowerCase() === address.email.toLowerCase();
   const corroborated =
-    sameSaved && (address.own || (type === 'work' && !doubtful && session.rep_email_reviewed));
+    address.callback ||
+    (sameSaved && (address.own || (type === 'work' && !doubtful && session.rep_email_reviewed)));
   if (!corroborated && !clearedForRecipient('unconfirmed_address'))
     return hold('unconfirmed_address');
   if (

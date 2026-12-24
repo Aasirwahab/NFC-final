@@ -298,6 +298,12 @@ as $fn$
       'prospect_email', s.rep_email,
       'prospect_submitted_email', s.prospect_submitted_email,
       'prospect_consent_at', s.prospect_consent_at,
+      'callback_requested', nullif(btrim(s.prospect_submitted_email), '') is not null and exists (
+        select 1 from public.session_events e
+         where e.session_id = s.id and e.type = 'contact_captured'
+           and e.meta->>'source' = 'prospect_page'
+           and e.meta->>'consent_version' = 'offer-reply-2026-12-24'
+           and e.occurred_at = s.prospect_consent_at),
       'prospect_website', s.prospect_website,
       'problems', to_jsonb(s.problems),
       'has_typed_conversation', nullif(btrim(s.custom_problems), '') is not null,
@@ -463,6 +469,8 @@ declare
   v_hash text := public.autopilot_address_hash(p_user_id, p_to_email);
   v_rep_email text;
   v_facts jsonb;
+  v_callback boolean;
+  v_local_day date;
 begin
   select session_id into v_sid from public.autopilot_sends where id = p_send_id and user_id = p_user_id;
   if v_sid is null or p_attempt_id is null then return 'gone'; end if;
@@ -491,8 +499,14 @@ begin
           or lower(btrim(p_to_email)) is distinct from lower(btrim(v_session.prospect_submitted_email)))
   then return 'changed'; end if;
   v_facts := public.autopilot_facts(v_sid, p_user_id, v_send.kind);
+  v_callback := coalesce(v_facts->'session'->>'callback_requested' = 'true', false);
+  if v_callback then
+    if lower(btrim(p_to_email)) is distinct from lower(btrim(v_session.prospect_submitted_email))
+    then return 'changed'; end if;
+    if v_send.kind = 'nudge' then return 'closed'; end if;
+  end if;
   if not coalesce(
-      (v_session.prospect_consent_at is not null
+      v_callback or (v_session.prospect_consent_at is not null
        and lower(btrim(p_to_email)) = lower(btrim(v_session.prospect_submitted_email))
        and lower(btrim(p_to_email)) = lower(btrim(v_session.prospect_email)))
       or (lower(btrim(p_to_email)) = lower(v_rep_email)
@@ -539,6 +553,15 @@ begin
        is distinct from p_send_snapshot then return 'changed'; end if;
 
   if p_dispatch then
+    -- A reservation can cross midnight while waiting on locks.
+    begin
+      v_local_day := (clock_timestamp() at time zone coalesce(v_facts->'rep'->>'timezone', 'UTC'))::date;
+    exception when invalid_parameter_value then
+      v_local_day := (clock_timestamp() at time zone 'UTC')::date;
+    end;
+    if extract(isodow from v_local_day) >= 6
+       or to_char(v_local_day, 'MM-DD') in ('12-25', '12-26', '01-01')
+    then return 'send_day'; end if;
     update public.autopilot_sends set dispatched_at = now() where id = p_send_id;
     return 'dispatched';
   end if;

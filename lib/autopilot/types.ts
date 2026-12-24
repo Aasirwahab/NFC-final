@@ -33,6 +33,7 @@ export type StopReason =
   | 'booked'
   | 'met_in_person'
   | 'sent_by_hand'
+  | 'callback_answered'
   | 'no_first'
   | 'recipient_changed';
 
@@ -99,6 +100,7 @@ export type Facts = {
     capture_email_shared?: boolean;
     prospect_submitted_email: string | null;
     prospect_consent_at: string | null;
+    callback_requested?: boolean;
     prospect_website: string | null;
     problems: string[] | null;
     has_typed_conversation: boolean;

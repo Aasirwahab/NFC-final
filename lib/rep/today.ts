@@ -122,8 +122,18 @@ export function todayWorkOrder(a: Pick<TodayLead, 'opened' | 'registeredAt' | 'i
   );
 }
 
-type QueueReason = 'reply' | 'due' | 'booking' | 'needs' | 'recovery' | 'send';
-const queuePriority: QueueReason[] = ['reply', 'due', 'booking', 'recovery', 'needs', 'send'];
+export type QueueReason =
+  'callback' | 'reply' | 'due' | 'booking' | 'needs' | 'recovery' | 'send' | 'batch';
+const queuePriority: QueueReason[] = [
+  'callback',
+  'reply',
+  'due',
+  'booking',
+  'recovery',
+  'needs',
+  'send',
+  'batch',
+];
 
 // Long enough to finish booking before the rep is told they did not.
 const BOOKING_GRACE_MS = 30 * 60_000;

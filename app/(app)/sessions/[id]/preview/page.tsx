@@ -1,3 +1,4 @@
+import { LEGACY_PAGE } from '@/lib/landing/page-switches';
 import { ChevronLeft } from 'lucide-react';
 import { ScreenHeader } from '../../../screen-header';
 import { notFound } from 'next/navigation';
@@ -86,28 +87,29 @@ export default async function PreviewPage({ params }: PageProps<'/sessions/[id]/
       <div className="pb-4">
         {header}
         <ConnectCard id={id} title={title} label="Connect a card to share" />
-        {hasConversation(stored) ? (
-          pitch || !isPitchWriting(stored.enrichment_status) ? (
-            <>
-              <h2 className="mt-5 text-lg font-semibold">Draft pitch</h2>
-              {pitch ? <p className="mt-2 wrap-anywhere whitespace-pre-wrap">{pitch}</p> : null}
-              <PitchTools
-                sessionId={id}
-                shownPitch={pitch}
-                edited={Boolean(stored.rep_pitch)}
-                safeNoteLive={false}
-                unapprovedSafeNoteRevision={null}
-                canRate={Boolean(stored.generated_pitch)}
-                rating={rating}
-                draft
-              />
-            </>
+        {LEGACY_PAGE &&
+          (hasConversation(stored) ? (
+            pitch || !isPitchWriting(stored.enrichment_status) ? (
+              <>
+                <h2 className="mt-5 text-lg font-semibold">Draft pitch</h2>
+                {pitch ? <p className="mt-2 wrap-anywhere whitespace-pre-wrap">{pitch}</p> : null}
+                <PitchTools
+                  sessionId={id}
+                  shownPitch={pitch}
+                  edited={Boolean(stored.rep_pitch)}
+                  safeNoteLive={false}
+                  unapprovedSafeNoteRevision={null}
+                  canRate={Boolean(stored.generated_pitch)}
+                  rating={rating}
+                  draft
+                />
+              </>
+            ) : (
+              <PitchWaiting status={stored.enrichment_status} />
+            )
           ) : (
-            <PitchWaiting status={stored.enrichment_status} />
-          )
-        ) : (
-          <p className="mt-2">{CONVERSATION_REQUIRED}</p>
-        )}
+            <p className="mt-2">{CONVERSATION_REQUIRED}</p>
+          ))}
         {resolved ? (
           <>
             <h2 className="mt-6 text-lg font-semibold">Page preview</h2>
@@ -140,7 +142,7 @@ export default async function PreviewPage({ params }: PageProps<'/sessions/[id]/
   const hasTopic = hasConversation(session);
   const awaitingApproval =
     hasTopic && !session.rep_pitch && heldForReview(resolved.rep.reviewBeforeLive, session);
-  const safeNoteLive = resolved.view.state === 'failed' && !awaitingApproval;
+  const safeNoteLive = LEGACY_PAGE && resolved.view.state === 'failed' && !awaitingApproval;
 
   const research = (stored?.research ?? null) as Partial<Research> | null;
   const guessedSite =
@@ -179,7 +181,7 @@ export default async function PreviewPage({ params }: PageProps<'/sessions/[id]/
 
       {guessedSite || noSite ? <WebsiteCheck sessionId={session.id} domain={guessedSite} /> : null}
 
-      {hasTopic && (
+      {LEGACY_PAGE && hasTopic && (
         <PitchTools
           sessionId={session.id}
           shownPitch={pitchOnPage}

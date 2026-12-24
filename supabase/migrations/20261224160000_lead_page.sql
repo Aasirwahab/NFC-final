@@ -506,6 +506,12 @@ as $fn$
       'capture_email_shared', s.capture_email_shared_at is not null,
       'prospect_submitted_email', s.prospect_submitted_email,
       'prospect_consent_at', s.prospect_consent_at,
+      'callback_requested', nullif(btrim(s.prospect_submitted_email), '') is not null and exists (
+        select 1 from public.session_events e
+         where e.session_id = s.id and e.type = 'contact_captured'
+           and e.meta->>'source' = 'prospect_page'
+           and e.meta->>'consent_version' = 'offer-reply-2026-12-24'
+           and e.occurred_at = s.prospect_consent_at),
       'prospect_website', s.prospect_website,
       'problems', to_jsonb(s.problems),
       'has_typed_conversation', nullif(btrim(s.custom_problems), '') is not null,

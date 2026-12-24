@@ -55,18 +55,26 @@ export function MarkBooked({
   }
 
   return (
-    <section aria-label="Booking" className="grid gap-2">
+    <section
+      aria-label="Booking"
+      className="grid gap-2"
+      data-manual-booking={booked?.manual || undefined}
+    >
       {booked ? (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-ink text-sm font-semibold" role="status">
-            Booked · {booked.label}
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <p
+            className="text-ink truncate text-sm font-semibold"
+            role="status"
+            title={`Booked · ${booked.label}`}
+          >
+            {booked.manual ? 'Booked' : `Booked · ${booked.label}`}
           </p>
           {booked.manual ? (
             <Button
               type="button"
               variant="secondary"
               size="sm"
-              className="min-h-11"
+              className="min-h-11 shrink-0"
               disabled={busy}
               onClick={() => run('DELETE')}
             >
