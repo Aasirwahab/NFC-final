@@ -301,7 +301,8 @@ as $fn$
                        where b.status in ('confirmed', 'rescheduled')
                          and (b.session_id = s.id or b.session_id in (select id from same_address))),
     'asked', exists (select 1 from public.prospect_requests r
-                      where r.session_id = s.id and r.status in ('open', 'done'))
+                      where r.status in ('open', 'done')
+                        and (r.session_id = s.id or r.session_id in (select id from same_address)))
              or exists (select 1 from same_address where followup_outcome = 'replied'),
     'do_not_contact', (select d.reason from public.do_not_contact d
                         where d.user_id = p_user_id and d.address_hash = any(a.hashes)
@@ -547,6 +548,7 @@ as $fn$
 declare
   v_sid uuid;
   v_send public.autopilot_sends;
+  v_closed boolean;
 begin
   if p_outcome not in ('sent', 'not_sent', 'refused', 'unsure', 'mailbox') then
     raise exception 'invalid_outcome' using errcode = '22023';
@@ -574,13 +576,12 @@ begin
      where user_id = p_user_id and connection_id = v_send.sending_connection_id;
   end if;
 
+  v_closed := public.followup_lead_closed(v_sid)
+    or exists (select 1 from public.sessions
+                where id = v_sid and (status <> 'active' or erasure_requested_at is not null
+                                      or followup_outcome is not null));
   -- The lead closed while the message was leaving: nothing may wait on it any more.
-  if v_send.state in ('planned', 'held', 'failed') and (
-       public.followup_lead_closed(v_sid)
-       or exists (select 1 from public.sessions
-                   where id = v_sid and (status <> 'active' or erasure_requested_at is not null
-                                         or followup_outcome is not null)))
-  then
+  if v_send.state in ('planned', 'held', 'failed') and v_closed then
     perform public.autopilot_stop(v_sid, 'closed');
     return true;
   end if;
@@ -592,9 +593,13 @@ begin
       -- The row above is already 'sent', so the trigger below does not take this for a send by hand.
       update public.sessions set followup_sent_at = coalesce(followup_sent_at, now())
        where id = v_sid and status = 'active' and erasure_requested_at is null;
-      -- Looked at early on the third day, so the nudge can go at that day's send time.
-      perform public.autopilot_queue_plan(v_sid, p_user_id, 'nudge',
-                                          now() + interval '3 days' - interval '4 hours');
+      if not v_closed and not exists (
+        select 1 from public.prospect_requests where session_id = v_sid and status in ('open', 'done')
+      ) then
+        -- Looked at early on the third day, so the nudge can go at that day's send time.
+        perform public.autopilot_queue_plan(v_sid, p_user_id, 'nudge',
+                                            now() + interval '3 days' - interval '4 hours');
+      end if;
     end if;
     insert into public.session_events(session_id, type, meta)
     values (v_sid, 'followup_sent', jsonb_build_object('channel', 'email', 'by', 'autopilot'));
@@ -752,7 +757,7 @@ begin
   return v_row;
 end $fn$;
 
--- A new send time moves what is waiting. Each moved row gets a job for its new version.
+-- Move waiting first messages only. Nudges keep their slot, which was set from the first send.
 create function public.autopilot_set_due(p_user_id uuid, p_due_at timestamptz)
 returns integer
 language plpgsql
@@ -764,7 +769,7 @@ declare
 begin
   with moved as (
     update public.autopilot_sends set due_at = p_due_at, version = version + 1
-     where user_id = p_user_id and state = 'planned' and due_at > now()
+     where user_id = p_user_id and kind = 'first' and state = 'planned' and due_at > now()
     returning id, version
   )
   insert into public.jobs(type, user_id, payload, run_after)
@@ -816,22 +821,36 @@ security definer
 set search_path = public, pg_temp
 as $fn$
 declare
-  v_lead record;
-  v_ids uuid[] := '{}';
+  v_id uuid;
+  v_ids uuid[];
+  v_cards uuid[];
 begin
-  for v_lead in
-    select s.id, s.card_id from public.sessions s
+  select array_agg(s.id order by s.id), array_agg(s.card_id order by s.id)
+    into v_ids, v_cards
+    from public.sessions s
      where s.user_id = p_user_id
        and (public.autopilot_address_hash(p_user_id, s.prospect_email) = p_address_hash
             or public.autopilot_address_hash(p_user_id, s.prospect_submitted_email) = p_address_hash
             or exists (select 1 from public.autopilot_sends a
-                        where a.session_id = s.id and a.to_hash = p_address_hash))
-     order by s.card_id, s.id
+                        where a.session_id = s.id and a.to_hash = p_address_hash));
+
+  -- Lock all cards before any session, then check that no binding changed while we waited.
+  for v_id in
+    select distinct card_id from unnest(v_cards) as card(card_id)
+     where card_id is not null order by card_id
   loop
-    perform public.lock_card(v_lead.card_id);
-    perform public.lock_session(v_lead.id);
-    v_ids := v_ids || v_lead.id;
+    perform public.lock_card(v_id);
   end loop;
+  for v_id in select id from unnest(v_ids) as lead(id) order by id loop
+    perform public.lock_session(v_id);
+  end loop;
+  if exists (
+    select 1 from unnest(v_ids, v_cards) as lead(id, card_id)
+      join public.sessions s on s.id = lead.id
+     where s.card_id is distinct from lead.card_id
+  ) then
+    raise exception 'session_card_changed' using errcode = '40001';
+  end if;
   perform public.autopilot_lock_address(p_address_hash);
 
   if not exists (select 1 from auth.users where id = p_user_id) then return false; end if;
@@ -876,10 +895,10 @@ begin
     end if;
     if new.followup_sent_at is null and new.details_revision > 0
        and (new.details_revision, new.enrichment_status, new.rep_pitch, new.pitch_approved_revision,
-            new.prospect_submitted_email)
+            new.prospect_submitted_email, new.prospect_consent_at)
            is distinct from
            (old.details_revision, old.enrichment_status, old.rep_pitch, old.pitch_approved_revision,
-            old.prospect_submitted_email)
+            old.prospect_submitted_email, old.prospect_consent_at)
        and exists (select 1 from public.autopilot_settings where user_id = new.user_id and enabled)
     then
       -- A minute later: people save, then correct.
@@ -890,7 +909,7 @@ begin
 end $fn$;
 create trigger sessions_autopilot
   after update of erasure_requested_at, status, followup_outcome, followup_sent_at, details_revision,
-    enrichment_status, rep_pitch, pitch_approved_revision, prospect_submitted_email
+    enrichment_status, rep_pitch, pitch_approved_revision, prospect_submitted_email, prospect_consent_at
   on public.sessions
   for each row execute function public.autopilot_on_session_change();
 

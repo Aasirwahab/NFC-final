@@ -3,7 +3,7 @@ import { optOutToken } from '@/lib/mailbox/crypto';
 import type { Mailbox } from '@/lib/mailbox/types';
 import { chooseAddress, decide } from './decide';
 import { composeDraft, recipientKey, renderMessage, sameRecipient, sourceKey } from './message';
-import { LATE_MS, nextSlot, NUDGE_AFTER_DAYS, PREVIEW_MS } from './schedule';
+import { LATE_MS, nextSlot, NUDGE_AFTER_DAYS, nudgeDayReached, PREVIEW_MS } from './schedule';
 import type { Facts, SendKind, SendRow } from './types';
 
 /**
@@ -276,6 +276,12 @@ export async function sendOne(
     seesReplies: true, // The adapter is checked below for nudges.
   });
   if (preliminary.action !== 'send') return replan(preliminary.reason);
+  if (
+    row.kind === 'nudge' &&
+    facts.first?.sent_at &&
+    !nudgeDayReached(now, Date.parse(facts.first.sent_at), facts.rep?.timezone)
+  )
+    return replan('early_nudge');
 
   const mailbox = facts.mailbox.status === 'connected' ? await deps.openMailbox(userId) : null;
   if (!mailbox) {

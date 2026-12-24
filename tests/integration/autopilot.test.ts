@@ -239,6 +239,31 @@ describe('planning', () => {
     expect(send.rows).toEqual([{ payload: { send_id: r.id, version: r.version } }]);
   });
 
+  it('replans a first message when consent alone is withdrawn', async () => {
+    const id = await meet();
+    await db.query(
+      'update public.sessions set prospect_submitted_email = prospect_email, prospect_consent_at = now() where id = $1',
+      [id],
+    );
+    await rawPlan(id);
+    expect((await row(id)).state).toBe('planned');
+    await db.query(
+      "delete from public.jobs where type = 'autopilot_plan' and payload->>'session_id' = $1",
+      [id],
+    );
+
+    await db.query('update public.sessions set prospect_consent_at = null where id = $1', [id]);
+
+    expect(
+      await one<{ kind: string }>(
+        "select payload->>'kind' as kind from public.jobs where type = 'autopilot_plan' and payload->>'session_id' = $1",
+        [id],
+      ),
+    ).toEqual({ kind: 'first' });
+    await rawPlan(id);
+    expect(await row(id)).toMatchObject({ state: 'held', reason: 'unconfirmed_address' });
+  });
+
   it('never touches people met before it was switched on, or a rep without it', async () => {
     const id = await meet();
     await db.query(
@@ -333,6 +358,50 @@ describe('planning', () => {
 });
 
 describe('sending', () => {
+  it.each(['a booking', 'an erasure request'])(
+    'records a first send completed after %s without queueing a nudge',
+    async (closedBy) => {
+      const id = await meet();
+      await plan(id);
+      await dueNow(id);
+      const deps = makeDeps();
+      await send(
+        id,
+        'first',
+        makeDeps({
+          openMailbox: async (userId) => {
+            const box = (await deps.openMailbox(userId))!;
+            return {
+              ...box,
+              send: async (message, key) => {
+                await db.query(
+                  closedBy === 'a booking'
+                    ? 'select public.mark_session_booked($1, $2)'
+                    : "select public.prospect_remove_session($1, $2, 'first_visit')",
+                  [id, rep.userId],
+                );
+                return box.send(message, key);
+              },
+            };
+          },
+        }),
+      );
+      expect((await row(id)).state).toBe('sent');
+      expect(
+        await one(
+          "select type from public.session_events where session_id = $1 and type = 'followup_sent'",
+          [id],
+        ),
+      ).toEqual({ type: 'followup_sent' });
+      expect(
+        await one(
+          "select 1 from public.jobs where type = 'autopilot_plan' and payload->>'session_id' = $1 and payload->>'kind' = 'nudge'",
+          [id],
+        ),
+      ).toBeUndefined();
+    },
+  );
+
   it('sends once, from the rep, and marks the lead followed up', async () => {
     const id = await sentFirst({ prospect_email: 'tom.once@buildrite.co.uk' });
     const r = await row(id);
@@ -375,6 +444,44 @@ describe('sending', () => {
     expect(await act(id, 'mark_sent', { p_version: r.version })).toBe('ok');
     expect((await row(id)).state).toBe('sent');
     expect(mails()).toBe(1);
+  });
+
+  it('records Mark sent after a callback request without queueing a nudge', async () => {
+    const id = await meet();
+    await plan(id);
+    await dueNow(id);
+    const deps = makeDeps();
+    outbox.next.push({ status: 'unsure' });
+    await send(
+      id,
+      'first',
+      makeDeps({
+        openMailbox: async (userId) => {
+          const box = (await deps.openMailbox(userId))!;
+          return {
+            ...box,
+            send: async (message, key) => {
+              await db.query(
+                `insert into public.prospect_requests(session_id, kind, channel, contact_value, consent_version, consent_at, requester_token_hash)
+                 values ($1, 'details', 'email', 'tom.callback@buildrite.co.uk', 'v1', now(), repeat('a', 64))`,
+                [id],
+              );
+              return box.send(message, key);
+            },
+          };
+        },
+      }),
+    );
+    const first = await row(id);
+    expect(first).toMatchObject({ state: 'failed', reason: 'unsure' });
+    expect(await act(id, 'mark_sent', { p_version: first.version })).toBe('ok');
+    expect((await row(id)).state).toBe('sent');
+    expect(
+      await one(
+        "select 1 from public.jobs where type = 'autopilot_plan' and payload->>'session_id' = $1 and payload->>'kind' = 'nudge'",
+        [id],
+      ),
+    ).toBeUndefined();
   });
 
   it('still guards against a duplicate lead after Stop on an uncertain delivery', async () => {
@@ -943,9 +1050,30 @@ describe('Hold and the switch', () => {
     );
     expect(jobs.rows).toHaveLength(1);
   });
+
+  it('a new send time preserves a planned nudge on its third local day', async () => {
+    seesReplies = true;
+    const id = await sentFirst();
+    await plan(id, 'nudge');
+    const nudge = await row(id, 'nudge');
+    const due = new Date(Date.now() + 5 * 3_600_000).toISOString();
+    await rpc('autopilot_set_due', { p_user_id: rep.userId, p_due_at: due });
+    expect(await row(id, 'nudge')).toEqual(nudge);
+  });
 });
 
 describe('the nudge', () => {
+  it('replans a persisted nudge whose due time is before the third local day', async () => {
+    seesReplies = true;
+    const id = await sentFirst();
+    await plan(id, 'nudge');
+    const planned = await row(id, 'nudge');
+    await dueNow(id, 'nudge');
+    await send(id, 'nudge');
+    expect(mails()).toBe(1);
+    expect(await row(id, 'nudge')).toMatchObject({ state: 'planned', due_at: planned.due_at });
+  });
+
   it('asks the rep first, then goes once, on the third day', async () => {
     const id = await sentFirst();
     const queued = await one<{ days: number }>(
@@ -1026,10 +1154,10 @@ describe('the nudge', () => {
     expect(events.rows.map((e) => e.kind)).toEqual(['bounced', 'replied', 'sent', 'sent']);
   });
 
-  it.each(['reply', 'booking'])(
+  it.each(['reply', 'booking', 'callback request'])(
     'does not nudge when the same person has a %s on a second lead',
     async (outcome) => {
-      const email = `tom.${outcome}.duplicate@buildrite.co.uk`;
+      const email = `tom.${outcome.replaceAll(' ', '-')}.duplicate@buildrite.co.uk`;
       const id = await sentFirst({ prospect_email: email });
       await threeDaysOn(id);
       seesReplies = true;
@@ -1040,14 +1168,20 @@ describe('the nudge', () => {
         await db.query("update public.sessions set followup_outcome = 'replied' where id = $1", [
           twin,
         ]);
-      } else {
+      } else if (outcome === 'booking') {
         await db.query('select public.mark_session_booked($1, $2)', [twin, rep.userId]);
+      } else {
+        await db.query(
+          `insert into public.prospect_requests(session_id, kind, channel, contact_value, consent_version, consent_at, requester_token_hash)
+           values ($1, 'details', 'email', $2, 'v1', now(), repeat('a', 64))`,
+          [twin, email],
+        );
       }
       await send(id, 'nudge');
       expect(mails()).toBe(1);
       expect(await row(id, 'nudge')).toMatchObject({
         state: 'stopped',
-        reason: outcome === 'reply' ? 'replied' : 'booked',
+        reason: outcome === 'booking' ? 'booked' : 'replied',
       });
     },
   );
@@ -1072,6 +1206,74 @@ describe('the nudge', () => {
 
 describe('the way out', () => {
   const tokenIn = (text: string) => readOptOutToken(secret, /\/u\/([\w-]+)/.exec(text)![1]!)!;
+
+  it('locks every matching card before any matching lead and sorts both by ID', async () => {
+    const email = 'tom.lock.order@buildrite.co.uk';
+    const ids = [
+      await meet(rep, { prospect_email: email }),
+      await meet(rep, { prospect_email: email }),
+    ];
+    const cardFree = crypto.randomUUID();
+    await db.query('select public.create_rep_lead($1, $2)', [cardFree, rep.userId]);
+    await saveDetails(cardFree, rep.userId, { prospect_email: email });
+    ids.push(cardFree);
+    const { rows: cards } = await db.query<{ card_id: string }>(
+      'select card_id from public.sessions where id = any($1) and card_id is not null order by card_id',
+      [ids],
+    );
+
+    await db.exec('begin');
+    try {
+      await db.exec(`
+        create temp table lock_trace (position serial, kind text, id uuid);
+        create or replace function public.lock_card(p_card_id uuid) returns void
+        language sql as $$ insert into pg_temp.lock_trace(kind, id) values ('card', p_card_id) $$;
+        create or replace function public.lock_session(p_session_id uuid) returns void
+        language sql as $$ insert into pg_temp.lock_trace(kind, id) values ('session', p_session_id) $$;
+      `);
+      await db.query('select public.autopilot_opt_out($1, public.autopilot_address_hash($1, $2))', [
+        rep.userId,
+        email,
+      ]);
+      const { rows: locks } = await db.query('select kind, id from lock_trace order by position');
+      expect(locks).toEqual([
+        ...cards.map(({ card_id }) => ({ kind: 'card', id: card_id })),
+        ...ids.sort().map((id) => ({ kind: 'session', id })),
+      ]);
+    } finally {
+      await db.exec('rollback');
+    }
+  });
+
+  it('retries the opt-out if a card is bound while the lead lock is taken', async () => {
+    const email = 'tom.card.bind@buildrite.co.uk';
+    const cardFree = crypto.randomUUID();
+    await db.query('select public.create_rep_lead($1, $2)', [cardFree, rep.userId]);
+    await saveDetails(cardFree, rep.userId, { prospect_email: email });
+    await db.exec('begin');
+    try {
+      const { id: cardId } = await one<{ id: string }>(
+        'select id from public.cards where code = $1',
+        [rep.codes.at(-1)],
+      );
+      await db.query("select set_config('test.bound_card', $1, true)", [cardId]);
+      await db.exec(`
+        create or replace function public.lock_session(p_session_id uuid) returns void
+        language sql as $$
+          update public.sessions set card_id = current_setting('test.bound_card')::uuid
+           where id = p_session_id
+        $$;
+      `);
+      await expect(
+        db.query('select public.autopilot_opt_out($1, public.autopilot_address_hash($1, $2))', [
+          rep.userId,
+          email,
+        ]),
+      ).rejects.toMatchObject({ code: '40001', message: 'session_card_changed' });
+    } finally {
+      await db.exec('rollback');
+    }
+  });
 
   it('works from the link alone, covers every lead with the address, and can be repeated', async () => {
     const email = 'tom.out@buildrite.co.uk';

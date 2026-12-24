@@ -79,6 +79,17 @@ describe('nextSlot', () => {
     ).toBe('2028-01-02T09:00:00Z');
   });
 
+  it.each([30, 31])('keeps the February 1 nudge floor on January %i', (day) => {
+    expect(
+      iso(
+        nextSlot(at(`2027-01-${day}T06:00:00Z`), NINE, 'UTC', PREVIEW_MS, {
+          at: at('2027-01-29T09:00:00Z'),
+          days: 3,
+        }),
+      ),
+    ).toBe('2027-02-01T09:00:00Z');
+  });
+
   it('falls back to UTC for a zone it does not know', () =>
     expect(iso(nextSlot(at('2027-01-11T20:00:00Z'), NINE, 'Mars/Base'))).toBe(
       '2027-01-12T09:00:00Z',

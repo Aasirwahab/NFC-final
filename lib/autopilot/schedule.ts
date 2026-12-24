@@ -50,10 +50,18 @@ export function zonedInstant(day: Day, minuteOfDay: number, zoneName: string): n
   return real.length ? Math.min(...real) : before;
 }
 
-const addDays = ({ year, month, day }: Day, days: number): Day => {
-  const at = new Date(Date.UTC(year, month - 1, day + days));
+const calendarDate = ({ year, month, day }: Day, days = 0): number =>
+  Date.UTC(year, month - 1, day + days);
+
+const addDays = (day: Day, days: number): Day => {
+  const at = new Date(calendarDate(day, days));
   return { year: at.getUTCFullYear(), month: at.getUTCMonth() + 1, day: at.getUTCDate() };
 };
+
+export function nudgeDayReached(now: number, sentAt: number, zoneName: string | null | undefined) {
+  const zone = safeZone(zoneName);
+  return calendarDate(parts(now, zone)) >= calendarDate(parts(sentAt, zone), NUDGE_AFTER_DAYS);
+}
 
 /** The first send time at least `leadMs` from now, and never before `notBefore`'s local day. */
 export function nextSlot(
@@ -67,8 +75,7 @@ export function nextSlot(
   let day = parts(now, zone) as Day;
   if (notBefore) {
     const floor = addDays(parts(notBefore.at, zone), notBefore.days);
-    if (Date.UTC(floor.year, floor.month, floor.day) > Date.UTC(day.year, day.month, day.day))
-      day = floor;
+    if (calendarDate(floor) > calendarDate(day)) day = floor;
   }
   for (;;) {
     const slot = zonedInstant(day, sendMinute, zone);
