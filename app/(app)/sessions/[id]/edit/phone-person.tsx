@@ -5,7 +5,15 @@ import { hasContact, leadSaveError } from '@/lib/capture/lead-validation';
 import { sameValue } from '@/lib/capture/reconcile';
 import { leadLabel } from '@/lib/domain/lead-label';
 import { linkedinProfileHref } from '@/lib/domain/linkedin';
-import { createPerson, saveCapture, type startPerson } from '@/lib/capture/phone-save';
+import {
+  createPerson,
+  draftStatus,
+  readSavedDetails,
+  saveCapture,
+  storageMessage,
+  type CurrentEdit,
+  type startPerson,
+} from '@/lib/capture/phone-save';
 import { offlineStore, type Draft, type DraftFields, type KeptPhoto } from '@/lib/offline/store';
 import { captureTopics } from '@/lib/capture/phone-owner';
 import { MAX_TICKED_PROBLEMS, CHIPS_SHOWN_IN_CAPTURE } from '@/lib/capture/chips';
@@ -50,6 +58,8 @@ export function PhonePerson({
   const [handoff, setHandoff] = useState(false);
   const [duplicate, setDuplicate] = useState<CaptureDuplicate | null>(draft?.duplicate ?? null);
   const draftVersion = useRef(draft ?? synced);
+  const serverRevision = useRef((draft ?? synced)?.serverRevision ?? 0);
+  const [conflict, setConflict] = useState<CurrentEdit | null>(null);
   const [savedLinkedin, setSavedLinkedin] = useState((draft ?? synced)?.fields.linkedin_url);
   const [savingLinkedin, setSavingLinkedin] = useState(false);
   const savePending = useRef(false);
@@ -95,23 +105,35 @@ export function PhonePerson({
   const reachable = hasContact({ phone, email, linkedin });
   const linkedinOnly =
     !!linkedinProfileHref(linkedin) && !hasContact({ phone, email, linkedin: '' });
-  const linkedinSaved = !!savedLinkedin && sameValue('linkedin', linkedin, savedLinkedin);
+  const local = draftVersion.current;
+  const blocked =
+    local?.lastError === 'sign_in' ||
+    (local?.state === 'needs_attention' && local.lastError !== 'photos_kept');
+  const savedProfile = (value: string) =>
+    !duplicate &&
+    !conflict &&
+    !blocked &&
+    !!savedLinkedin &&
+    sameValue('linkedin', value, savedLinkedin);
+  const linkedinSaved = savedProfile(linkedin);
   if (reachable && !linkedinOnly && prompt) ask(false);
   function code(qr: QrResult) {
-    if (!mounted.current || savePending.current || run.busy) return;
+    if (!mounted.current || savePending.current || run.busy) return false;
+    const existing = linkedin.trim() || savedLinkedin;
+    const incoming = qr.kind === 'linkedin' ? qr.url : qr.kind === 'vcard' ? qr.linkedin : null;
+    if (existing && incoming && !sameValue('linkedin', existing, incoming)) {
+      show('A different LinkedIn profile is already here. Edit the link to replace it.');
+      return false;
+    }
     if (qr.kind === 'linkedin') {
-      const existing = linkedin.trim() || savedLinkedin;
-      if (existing && !sameValue('linkedin', existing, qr.url)) {
-        show('A different LinkedIn profile is already here. Edit the link to replace it.');
-        return;
-      }
       const profile = existing || qr.url;
       show('');
       set((f) => ({ ...f, linkedin_url: profile }));
       step(true);
-      if (!linkedinSaved && !duplicate) void save(true, undefined, undefined, profile);
+      if (!savedProfile(profile) && !duplicate) void save(true, undefined, undefined, profile);
     }
     if (qr.kind === 'vcard') {
+      show('');
       step(true);
       const c = qr.card;
       set((f) => ({
@@ -121,9 +143,10 @@ export function PhonePerson({
         prospect_phone: f.prospect_phone || c.phone,
         prospect_email: f.prospect_email || c.email,
         prospect_website: f.prospect_website || c.website,
-        linkedin_url: f.linkedin_url || savedLinkedin || qr.linkedin,
+        linkedin_url: f.linkedin_url || qr.linkedin,
       }));
     }
+    return true;
   }
   async function photo(file: File, camera = false) {
     if (readingPhoto.current || savePending.current) return;
@@ -131,19 +154,29 @@ export function PhonePerson({
     wait(true);
     try {
       const { blob, qr } = await phonePhoto(file);
-      if (!mounted.current) return;
-      if (qr.kind !== 'linkedin') {
+      if (code(qr) && qr.kind !== 'linkedin') {
         if (camera) cameraPhoto.current = blob;
         keep((list) => [...list, { purpose: 'business_card', blob }]);
       }
-      code(qr);
     } finally {
       readingPhoto.current = false;
       if (mounted.current) wait(false);
     }
   }
-  async function save(allow = false, joinId?: string, ownEmail?: string, scannedLink?: string) {
-    if (savePending.current || (!scannedLink && busy) || run.busy || (ownEmail && duplicate))
+  async function save(
+    allow = false,
+    joinId?: string,
+    ownEmail?: string,
+    scannedLink?: string,
+    resolveConflict = false,
+  ) {
+    if (
+      savePending.current ||
+      (!scannedLink && busy) ||
+      run.busy ||
+      (ownEmail && duplicate) ||
+      (conflict && !resolveConflict)
+    )
       return;
     const contactEmail = ownEmail ?? email;
     const profile = scannedLink ?? linkedin;
@@ -167,6 +200,10 @@ export function PhonePerson({
     else wait(true);
     try {
       const current = draftVersion.current;
+      const expected =
+        resolveConflict && conflict
+          ? conflict.details_revision
+          : (current?.serverRevision ?? serverRevision.current);
       const payload = {
         ...fields,
         linkedin_url: profile,
@@ -184,16 +221,28 @@ export function PhonePerson({
         !person.eventId &&
         !photos.length &&
         navigator.onLine &&
-        (joinId || (await createPerson(person)));
+        (expected > 0 || joinId || (await createPerson(person)));
       const stored = await saveCapture(
         input,
-        current?.serverRevision ?? 0,
+        expected,
         canWrite
           ? (id, offline, options) =>
               apiSend('/api/sessions/' + id, 'PATCH', { ...payload, offline }, options)
           : null,
+        offlineStore,
+        resolveConflict && !!current,
       );
       if (stored) draftVersion.current = stored;
+      else serverRevision.current = expected + 1;
+      if (stored?.lastError === 'lead_changed') {
+        setConflict(await readSavedDetails(person.owner, person.id));
+        return;
+      }
+      if (resolveConflict) setConflict(null);
+      if (stored?.state === 'needs_attention' && stored.lastError !== 'photos_kept') {
+        show(draftStatus(stored));
+        return;
+      }
       if (scannedLink) {
         // Undo can temporarily hide this form. The result still belongs to its own lead.
         setSavedLinkedin(scannedLink);
@@ -210,6 +259,13 @@ export function PhonePerson({
       );
     } catch (e) {
       if (!mounted.current && !scannedLink) return;
+      if (e instanceof ApiError && e.status === 409 && e.code === 'lead_changed') {
+        const current = (e.data as { current?: CurrentEdit } | undefined)?.current;
+        if (current) {
+          setConflict(current);
+          return;
+        }
+      }
       const match =
         e instanceof ApiError && e.code === 'duplicate_lead' ? captureDuplicate(e.data) : null;
       if (match) {
@@ -245,6 +301,35 @@ export function PhonePerson({
       savePending.current = false;
       if (scannedLink) setSavingLinkedin(false);
       else if (mounted.current) wait(false);
+    }
+  }
+  async function acceptSaved(current: CurrentEdit) {
+    if (savePending.current) return;
+    savePending.current = true;
+    wait(true);
+    const { details_revision, ...fields } = current;
+    try {
+      const local = draftVersion.current;
+      if (local) {
+        draftVersion.current = await offlineStore.acceptSaved(
+          person.owner,
+          person.id,
+          local.revision,
+          details_revision,
+          fields,
+        );
+        keep(draftVersion.current?.photos ?? []);
+      }
+      serverRevision.current = details_revision;
+      set(fields);
+      setSavedLinkedin(fields.linkedin_url);
+      show('');
+      setConflict(null);
+    } catch (error) {
+      show(storageMessage(error));
+    } finally {
+      savePending.current = false;
+      wait(false);
     }
   }
   function change(
@@ -525,7 +610,27 @@ export function PhonePerson({
               ) : !online && linkedin ? (
                 <small role="status">No signal. LinkedIn is on this phone.</small>
               ) : null}
-              {duplicate ? (
+              {conflict ? (
+                <div className={s.panel}>
+                  <p role="alert">Changed on another device</p>
+                  <div className={s.row}>
+                    <button
+                      className={s.pill}
+                      disabled={busy || savingLinkedin}
+                      onClick={() => void save(true, undefined, undefined, undefined, true)}
+                    >
+                      Keep mine
+                    </button>
+                    <button
+                      className={s.pill}
+                      disabled={busy || savingLinkedin}
+                      onClick={() => void acceptSaved(conflict)}
+                    >
+                      Use saved
+                    </button>
+                  </div>
+                </div>
+              ) : duplicate ? (
                 <JoinCapture
                   duplicate={duplicate}
                   busy={busy}

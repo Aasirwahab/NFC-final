@@ -1,5 +1,5 @@
-import { sessionDetailsSchema } from '@/lib/schemas/sessions';
-import { apiSend, NetworkError } from '@/lib/http/client';
+import { sessionDetailsSchema, type SessionDetails } from '@/lib/schemas/sessions';
+import { apiGet, apiSend, NetworkError } from '@/lib/http/client';
 import { OFFLINE_OWNER_HEADER } from '@/lib/offline/contract';
 import {
   offlineStore,
@@ -29,6 +29,16 @@ export function storageMessage(error: unknown) {
 export function captureOptions(owner: string) {
   return { timeoutMs: 4000, headers: { [OFFLINE_OWNER_HEADER]: owner } };
 }
+export type CurrentEdit = SessionDetails & { details_revision: number };
+
+export async function readSavedDetails(owner: string, id: string) {
+  const { current } = await apiGet<{ current: CurrentEdit }>(
+    '/api/sessions/' + id,
+    captureOptions(owner),
+  );
+  return current;
+}
+
 export async function createPerson(person: ReturnType<typeof startPerson>) {
   if (navigator.onLine === false) return null;
   try {
@@ -54,6 +64,7 @@ export async function saveCapture(
   expected: number,
   write: Write | null,
   store = offlineStore,
+  replaceExpected = false,
 ) {
   const { owner, id } = input;
   if (!write) {
@@ -74,6 +85,7 @@ export async function saveCapture(
       expected,
       token: write ? token : undefined,
       resume: input.revision !== undefined,
+      ...(replaceExpected ? { replaceExpected } : {}),
     });
   } catch (error) {
     throw new Error(storageMessage(error), { cause: error });

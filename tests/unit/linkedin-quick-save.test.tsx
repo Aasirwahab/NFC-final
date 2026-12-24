@@ -7,6 +7,10 @@ import { DEFAULT_FOLLOWUP_PREFS } from '@/lib/domain/followup-prefs';
 import { reachOptions } from '@/lib/domain/reach-by';
 import { reachTargets } from '@/lib/rep/reach';
 import { offlineStore, type Draft, type DraftInput } from '@/lib/offline/store';
+import { NO_CARD } from '@/lib/capture/card-fields';
+import { apiGet } from '@/lib/http/client';
+import { runSync, SyncFailure } from '@/lib/offline/sync';
+import { OfflineIdb } from '../helpers/offline-idb';
 
 const hooks = vi.hoisted(() => ({
   slots: [] as unknown[],
@@ -71,6 +75,7 @@ vi.mock('@/app/(app)/sessions/[id]/edit/run', () => ({ useRun: () => hooks.run }
 vi.mock('@/lib/http/client', async (original) => ({
   ...(await original<typeof import('@/lib/http/client')>()),
   apiSend: vi.fn(),
+  apiGet: vi.fn(),
 }));
 
 const linkedin = 'https://www.linkedin.com/in/example-badge-413';
@@ -103,6 +108,7 @@ type NodeProps = {
   children?: unknown;
   'aria-label'?: string;
   'aria-current'?: string;
+  value?: string;
   onClick: () => void;
   onChange: (event: { target: { value: string }; nativeEvent: object }) => void;
   onCode: (qr: ReturnType<typeof classifyQr>) => void;
@@ -133,7 +139,9 @@ const change = (tree: ReactElement, label: string, value: string) =>
     nativeEvent: {},
   });
 const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const realPut = offlineStore.putDraft;
 const store = vi.spyOn(offlineStore, 'putDraft');
+const idb = new OfflineIdb();
 
 beforeEach(() => {
   hooks.slots = [];
@@ -164,6 +172,137 @@ afterEach(() => {
 });
 
 describe('Phone capture', () => {
+  it.each(['Keep mine', 'Use saved'])('resolves a rejected phone draft with %s', async (choice) => {
+    vi.stubGlobal('indexedDB', idb.factory);
+    store.mockImplementation(realPut);
+    const lead = { ...person, id: crypto.randomUUID() };
+    const photo = { purpose: 'business_card', blob: new Blob(['fictional photo']) };
+    const current = { details_revision: 4, linkedin_url: other, prospect_company: 'Other Device' };
+    let revision = current.details_revision;
+    const write = vi.fn(async (_draft, pending) => {
+      if (pending.expected !== revision) throw new SyncFailure(409, 'lead_changed');
+      return ++revision;
+    });
+    const sync = () =>
+      runSync({
+        store: offlineStore,
+        transport: {
+          account: async () => lead.owner,
+          create: async () => {},
+          save: write,
+        },
+      });
+    await store({ ...lead, fields: { linkedin_url: linkedin }, photos: [photo] });
+    await sync();
+    const entry = await offlineStore.get(lead.owner, lead.id);
+    expect(entry?.lastError).toBe('lead_changed');
+    vi.mocked(apiGet).mockResolvedValue({ current });
+    const view = () => render(() => PhonePerson({ person: lead, draft: entry }));
+    change(view(), 'Company', 'My Typing');
+    button(view(), 'Topics')!.props.onClick();
+    (button(view(), 'Save') ?? button(view(), 'Next person'))!.props.onClick();
+    await vi.waitFor(() => expect(button(view(), choice)).toBeDefined());
+    expect(find(view(), ({ props }) => props['aria-label'] === 'Company')?.props.value).toBe(
+      'My Typing',
+    );
+    expect(hooks.run.next).not.toHaveBeenCalled();
+    button(view(), choice)!.props.onClick();
+    await vi.waitFor(() => expect(button(view(), choice)).toBeUndefined());
+    const resolved = await offlineStore.get(lead.owner, lead.id);
+    if (choice === 'Use saved') {
+      expect(resolved).toMatchObject({
+        serverRevision: 4,
+        lastError: 'photos_kept',
+        fields: { prospect_company: 'Other Device' },
+      });
+      expect(find(view(), ({ props }) => props['aria-label'] === 'Company')?.props.value).toBe(
+        'Other Device',
+      );
+      await sync();
+      expect(write).toHaveBeenCalledTimes(1);
+    } else {
+      expect(resolved).toMatchObject({
+        serverRevision: 4,
+        state: 'waiting',
+        fields: { prospect_company: 'My Typing' },
+      });
+      expect(resolved?.pending).toBeUndefined();
+      // A third device changed the lead before the queued retry reached the server.
+      revision++;
+      await sync();
+      expect(write.mock.lastCall?.[1]).toMatchObject({
+        expected: 4,
+        fields: { prospect_company: 'My Typing' },
+      });
+      expect((await offlineStore.get(lead.owner, lead.id))?.lastError).toBe('lead_changed');
+    }
+    expect(await resolved?.photos[0]?.blob.text()).toBe('fictional photo');
+    await offlineStore.remove(lead.owner, lead.id, resolved!.revision);
+  });
+
+  it.each([
+    'duplicate_lead',
+    'lead_deleted',
+    'lead_changed',
+    'invalid_request',
+    'capture_expired',
+    'sign_in',
+  ])('does not present a stopped %s draft as saved', (lastError) => {
+    const entry = {
+      ...draft({ ...person, fields: { linkedin_url: linkedin }, photos: [] }),
+      state: lastError === 'sign_in' ? ('waiting' as const) : ('needs_attention' as const),
+      lastError,
+    };
+    const view = () => render(() => PhonePerson({ person, draft: entry }));
+    button(view(), 'Topics')!.props.onClick();
+    expect(status(view())).toBeUndefined();
+    expect(button(view(), 'Next person')).toBeUndefined();
+  });
+
+  it('still shows a synced profile when only its photos are kept', () => {
+    const entry = {
+      ...draft({ ...person, fields: { linkedin_url: linkedin }, photos: [] }),
+      state: 'needs_attention' as const,
+      lastError: 'photos_kept',
+    };
+    const view = () => render(() => PhonePerson({ person, draft: entry }));
+    button(view(), 'Topics')!.props.onClick();
+    expect(status(view())).toBeDefined();
+  });
+
+  it('does not mix a different vCard with the LinkedIn profile just cleared', async () => {
+    const view = () => render(() => PhonePerson({ person }));
+    camera(view()).onCode(classifyQr(linkedin));
+    await settled();
+    button(view(), 'Who')!.props.onClick();
+    change(view(), 'LinkedIn link', '');
+    camera(view()).onCode({
+      kind: 'vcard',
+      card: { ...NO_CARD, name: 'Other Example', email: 'other@example.test' },
+      linkedin: other,
+    });
+    const result = view();
+    expect(find(result, ({ props }) => props['aria-label'] === 'Name')?.props.value).toBe('');
+    expect(find(result, ({ props }) => props['aria-label'] === 'LinkedIn link')?.props.value).toBe(
+      '',
+    );
+    expect(
+      find(result, ({ props }) => String(props.children).includes('different LinkedIn')),
+    ).toBeDefined();
+  });
+
+  it('restores the same saved QR after a clear without another write', async () => {
+    const view = () => render(() => PhonePerson({ person }));
+    camera(view()).onCode(classifyQr(linkedin));
+    await settled();
+    button(view(), 'Who')!.props.onClick();
+    change(view(), 'LinkedIn link', '');
+    camera(view()).onCode(classifyQr(linkedin));
+    await settled();
+    expect(status(view())).toBeDefined();
+    expect(store).toHaveBeenCalledOnce();
+  });
+
   it.each([true, false])(
     'saves one draft with signal=%s, including Retake and Next person',
     async (online) => {

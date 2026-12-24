@@ -223,6 +223,7 @@ export function createOfflineStore(
       token?: string;
       resume?: boolean;
       duplicate?: CaptureDuplicate;
+      replaceExpected?: boolean;
     },
   ) {
     const { owner, id, fields, photos, captured_at, revision } = input;
@@ -233,12 +234,14 @@ export function createOfflineStore(
         const nextRevision = (revision ?? 0) + 1;
         if (
           (receipt === undefined ? revision !== entry?.revision : !!entry) ||
-          (entry && entry.captured_at !== captured_at)
+          (entry && entry.captured_at !== captured_at) ||
+          (operation?.replaceExpected && entry?.lastError !== 'lead_changed')
         ) {
           throw new OfflineStorageError('changed');
         }
         const keepAttention =
           entry?.state === 'needs_attention' &&
+          !operation?.replaceExpected &&
           !['invalid_request', 'photos_kept', 'duplicate_lead', 'capture_match_changed'].includes(
             entry.lastError ?? '',
           );
@@ -254,9 +257,13 @@ export function createOfflineStore(
           lastError: duplicate ? 'duplicate_lead' : keepAttention ? entry.lastError : null,
           attempts: 0,
           nextTry: 0,
-          serverRevision: entry?.serverRevision ?? receipt ?? operation?.expected ?? 0,
+          serverRevision: operation?.replaceExpected
+            ? operation.expected
+            : (entry?.serverRevision ?? receipt ?? operation?.expected ?? 0),
           pending:
-            (entry?.lastError === 'duplicate_lead' || entry?.lastError === 'capture_match_changed'
+            (operation?.replaceExpected ||
+            entry?.lastError === 'duplicate_lead' ||
+            entry?.lastError === 'capture_match_changed'
               ? undefined
               : entry?.pending) ??
             (operation?.token
@@ -299,6 +306,36 @@ export function createOfflineStore(
       store.delete([owner, id]);
       return true;
     });
+  }
+
+  async function acceptSaved(
+    owner: string,
+    id: string,
+    revision: number,
+    serverRevision: number,
+    fields: SessionDetails,
+  ) {
+    const draft = await write(owner, id, (entry, store) => {
+      if (!entry || entry.revision !== revision || entry.lastError !== 'lead_changed')
+        throw new OfflineStorageError('changed');
+      if (!entry.photos.length) {
+        store.delete([owner, id]);
+        return undefined;
+      }
+      const next: Draft = {
+        ...entry,
+        fields,
+        revision: revision + 1,
+        serverRevision,
+        pending: undefined,
+        state: 'needs_attention',
+        lastError: 'photos_kept',
+      };
+      store.put(next);
+      return next;
+    });
+    for (const notify of listeners) notify();
+    return draft;
   }
 
   async function storageStatus(owner: string) {
@@ -351,6 +388,7 @@ export function createOfflineStore(
 
   return {
     putDraft,
+    acceptSaved,
     acknowledged,
     acknowledge(
       owner: string,

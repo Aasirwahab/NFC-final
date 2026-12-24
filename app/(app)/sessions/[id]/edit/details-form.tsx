@@ -1,9 +1,14 @@
 'use client';
 
 import { KeptPhotos } from './kept-photos';
-import { saveCapture } from '@/lib/capture/phone-save';
+import {
+  readSavedDetails,
+  saveCapture,
+  storageMessage,
+  type CurrentEdit,
+} from '@/lib/capture/phone-save';
 import { remember } from '@/lib/capture/phone-owner';
-import type { KeptPhoto } from '@/lib/offline/store';
+import { offlineStore, type KeptPhoto } from '@/lib/offline/store';
 import { EditPage } from './edit-page';
 import Link from 'next/link';
 import { ShareEmail } from './share-email';
@@ -72,7 +77,7 @@ import { CONVERSATION_REQUIRED, hasConversation, publicEventName } from '@/lib/d
 import { unusedCard } from '@/lib/domain/unused-card';
 import { readQrFromPhoto } from '@/lib/browser/qr-photo';
 import { isShortLink } from '@/lib/capture/qr';
-import { grandfatherLinks, type SessionDetails } from '@/lib/schemas/sessions';
+import { grandfatherLinks } from '@/lib/schemas/sessions';
 import { cleanWebsite, NO_CARD } from '@/lib/capture/card-fields';
 import type { NoteFill } from '@/lib/capture/note';
 import {
@@ -134,7 +139,6 @@ import signal from '../../../signal.module.css';
 
 type SaveDestination = 'dashboard' | 'preview';
 type Session = Row<'sessions'>;
-type CurrentEdit = SessionDetails & { details_revision: number };
 
 const QR_TAP_SAVE = 'LinkedIn on this phone. Tap Save.';
 const QR_OFFLINE = 'No signal. LinkedIn is on this phone.';
@@ -445,12 +449,20 @@ function LeadDetailsForm({
   const [saving, setSaving] = useState(false);
   const [quietSave, setQuietSave] = useState(false);
   const busyRef = useRef(false);
-  const qrSave = useRef<{ url: string; sent?: string; waiting?: boolean } | null>(null);
+  const qrSave = useRef<{
+    url: string;
+    replaces?: string;
+    sent?: string;
+    waiting?: boolean;
+  } | null>(null);
+  const hiddenQrSaved = useRef<(() => void) | null>(null);
+  const retakenLinkedin = useRef('');
   const [linkedinNotice, setLinkedinNotice] = useState<string | null>(null);
 
-  const [contactPrompt, setContactPrompt] = useState<{ destination?: SaveDestination } | null>(
-    null,
-  );
+  const [contactPrompt, setContactPrompt] = useState<{
+    destination?: SaveDestination;
+    resolveConflict?: boolean;
+  } | null>(null);
   const [storageUnavailable, setStorageUnavailable] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The last save never reached the server (no signal): the draft stays on this phone and the retry runs here.
@@ -623,6 +635,7 @@ function LeadDetailsForm({
       memorable: current.memorable_info ?? '',
     };
     serverRevision.current = current.details_revision;
+    retakenLinkedin.current = '';
     setName(newer.name);
     setCompany(newer.company);
     setWebsite(newer.website);
@@ -865,7 +878,10 @@ function LeadDetailsForm({
       const filledName = result.fill.name;
       setName((current) => (current.trim() ? current : filledName));
     }
-    if (result.fill.company && !edited?.has('company')) setCompany(result.fill.company);
+    if (result.fill.company && !edited?.has('company')) {
+      const filledCompany = result.fill.company;
+      setCompany((current) => (current.trim() ? current : filledCompany));
+    }
     if (profile.title && !edited?.has('memorable')) {
       setMemorable((m) => withJobTitle(m, profile.title));
     }
@@ -878,6 +894,7 @@ function LeadDetailsForm({
   }
 
   function editLinkedin(value: string) {
+    retakenLinkedin.current = '';
     setLinkedinNotice(null);
     if (qrSave.current) {
       qrSave.current = null;
@@ -1061,12 +1078,12 @@ function LeadDetailsForm({
     joinId?: string,
     ownEmail?: string,
   ) {
-    const departed = () =>
-      !mounted.current ||
+    const closed = () =>
       pageLeft.current ||
       leavingRef.current ||
       (typeof window !== 'undefined' &&
         Boolean((window as { insignarClosing?: boolean }).insignarClosing));
+    const departed = () => !mounted.current || closed();
     if (
       (conflict && !resolveConflict) ||
       (ownEmail && duplicate) ||
@@ -1104,9 +1121,11 @@ function LeadDetailsForm({
     const request = automatic ? qrSave.current : null;
     const captureSave =
       owner && (capturing || !session.details_completed_at || localRevision.current !== undefined);
+    const expected =
+      resolveConflict && conflict ? conflict.current.details_revision : serverRevision.current;
     if ((!invalid || kept.length) && !sentReachable && !allowNoContact) {
       qrSave.current = null;
-      setContactPrompt({ destination });
+      setContactPrompt({ destination, resolveConflict });
       setOffline(null);
       setError(null);
       return;
@@ -1121,7 +1140,9 @@ function LeadDetailsForm({
         currentHasTopic ||
         serverHasTopic ||
         session.card_id ||
-        (baseline.linkedin && !sameValue('linkedin', baseline.linkedin, linkedin))
+        (baseline.linkedin &&
+          !sameValue('linkedin', baseline.linkedin, linkedin) &&
+          !sameValue('linkedin', baseline.linkedin, request.replaces ?? ''))
           ? QR_TAP_SAVE
           : !navigator.onLine && !captureSave
             ? QR_OFFLINE
@@ -1171,15 +1192,17 @@ function LeadDetailsForm({
               photos: kept,
               revision: localRevision.current,
             },
-            serverRevision.current,
+            expected,
             navigator.onLine && !kept.length && !localRevision.current
               ? (id, offline, options) =>
                   apiSend('/api/sessions/' + id, 'PATCH', { ...payload, offline }, options)
               : null,
+            offlineStore,
+            resolveConflict && localRevision.current !== undefined,
           )
         : null;
       if (!captureSave) {
-        const expected_revision = serverRevision.current;
+        const expected_revision = expected;
         const key = JSON.stringify([expected_revision, payload]);
         if (saveOperation.current?.key !== key)
           saveOperation.current = { key, id: crypto.randomUUID() };
@@ -1191,33 +1214,53 @@ function LeadDetailsForm({
         );
         serverRevision.current = saved.details_revision;
         saveOperation.current = null;
-      } else if (!stored) serverRevision.current++;
-      else localRevision.current = stored.revision;
+      } else if (!stored) serverRevision.current = expected + 1;
+      else {
+        localRevision.current = stored.revision;
+        serverRevision.current = stored.serverRevision;
+        if (stored.lastError === 'lead_changed') {
+          qrSave.current = null;
+          const current = await readSavedDetails(stored.owner, stored.id);
+          if (!closed()) {
+            setOffline(null);
+            setConflict({ current, destination, allowNoContact });
+            setEditing(true);
+          }
+          return;
+        }
+      }
 
       outcome = 'ok';
       if (scanReceipt) setScanReceipt((current) => (current === scanReceipt ? undefined : current));
-      if (departed()) return;
+      if (resolveConflict) setConflict(null);
       // A later commit can contain edits made while this PATCH was in flight.
       // Measure those edits against what the server just saved, then send them in order.
-      setOffline(null);
-      setDuplicate(null);
-      setBaseline(sentDraft);
-      setSavedJson(sent);
-      if (ownEmail) {
-        setEmail(ownEmail);
-        setHandoff(false);
-      }
-
       const label = leadTitle({
         prospect_name: name,
         prospect_company: company,
         linkedin_url: linkedin,
       });
-      if (request) {
-        request.sent = sent;
-        if (latest.current.linkedin === request.url) setLinkedinNotice(QR_SAVED);
-        if (capturing) run?.record(session.id, label, stored, sentReachable);
+      const commit = () => {
+        setOffline(null);
+        setDuplicate(null);
+        setBaseline(sentDraft);
+        setSavedJson(sent);
+        if (ownEmail) {
+          setEmail(ownEmail);
+          setHandoff(false);
+        }
+        if (request) {
+          request.sent = sent;
+          if (latest.current.linkedin === request.url && retakenLinkedin.current !== request.url)
+            setLinkedinNotice(QR_SAVED);
+          if (capturing) run?.record(session.id, label, stored, sentReachable);
+        }
+      };
+      if (departed()) {
+        if (request && capturing && !closed()) hiddenQrSaved.current = commit;
+        return;
       }
+      commit();
       if ((!ownEmail && formRef.current !== sent) || (!automatic && qrSave.current)) {
         if (!automatic || (request && qrSave.current !== request))
           setError('Changes are not saved yet. Tap Save.');
@@ -1269,10 +1312,11 @@ function LeadDetailsForm({
           }, 2000);
       }
     } catch (caught) {
-      if (!mounted.current || leavingRef.current) return;
+      if (closed()) return;
       // A fast server rejection can beat the 400 ms draft timer. Preserve edits
       // immediately, but never revive a closing lead or replace newer work.
       if (
+        mounted.current &&
         dirty &&
         mayWriteFailedDraft(
           formRef.current,
@@ -1284,6 +1328,17 @@ function LeadDetailsForm({
         )
       )
         writeDraft(sentDraft, baseline);
+      if (caught instanceof ApiError && caught.status === 409 && caught.code === 'lead_changed') {
+        const current = (caught.data as { current?: CurrentEdit } | undefined)?.current;
+        if (current) {
+          qrSave.current = null;
+          setOffline(null);
+          setConflict({ current, destination, allowNoContact });
+          setEditing(true);
+          return;
+        }
+      }
+      if (!mounted.current) return;
       if (caught instanceof ApiError && caught.code === 'duplicate_lead') {
         qrSave.current = null;
         setDuplicate(captureDuplicate(caught.data));
@@ -1298,16 +1353,6 @@ function LeadDetailsForm({
         setDuplicate(null);
         setError('The matching lead changed. Check the details and save again.');
         return;
-      }
-      if (caught instanceof ApiError && caught.status === 409 && caught.code === 'lead_changed') {
-        const current = (caught.data as { current?: CurrentEdit } | undefined)?.current;
-        if (current) {
-          qrSave.current = null;
-          setOffline(null);
-          setConflict({ current, destination, allowNoContact });
-          setEditing(true);
-          return;
-        }
       }
       if (automatic) {
         if (request && qrSave.current === request && caught instanceof NetworkError) {
@@ -1342,6 +1387,8 @@ function LeadDetailsForm({
   // Start from the committed form, including every reconciled field. Recheck after
   // each answer so edits committed in the same render as the answer are included.
   useEffect(() => {
+    hiddenQrSaved.current?.();
+    hiddenQrSaved.current = null;
     const request = qrSave.current;
     if (!request) return;
     if (busyRef.current) {
@@ -1606,8 +1653,34 @@ function LeadDetailsForm({
         <SpeechRecordingBar recorder={speech} />
       </div>
     ) : null;
-  function acceptNewer(current: CurrentEdit) {
+  async function acceptNewer(current: CurrentEdit) {
+    if (busyRef.current) return;
+    if (owner && localRevision.current !== undefined) {
+      const { details_revision, ...fields } = current;
+      busyRef.current = true;
+      setSaving(true);
+      try {
+        const stored = await offlineStore.acceptSaved(
+          owner,
+          session.id,
+          localRevision.current,
+          details_revision,
+          fields,
+        );
+        localRevision.current = stored?.revision;
+        keep(stored?.photos ?? []);
+      } catch (error) {
+        setError(storageMessage(error));
+        return;
+      } finally {
+        busyRef.current = false;
+        setSaving(false);
+      }
+    }
     applyServerDetails(current);
+    setContactPrompt(null);
+    setError(null);
+    setLinkedinNotice(null);
     flushPendingDraft.current = null;
     clearDraft();
     setConflict(null);
@@ -1646,16 +1719,18 @@ function LeadDetailsForm({
             <button
               type="button"
               className={s.pill}
-              onClick={() => {
-                serverRevision.current = conflict.current.details_revision;
-                setConflict(null);
-                void save(conflict.destination, conflict.allowNoContact, false, true);
-              }}
+              disabled={saving}
+              onClick={() => void save(conflict.destination, conflict.allowNoContact, false, true)}
             >
               Keep mine
             </button>
-            <button type="button" className={s.pill} onClick={() => acceptNewer(conflict.current)}>
-              Use newer
+            <button
+              type="button"
+              className={s.pill}
+              disabled={saving}
+              onClick={() => void acceptNewer(conflict.current)}
+            >
+              Use saved
             </button>
           </div>
         </div>
@@ -1950,8 +2025,12 @@ function LeadDetailsForm({
               latestPhoto.current = null;
               const fields = scanFilled.current;
               for (const key of Object.keys(fields) as ReconciledField[]) {
-                if (key === 'linkedin' && busyRef.current) continue;
-                if (latest.current[key] === fields[key] && !baseline[key]) applyField(key, '');
+                if (latest.current[key] === fields[key] && !baseline[key]) {
+                  const retaken =
+                    key === 'linkedin' && (saving || busyRef.current) ? fields.linkedin : '';
+                  applyField(key, '');
+                  if (retaken) retakenLinkedin.current = retaken;
+                }
               }
               scanFilled.current = {};
               setCardConflicts([]);
@@ -2084,7 +2163,7 @@ function LeadDetailsForm({
             onScan={(card, fromQr, receipt) => {
               // Never overwrite typing: fill what is empty NOW, tick what agrees, ask about the rest.
               if (!mounted.current) return;
-              const now = latest.current;
+              let now = latest.current;
               const result = reconcileCard(
                 {
                   name: now.name,
@@ -2105,11 +2184,18 @@ function LeadDetailsForm({
               }
               if (card.linkedin) {
                 const matched = result.matched.includes('linkedin');
+                const replaces =
+                  fromQr && sameValue('linkedin', baseline.linkedin, retakenLinkedin.current)
+                    ? retakenLinkedin.current
+                    : undefined;
                 if (
                   f.linkedin &&
                   baseline.linkedin &&
+                  !replaces &&
                   !sameValue('linkedin', baseline.linkedin, f.linkedin)
                 ) {
+                  now = { ...now, linkedin: baseline.linkedin };
+                  setLinkedin(baseline.linkedin);
                   result.conflicts.push({
                     field: 'linkedin',
                     typed: now.linkedin.trim(),
@@ -2127,7 +2213,7 @@ function LeadDetailsForm({
                     setLinkedinNotice(QR_SAVED);
                   } else {
                     setLinkedinNotice(null);
-                    qrSave.current = { url: f.linkedin ?? now.linkedin };
+                    qrSave.current = { url: f.linkedin ?? now.linkedin, replaces };
                   }
                 } else if (!matched) {
                   qrSave.current = null;
@@ -2800,7 +2886,12 @@ function LeadDetailsForm({
             Add phone or email
           </button>
           <ShowQr label="Show my QR" variant="secondary" />
-          <button className={s.pill} onClick={() => void save(contactPrompt?.destination, true)}>
+          <button
+            className={s.pill}
+            onClick={() =>
+              void save(contactPrompt?.destination, true, false, contactPrompt?.resolveConflict)
+            }
+          >
             Save anyway
           </button>
         </Sheet>
