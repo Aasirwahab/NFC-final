@@ -37,7 +37,7 @@ type Run = {
   count: number;
   showSummary: () => void;
   undo: () => void;
-  notice: { id: string; name: string; phone?: boolean } | null;
+  notice: { id: string; name: string; phone?: boolean; photosKept?: boolean } | null;
   revisiting: boolean;
   refresh: () => void;
   busy: boolean;
@@ -134,12 +134,22 @@ export function CaptureRun({
         sessionStorage.setItem(key + ':people', JSON.stringify(people.current));
       } catch {}
       lastDraft.current = draft ?? null;
-      notify(draft ? { id: target, name, phone: true } : { id: target, name });
+      notify(
+        draft
+          ? {
+              id: target,
+              name,
+              phone: true,
+              ...(draft.lastError === 'photos_kept' ? { photosKept: true } : {}),
+            }
+          : { id: target, name },
+      );
     },
     [key],
   );
   useEffect(() => {
     if (!notice?.phone || !lastDraft.current) return;
+    const { id, name, photosKept } = notice;
     const draft = lastDraft.current;
     let active = true;
     async function update() {
@@ -148,20 +158,17 @@ export function CaptureRun({
           offlineStore.acknowledged(owner, draft.id),
           offlineStore.get(owner, draft.id),
         ]);
-        if (
-          !active ||
-          (ack?.revision !== draft.revision &&
-            !(local?.revision === draft.revision && local.lastError === 'photos_kept'))
-        )
+        if (!active) return;
+        const reachable = people.current.find((person) => person.id === id)?.reachable;
+        if (local?.lastError === 'photos_kept' && local.revision >= draft.revision) {
+          if (!photosKept || local.revision !== draft.revision)
+            record(draft.id, name, local, reachable || !!local.joinedTo, local.joinedTo);
           return;
-        const joinedId = ack?.joinedTo ?? local?.joinedTo;
-        record(
-          draft.id,
-          notice!.name,
-          null,
-          joinedId ? true : people.current.find((person) => person.id === draft.id)?.reachable,
-          joinedId,
-        );
+        }
+        if (local?.photos.length || (ack?.revision !== draft.revision && !(photosKept && !local)))
+          return;
+        const joinedId = ack?.joinedTo ?? draft.joinedTo;
+        record(draft.id, name, null, reachable || !!joinedId, joinedId);
       } catch {}
     }
     void update();
@@ -182,7 +189,7 @@ export function CaptureRun({
     working.current = true;
     setBusy(true);
     try {
-      const saved = fromSummary ? null : lastDraft.current;
+      const saved = fromSummary || lastDraft.current?.joinedTo ? null : lastDraft.current;
       const draft = person.phone ? await offlineStore.get(owner, person.id) : undefined;
       if (!draft && !saved && !loader.current) {
         // The standalone offline shell has no Next router.

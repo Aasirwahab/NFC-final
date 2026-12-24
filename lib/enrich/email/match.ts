@@ -1,7 +1,58 @@
 import { z } from 'zod';
 
-const genericDomains =
-  /(?:^|\.)(?:gmail\.com|hotmail\.com|outlook\.com|yahoo\.com|icloud\.com|proton\.me|linkedin\.com|facebook\.com|instagram\.com|linktr\.ee|wixsite\.com|wordpress\.com|github\.io|vercel\.app|netlify\.app|google\.com)$/;
+// Match the host itself and its subdomains. Regional mailbox brands also use country suffixes.
+const sharedHosts = [
+  'gmail.com',
+  'googlemail.com',
+  'icloud.com',
+  'me.com',
+  'mac.com',
+  'proton.me',
+  'protonmail.com',
+  'protonmail.ch',
+  'pm.me',
+  'yandex.com',
+  'yandex.ru',
+  'mail.ru',
+  'qq.com',
+  '163.com',
+  'tuta.com',
+  'tutanota.com',
+  'fastmail.com',
+  'hey.com',
+  'mailinator.com',
+  'guerrillamail.com',
+  'yopmail.com',
+  '10minutemail.com',
+  'linkedin.com',
+  'facebook.com',
+  'instagram.com',
+  'linktr.ee',
+  'lnkd.in',
+  'wixsite.com',
+  'wordpress.com',
+  'blogspot.com',
+  'github.io',
+  'vercel.app',
+  'netlify.app',
+  'myshopify.com',
+  'webflow.io',
+  'squarespace.com',
+  'notion.site',
+  'google.com',
+  'carrd.co',
+  'weebly.com',
+];
+const regionalMail =
+  /(?:^|\.)(?:hotmail|outlook|live|msn|yahoo|ymail|rocketmail|aol|gmx|zoho|zohomail)\.(?:(?:co|com)\.[a-z]{2}|com|net|eu|[a-z]{2})$/;
+
+function sharedDomain(host: string) {
+  return (
+    regionalMail.test(host) ||
+    sharedHosts.some((suffix) => host === suffix || host.endsWith('.' + suffix))
+  );
+}
+
 const dnsName = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const role =
   /^(?:admin|billing|careers|contact|enquiries|hello|help|hr|info|jobs|mail|marketing|office|press|reception|recruiting|sales|security|staff|support|team|webmaster)$/;
@@ -32,7 +83,7 @@ export function companyDomain(website: string | null | undefined) {
       url.password ||
       url.port ||
       !dnsName.test(domain) ||
-      genericDomains.test(domain) ||
+      sharedDomain(domain) ||
       /^(?:co|com|org|net|gov|ac)\.[a-z]{2}$/.test(domain)
     )
       return null;
@@ -47,7 +98,8 @@ export function matchedEmail(value: unknown, name: string, domain: string): stri
   if (!parsed.success) return null;
   const email = parsed.data.toLowerCase();
   const [local, host] = email.split('@');
-  if (!local || host !== domain || !/^[a-z][a-z._-]*$/.test(local)) return null;
+  if (!local || host !== domain || sharedDomain(host) || !/^[a-z][a-z._-]*$/.test(local))
+    return null;
   const compact = (part: string) => part.replace(/[^a-z]/g, '');
   if (role.test(compact(local))) return null;
   const parts = nameKey(name)?.split(' ').map(compact);

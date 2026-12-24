@@ -189,6 +189,12 @@ const SEEDS: Seed[] = [
     sql: (x) =>
       `insert into public.email_finder_budget (user_id, day, calls) values (${q(x.u)}, current_date, 1)`,
   },
+  {
+    table: 'email_finder_suppressions',
+    sql: (x) =>
+      `insert into public.email_finder_suppressions (user_id, identity_hash)
+       values (${q(x.u)}, encode(sha256(convert_to('fixture-${x.n}', 'UTF8')), 'hex'))`,
+  },
   // Global, staff-only tables: no owner column, no policy; the API roles must see nothing.
   {
     table: 'early_access_requests',

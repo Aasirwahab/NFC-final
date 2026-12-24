@@ -9,8 +9,8 @@ afterAll(async () => {
   await db?.close();
 });
 
-async function lead(email: string | null = null) {
-  const { userId } = await seedFixture(db, { cards: 0 });
+async function lead(email: string | null = null, owner?: string) {
+  const userId = owner ?? (await seedFixture(db, { cards: 0 })).userId;
   const id = crypto.randomUUID();
   await db.query('select create_rep_lead($1,$2,now())', [id, userId]);
   await db.query(
@@ -59,7 +59,10 @@ it('enforces a per-rep daily cap and checks erasure and lease at reservation', a
       ])
     ).rows[0]?.name;
   expect(await reserve(2)).toBeNull();
-  for (let call = 0; call < 30; call++) expect(await reserve()).toBe('Sarah Lee');
+  await db.query(
+    "insert into email_finder_budget values ($1, (clock_timestamp() at time zone 'UTC')::date, 30)",
+    [pending.userId],
+  );
   expect(await reserve()).toBe('');
   await db.query('update sessions set erasure_requested_at = now() where id=$1', [pending.id]);
   expect(await reserve()).toBeNull();
@@ -165,4 +168,155 @@ it('supersedes the older job when the rep confirms an edited identity', async ()
       ])
     ).rows,
   ).toEqual([{ name: null }]);
+});
+
+it('suppresses the rejected identity across leads for the same rep, even after deleting the lead', async () => {
+  const first = await lead();
+  const same = await lead(null, first.userId);
+  const other = await lead();
+  await first.enqueue();
+  await same.enqueue();
+  const job = await first.claim();
+  const otherJob = await same.claim();
+  await db.query("select finish_email_finder($1,$2,$3,1,'sarah.lee@acme.test',now())", [
+    first.id,
+    first.userId,
+    job,
+  ]);
+  await db.query('select review_found_email($1,$2,$3,false)', [first.id, first.userId, job]);
+  await db.query('delete from sessions where id=$1', [first.id]);
+  const later = await lead(null, first.userId);
+  expect(await later.enqueue()).toBe(false);
+  expect(
+    (
+      await db.query('select reserve_email_finder($1,$2,$3,1) as name', [
+        same.id,
+        same.userId,
+        otherJob,
+      ])
+    ).rows,
+  ).toEqual([{ name: null }]);
+  expect(
+    (
+      await db.query(
+        "select finish_email_finder($1,$2,$3,1,'sarah.lee@acme.test',now()) as stored",
+        [same.id, same.userId, otherJob],
+      )
+    ).rows,
+  ).toEqual([{ stored: false }]);
+  expect(await other.enqueue()).toBe(true);
+  expect(
+    (
+      await db.query('select identity_hash from email_finder_suppressions where user_id=$1', [
+        first.userId,
+      ])
+    ).rows,
+  ).toEqual([{ identity_hash: expect.stringMatching(/^[a-f0-9]{64}$/) }]);
+  await db.query('delete from sessions where user_id=$1', [first.userId]);
+  await db.query('delete from events where user_id=$1', [first.userId]);
+  await db.query('delete from auth.users where id=$1', [first.userId]);
+  expect(
+    (await db.query('select 1 from email_finder_suppressions where user_id=$1', [first.userId]))
+      .rows,
+  ).toEqual([]);
+});
+
+it('clears stale suggestions through the service writer and denies authenticated session writes', async () => {
+  const pending = await lead();
+  expect(
+    (
+      await db.query(
+        "select has_table_privilege('authenticated', 'public.sessions', 'UPDATE') as allowed",
+      )
+    ).rows,
+  ).toEqual([{ allowed: false }]);
+  await pending.enqueue();
+  await db.transaction(async (tx) => {
+    await tx.exec('set local role service_role');
+    await tx.query("update sessions set prospect_name='Changed Name' where id=$1", [pending.id]);
+  });
+  expect(
+    (await db.query('select 1 from lead_email_finder where session_id=$1', [pending.id])).rows,
+  ).toEqual([]);
+});
+
+it('reuses the allowance for a retry on the same job and can enqueue again after a fault', async () => {
+  const pending = await lead();
+  await pending.enqueue();
+  const job = await pending.claim();
+  await db.query('select reserve_email_finder($1,$2,$3,1)', [pending.id, pending.userId, job]);
+  await db.query('update jobs set attempts=2 where id=$1', [job]);
+  await db.query('select reserve_email_finder($1,$2,$3,2)', [pending.id, pending.userId, job]);
+  expect
+    .soft(
+      (await db.query('select calls from email_finder_budget where user_id=$1', [pending.userId]))
+        .rows,
+    )
+    .toEqual([{ calls: 1 }]);
+  await db.query("update jobs set status='dead' where id=$1", [job]);
+  expect(await pending.enqueue()).toBe(true);
+  const nextJob = (
+    await db.query<{ id: string }>(
+      "update jobs set status='running', attempts=1 where session_id=$1 and status='queued' returning id",
+      [pending.id],
+    )
+  ).rows[0]!.id;
+  await db.query('select reserve_email_finder($1,$2,$3,1)', [pending.id, pending.userId, nextJob]);
+  expect(
+    (await db.query('select calls from email_finder_budget where user_id=$1', [pending.userId]))
+      .rows,
+  ).toEqual([{ calls: 1 }]);
+});
+
+it('requires explicit stored profile confirmation and rechecks it before paid work', async () => {
+  const pending = await lead();
+  const link = 'https://www.linkedin.com/in/sarah-example';
+  await db.query('update sessions set linkedin_url=$2 where id=$1', [pending.id, link]);
+  await db.query(
+    "insert into lead_profile(session_id,user_id,url,profile_name,status) values ($1,$2,$3,'Sarah Lee','done')",
+    [pending.id, pending.userId, link],
+  );
+  const queue =
+    "select enqueue_email_finder($1,$2,1,'Sarah Lee','https://acme.test','sarah lee','acme.test',true) as queued";
+  const scope = [pending.id, pending.userId];
+  expect((await db.query(queue, scope)).rows).toEqual([{ queued: false }]);
+  await db.query('update lead_profile set finder_confirmation=$2 where session_id=$1', [
+    pending.id,
+    JSON.stringify(['Sarah Lee', 'https://acme.test', link]),
+  ]);
+  expect((await db.query(queue, scope)).rows).toEqual([{ queued: true }]);
+  const job = await pending.claim();
+  await db.query('select remove_lead_profile($1,$2)', scope);
+  expect(
+    (await db.query('select reserve_email_finder($1,$2,$3,1) as name', [...scope, job])).rows,
+  ).toEqual([{ name: null }]);
+  expect(
+    (
+      await db.query('select finder_confirmation from lead_profile where session_id=$1', [
+        pending.id,
+      ])
+    ).rows,
+  ).toEqual([{ finder_confirmation: null }]);
+});
+
+it('lets the rep confirm a different identity on the same lead after rejecting a suggestion', async () => {
+  const pending = await lead();
+  await pending.enqueue();
+  const job = await pending.claim();
+  const scope = [pending.id, pending.userId, job];
+  await db.query("select finish_email_finder($1,$2,$3,1,'sarah.lee@acme.test',now())", scope);
+  await db.query('select review_found_email($1,$2,$3,false)', scope);
+  await db.query("update sessions set prospect_name='Sarah Day', details_revision=2 where id=$1", [
+    pending.id,
+  ]);
+  expect(
+    (
+      await db.query(
+        "select enqueue_email_finder($1,$2,2,'Sarah Day','https://acme.test','sarah day','acme.test') as queued",
+        scope.slice(0, 2),
+      )
+    ).rows,
+  ).toEqual([{ queued: true }]);
+  const original = await lead(null, pending.userId);
+  expect(await original.enqueue()).toBe(false);
 });

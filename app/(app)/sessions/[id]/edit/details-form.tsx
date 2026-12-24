@@ -73,7 +73,6 @@ import { unusedCard } from '@/lib/domain/unused-card';
 import { readQrFromPhoto } from '@/lib/browser/qr-photo';
 import { isShortLink } from '@/lib/capture/qr';
 import { grandfatherLinks, type SessionDetails } from '@/lib/schemas/sessions';
-import { companyDomain, nameKey } from '@/lib/enrich/email/match';
 import { cleanWebsite, NO_CARD } from '@/lib/capture/card-fields';
 import type { NoteFill } from '@/lib/capture/note';
 import {
@@ -232,9 +231,8 @@ function LeadDetailsForm({
   const lookupEnabled = canLookUp && online;
   const serverRevision = useRef(session.details_revision ?? 0);
   const [handoff, setHandoff] = useState(false);
-  const confirmedProfile = useRef<{ url: string; name: string | null; company: string } | null>(
-    null,
-  );
+  const sharedEmail = useRef<string | null>(null);
+  const [scanReceipt, setScanReceipt] = useState<string>();
   const [duplicate, setDuplicate] = useState<CaptureDuplicate | null>(null);
   const saveOperation = useRef<{ key: string; id: string } | null>(null);
   const [conflict, setConflict] = useState<{
@@ -1045,6 +1043,7 @@ function LeadDetailsForm({
       Boolean((window as { insignarClosing?: boolean }).insignarClosing);
     if (
       (conflict && !resolveConflict) ||
+      (ownEmail && duplicate) ||
       busyRef.current ||
       (typeof window !== 'undefined' && departed())
     )
@@ -1057,26 +1056,13 @@ function LeadDetailsForm({
       note: memorable,
       topic: customProblems,
     });
-    const scannedName = nameKey(cardSnap.name);
-    const scannedDomain = companyDomain(cardSnap.website);
-    const finderCard =
-      scannedName &&
-      scannedName === nameKey(name) &&
-      scannedDomain &&
-      scannedDomain === companyDomain(website) &&
-      !cardSnap.email;
-    const pick = confirmedProfile.current;
-    const finderProfile =
-      pick &&
-      pick.url === classifyLink(linkedin)?.value &&
-      pick.name === nameKey(name) &&
-      pick.company === company.trim().toLowerCase();
     const payload = {
-      ...(finderProfile ? { finder_profile: true as const } : {}),
-      ...(finderCard ? { finder_card: true as const } : {}),
+      ...(scanReceipt ? { scan_receipt: scanReceipt } : {}),
       ...(capturing && owner ? { capture_run: true as const } : {}),
       ...(joinId ? { join_capture: joinId } : {}),
-      ...(ownEmail ? { capture_email_shared: true as const } : {}),
+      ...(ownEmail || (sharedEmail.current && sharedEmail.current === sentDraft.email)
+        ? { capture_email_shared: true as const }
+        : {}),
       prospect_name: name,
       prospect_company: company,
       prospect_website: website,
@@ -1156,7 +1142,7 @@ function LeadDetailsForm({
               revision: localRevision.current,
             },
             serverRevision.current,
-            navigator.onLine && !ownEmail && !kept.length && !localRevision.current
+            navigator.onLine && !kept.length && !localRevision.current
               ? (id, offline, options) =>
                   apiSend('/api/sessions/' + id, 'PATCH', { ...payload, offline }, options)
               : null,
@@ -1269,6 +1255,11 @@ function LeadDetailsForm({
       if (caught instanceof ApiError && caught.code === 'duplicate_lead') {
         qrSave.current = null;
         setDuplicate(captureDuplicate(caught.data));
+        if (ownEmail) {
+          sharedEmail.current = ownEmail;
+          setEmail(ownEmail);
+          setHandoff(false);
+        }
         return;
       }
       if (caught instanceof ApiError && caught.code === 'capture_match_changed') {
@@ -1592,7 +1583,7 @@ function LeadDetailsForm({
   }
   return (
     <div data-reach-host className={s.root}>
-      {handoff && (
+      {handoff && !duplicate && (
         <ShareEmail
           initial={email}
           busy={saving}
@@ -1857,7 +1848,7 @@ function LeadDetailsForm({
           {capturing && run && owner && (
             <button
               className={s.pill}
-              disabled={saving}
+              disabled={saving || !!duplicate}
               onClick={() => {
                 speech.cancel();
                 qrSave.current = null;
@@ -1893,6 +1884,7 @@ function LeadDetailsForm({
               scanFilled.current = {};
               setCardConflicts([]);
               setCardSnap({});
+              setScanReceipt(undefined);
               check(false);
             }}
             onType={() => setSheet('type')}
@@ -1991,14 +1983,6 @@ function LeadDetailsForm({
                     timeoutMs={LINKEDIN_LOOKUP_TIMEOUT_MS}
                     retryInline={!canSearchAgain}
                     onPick={(url) => {
-                      const link = classifyLink(url);
-                      if (link?.kind === 'linkedin') {
-                        confirmedProfile.current = {
-                          url: link.value,
-                          name: nameKey(name),
-                          company: company.trim().toLowerCase(),
-                        };
-                      }
                       editLinkedin(url);
                       advance();
                     }}
@@ -2025,7 +2009,7 @@ function LeadDetailsForm({
               scanEdits.current = new Set();
             }}
             timingsEnabled={timingsEnabled}
-            onScan={(card, fromQr) => {
+            onScan={(card, fromQr, receipt) => {
               // Never overwrite typing: fill what is empty NOW, tick what agrees, ask about the rest.
               if (!mounted.current) return;
               const now = latest.current;
@@ -2070,6 +2054,7 @@ function LeadDetailsForm({
                 setMemorable((m) => withJobTitle(m, card.title));
               }
               setCardSnap(card);
+              setScanReceipt(receipt);
               setCardNames({ name: card.name, name_latin: card.name_latin });
               // The romanisation belongs to the card's name, so keep it only when that name went in.
               const scanned =
@@ -2218,7 +2203,12 @@ function LeadDetailsForm({
           {run?.notice && (
             <div className={s.notice} role="status">
               <span>
-                Saved #{run.count} · {run.notice.phone ? 'On this phone' : 'Sent'}
+                Saved #{run.count} ·{' '}
+                {run.notice.photosKept
+                  ? 'Photos still on phone'
+                  : run.notice.phone
+                    ? 'On this phone'
+                    : 'Sent'}
               </span>{' '}
               ·{' '}
               <button
@@ -2939,7 +2929,7 @@ function CardScan({
   linkedinNotice: string | null;
   onManual: (id: 'email' | 'linkedin' | 'phone') => void;
   confirm: (url: string) => void;
-  onScan: (card: ScanFields, fromQr?: boolean) => void;
+  onScan: (card: ScanFields, fromQr?: boolean, receipt?: string) => void;
 }) {
   const [retry, setRetry] = useState<File | null>(null);
   const [isProfile, setIsProfile] = useState(false);
@@ -3069,13 +3059,13 @@ function CardScan({
         return;
       }
       timing?.step('upload_wait');
-      const read = await apiUpload<ScanFields>(
-        profile ? '/api/capture/card?source=profile' : '/api/capture/card',
-        blob,
-        {
-          timeoutMs: CARD_UPLOAD_TIMEOUT_MS,
-        },
-      );
+      const params = new URLSearchParams({ session_id: sessionId });
+      if (profile) params.set('source', 'profile');
+      const { scan_receipt: receipt, ...read } = await apiUpload<
+        ScanFields & { scan_receipt?: string }
+      >('/api/capture/card?' + params, blob, {
+        timeoutMs: CARD_UPLOAD_TIMEOUT_MS,
+      });
       timing?.endStep();
       if (stale()) return;
       // A plain link in a QR is only a website to offer; the photo may still be a whole card.
@@ -3094,7 +3084,7 @@ function CardScan({
       outcome = found > 0 ? 'ok' : 'empty';
       if (found > 0) {
         setRetry(null);
-        onScan(card);
+        onScan(card, false, receipt);
       }
       setMessage(
         found > 0

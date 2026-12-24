@@ -1,7 +1,6 @@
 'use client';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { companyDomain, nameKey } from '@/lib/enrich/email/match';
 import { hasContact, leadSaveError } from '@/lib/capture/lead-validation';
 import { createPerson, saveCapture, type startPerson } from '@/lib/capture/phone-save';
 import { offlineStore, type Draft, type DraftFields, type KeptPhoto } from '@/lib/offline/store';
@@ -53,7 +52,6 @@ export function PhonePerson({
     [error, show] = useState('');
   const [moved, setMoved] = useState(false);
   if (topics && !moved) setMoved(true);
-  const [cardIdentity, setCardIdentity] = useState<{ name: string; domain: string } | null>(null);
   const cameraPhoto = useRef<Blob | null>(null);
   const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {
@@ -76,9 +74,6 @@ export function PhonePerson({
     if (qr.kind === 'linkedin') set((f) => ({ ...f, linkedin_url: f.linkedin_url || qr.url }));
     if (qr.kind === 'vcard') {
       const c = qr.card;
-      const name = nameKey(c.name);
-      const domain = companyDomain(c.website);
-      if (!c.email && name && domain) setCardIdentity({ name, domain });
       set((f) => ({
         ...f,
         prospect_name: f.prospect_name || c.name,
@@ -102,7 +97,7 @@ export function PhonePerson({
     }
   }
   async function save(allow = false, joinId?: string, ownEmail?: string) {
-    if (busy || run.busy) return;
+    if (busy || run.busy || (ownEmail && duplicate)) return;
     const contactEmail = ownEmail ?? email;
     const invalid = leadSaveError({
       name,
@@ -121,22 +116,16 @@ export function PhonePerson({
     ask(false);
     wait(true);
     try {
-      const matchesCard =
-        cardIdentity &&
-        cardIdentity.name === nameKey(name) &&
-        cardIdentity.domain === companyDomain(fields.prospect_website);
       const current = draftVersion.current;
       const payload = {
         ...fields,
         prospect_email: contactEmail,
         ...(ownEmail ? { capture_email_shared: true as const } : {}),
         capture_run: true as const,
-        ...(matchesCard ? { finder_card: true as const } : {}),
         join_capture: joinId,
       };
       const input = { ...person, fields: payload, photos, revision: current?.revision };
       const canWrite =
-        !ownEmail &&
         !current &&
         !person.eventId &&
         !photos.length &&
@@ -163,11 +152,20 @@ export function PhonePerson({
         e instanceof ApiError && e.code === 'duplicate_lead' ? captureDuplicate(e.data) : null;
       if (match) {
         setDuplicate(match);
+        if (ownEmail) {
+          setHandoff(false);
+          set((f) => ({ ...f, prospect_email: ownEmail, capture_email_shared: true }));
+        }
         try {
           const local = await offlineStore.putDraft(
             {
               ...person,
-              fields: { ...fields, capture_run: true },
+              fields: {
+                ...fields,
+                prospect_email: contactEmail,
+                ...(ownEmail ? { capture_email_shared: true } : {}),
+                capture_run: true,
+              },
               photos,
               revision: draftVersion.current?.revision,
             },
@@ -196,6 +194,7 @@ export function PhonePerson({
       | 'problems'
       | 'finder_card'
       | 'finder_profile'
+      | 'scan_receipt'
       | 'capture_run'
       | 'capture_email_shared'
       | 'join_capture'
@@ -207,7 +206,7 @@ export function PhonePerson({
       [key]: value,
       ...(key === 'prospect_email' ? { capture_email_shared: undefined } : {}),
       ...(['prospect_name', 'prospect_website', 'prospect_company', 'linkedin_url'].includes(key)
-        ? { finder_card: undefined }
+        ? { scan_receipt: undefined }
         : {}),
     }));
   }
@@ -217,6 +216,7 @@ export function PhonePerson({
       | 'problems'
       | 'finder_card'
       | 'finder_profile'
+      | 'scan_receipt'
       | 'capture_run'
       | 'capture_email_shared'
       | 'join_capture'
@@ -234,7 +234,7 @@ export function PhonePerson({
   }
   return (
     <div className={s.root}>
-      {handoff && (
+      {handoff && !duplicate && (
         <ShareEmail
           initial={email}
           busy={busy}
@@ -345,6 +345,7 @@ export function PhonePerson({
           </div>
           <button
             className={s.pill}
+            disabled={!!duplicate}
             onClick={() => {
               show('');
               setHandoff(true);
@@ -413,8 +414,13 @@ export function PhonePerson({
                 <p role="alert">{error || run.error}</p>
               ) : run.notice ? (
                 <div className={s.notice} role="status">
-                  Saved #{run.count} · {run.notice.phone ? 'On this phone' : 'Sent'} ·{' '}
-                  <button onClick={run.undo}>Undo</button>
+                  Saved #{run.count} ·{' '}
+                  {run.notice.photosKept
+                    ? 'Photos still on phone'
+                    : run.notice.phone
+                      ? 'On this phone'
+                      : 'Sent'}{' '}
+                  · <button onClick={run.undo}>Undo</button>
                 </div>
               ) : photos.length > 0 ? (
                 <small role="status">

@@ -486,6 +486,20 @@ export type Database = {
           },
         ];
       };
+      email_finder_suppressions: {
+        Row: { user_id: string; identity_hash: string };
+        Insert: { user_id: string; identity_hash: string };
+        Update: { user_id?: string; identity_hash?: string };
+        Relationships: [
+          {
+            foreignKeyName: 'email_finder_suppressions_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       erased_booking_uids: {
         Row: {
           uid_hash: string;
@@ -943,6 +957,8 @@ export type Database = {
           email: string | null;
           provider: string | null;
           checked_at: string | null;
+          budget_day: string | null;
+          requires_profile_confirmation: boolean;
         };
         Insert: {
           session_id: string;
@@ -954,6 +970,8 @@ export type Database = {
           email?: string | null;
           provider?: string | null;
           checked_at?: string | null;
+          budget_day?: string | null;
+          requires_profile_confirmation?: boolean;
         };
         Update: {
           session_id?: string;
@@ -965,6 +983,8 @@ export type Database = {
           email?: string | null;
           provider?: string | null;
           checked_at?: string | null;
+          budget_day?: string | null;
+          requires_profile_confirmation?: boolean;
         };
         Relationships: [
           {
@@ -999,6 +1019,7 @@ export type Database = {
           removed_urls: string[];
           status: string;
           profile_name: string | null;
+          finder_confirmation: Json | null;
           facts: Json;
           evidence: string | null;
           cost_usd: number;
@@ -1014,6 +1035,7 @@ export type Database = {
           removed_urls?: string[];
           status?: string;
           profile_name?: string | null;
+          finder_confirmation?: Json | null;
           facts?: Json;
           evidence?: string | null;
           cost_usd?: number;
@@ -1029,6 +1051,7 @@ export type Database = {
           removed_urls?: string[];
           status?: string;
           profile_name?: string | null;
+          finder_confirmation?: Json | null;
           facts?: Json;
           evidence?: string | null;
           cost_usd?: number;
@@ -1791,7 +1814,12 @@ export type Database = {
           p_website: string;
           p_name_key: string;
           p_domain: string;
+          p_require_profile?: boolean;
         };
+        Returns: boolean;
+      };
+      email_finder_suppressed: {
+        Args: { p_user_id: string; p_name_key: string; p_domain: string };
         Returns: boolean;
       };
       reserve_email_finder: {

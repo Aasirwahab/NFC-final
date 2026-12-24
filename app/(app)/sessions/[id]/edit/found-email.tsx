@@ -39,7 +39,7 @@ export function FoundEmail({ id }: { id: string }) {
     setError('');
     try {
       await apiSend(path, 'POST', { jobId: suggestion.jobId, use });
-      setSuggestion(use ? { ...suggestion, status: 'accepted' } : { status: 'none' });
+      setSuggestion(use ? { ...suggestion, status: 'accepted' } : null);
     } catch {
       setError('Could not update. Try again.');
     } finally {
@@ -66,6 +66,8 @@ export function FoundEmail({ id }: { id: string }) {
 
   if (!suggestion) return null;
   if (suggestion.status === 'looking') return <p role="status">Looking for a work email…</p>;
+  if (suggestion.status === 'unavailable')
+    return <p role="status">Work email lookup unavailable</p>;
   if (!('email' in suggestion)) return <p role="status">None found</p>;
   return (
     <div className="grid min-w-0 gap-2">

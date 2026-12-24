@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ remove: vi.fn(), requeue: vi.fn(), on: vi.fn() }));
 
+vi.mock('@/lib/enrich/email/store', () => ({ emailFinderOn: () => false }));
+vi.mock('@/lib/jobs/kick', () => ({ kickWorkers: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/auth/approval', () => ({ repMayUseApp: async () => true }));
 vi.mock('@/lib/db/server', () => ({ getRep: async () => ({ userId: 'u1', email: 'a@b.co' }) }));

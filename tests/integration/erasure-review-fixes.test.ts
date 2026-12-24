@@ -585,6 +585,7 @@ describe('write guards', () => {
       'cards_guard_screen_issuance',
       'cards_guard_single_use',
       'cards_record_screen_issuance',
+      'clear_finder_profile_confirmation', // BEFORE trigger clears a field on NEW
       'clear_stale_found_email', // AFTER trigger under the caller's session write
       'clear_capture_email_consent', // BEFORE trigger updates only NEW under the session write
       'mark_permanent_session_removal', // AFTER trigger writes only an ID marker under the session row change

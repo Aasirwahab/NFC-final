@@ -130,3 +130,47 @@ it('offers a duplicate when the phone reads a previously synced photo-only captu
       .rows,
   ).toEqual([{ result: { joinedId: known } }]);
 });
+
+it.each([
+  { linkedin_url: 'https://www.linkedin.com/company/example' },
+  { linkedin_url: '' },
+  { linkedin_url: 'https://www.linkedin.com/in/example/details' },
+  { prospect_email: ' ' },
+  { prospect_phone: 'ext. 12' },
+])('offers nothing for a shared weak key %j', async (key) => {
+  const { userId } = await seedFixture(db, { cards: 0 });
+  const one = await start(userId);
+  const two = await start(userId);
+  await save(one, userId, { prospect_name: 'Person One', ...key });
+  expect(await save(two, userId, { prospect_name: 'Person Two', ...key })).toHaveProperty(
+    'session',
+  );
+});
+
+it('offers a match when a previously named lead gets its first contact key', async () => {
+  const { userId } = await seedFixture(db, { cards: 0 });
+  const existing = await start(userId);
+  const named = await start(userId);
+  const details = { prospect_name: 'Sam Day', prospect_email: 'sam@acme.test' };
+  await save(existing, userId, details);
+  await save(named, userId, { prospect_name: 'Sam' });
+  const token = crypto.randomUUID();
+  const args = [named, userId, JSON.stringify(details), token, null];
+  const query = 'select save_captured_details($1,$2,$3,false,1,$4,$5) as result';
+  expect((await db.query(query, args)).rows).toEqual([
+    { result: { duplicate: { id: existing, name: 'Sam Day' } } },
+  ]);
+  args[4] = existing;
+  expect((await db.query(query, args)).rows).toEqual([{ result: { joinedId: existing } }]);
+});
+
+it('offers nothing if more than one live lead has the contact key', async () => {
+  const { userId } = await seedFixture(db, { cards: 0 });
+  const known = await start(userId);
+  const legacy = await start(userId);
+  const source = await start(userId);
+  const details = { prospect_name: 'Sam Day', prospect_email: 'sam@acme.test' };
+  await save(known, userId, details);
+  await db.query("update sessions set prospect_email='sam@acme.test' where id=$1", [legacy]);
+  expect(await save(source, userId, details)).toHaveProperty('session');
+});

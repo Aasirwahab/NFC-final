@@ -38,10 +38,10 @@ export const GET = withRep(async (rep, _request, context: Context) => {
   if ((data?.status === 'found' || data?.status === 'accepted') && data.email && data.job_id) {
     suggestion = { status: data.status, email: data.email, jobId: data.job_id };
   } else if (data?.status === 'queued') {
-    suggestion = {
-      status: ['queued', 'running'].includes(data.jobs?.status ?? '') ? 'looking' : 'none',
-    };
-  } else if (data?.status === 'none' || data?.status === 'removed') {
+    if (data.jobs?.status === 'dead') suggestion = { status: 'unavailable' };
+    else if (data.jobs?.status === 'queued' || data.jobs?.status === 'running')
+      suggestion = { status: 'looking' };
+  } else if (data?.status === 'none') {
     suggestion = { status: 'none' };
   }
   return json({ suggestion }, { headers: { 'Cache-Control': 'no-store' } });

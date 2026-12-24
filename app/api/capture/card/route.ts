@@ -8,6 +8,9 @@ import {
   readProfileScan,
   readWithFallback,
 } from '@/lib/capture/card';
+import { isUuid } from '@/lib/domain/ids';
+import { emailFinderOn } from '@/lib/enrich/email/store';
+import { issueScanReceipt } from '@/lib/enrich/email/scan-receipt';
 import { isJpeg } from '@/lib/profile/photo';
 import { checkRateLimit } from '@/lib/security/rate-limit';
 import type { RepIdentity } from '@/lib/db/server';
@@ -48,16 +51,20 @@ async function scanCard(rep: RepIdentity, request: Request) {
 
   timer?.step('vision');
   try {
-    const reader =
-      new URL(request.url).searchParams.get('source') === 'profile' ? readProfileScan : readCard;
+    const params = new URL(request.url).searchParams;
+    const profile = params.get('source') === 'profile';
+    const sessionId = params.get('session_id');
+    const reader = profile ? readProfileScan : readCard;
     const fallback = visionModel('fallback');
-    if (fallback) {
-      const answer = await readWithFallback(reader, bytes, vision, fallback);
-      timer?.model(answer.id);
-      return json(answer.fields);
-    }
-    timer?.model(vision.id);
-    return json(await reader({ model: vision.model, jpeg: bytes }));
+    const answer = fallback
+      ? await readWithFallback(reader, bytes, vision, fallback)
+      : { id: vision.id, fields: await reader({ model: vision.model, jpeg: bytes }) };
+    timer?.model(answer.id);
+    const scan_receipt =
+      !profile && sessionId && isUuid(sessionId) && !answer.fields.email && emailFinderOn()
+        ? issueScanReceipt(rep.userId, sessionId, answer.fields)
+        : undefined;
+    return json({ ...answer.fields, scan_receipt });
   } catch (error) {
     if (error instanceof CardReaderUnavailableError) return fail('scan_unavailable', 502);
     throw error;

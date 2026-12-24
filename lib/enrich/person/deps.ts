@@ -188,7 +188,7 @@ export async function confirmLeadProfileName(
       .maybeSingle(),
     db
       .from('sessions')
-      .select('prospect_name, linkedin_url')
+      .select('prospect_name, prospect_website, linkedin_url')
       .eq('id', sessionId)
       .eq('user_id', userId)
       .eq('status', 'active')
@@ -212,10 +212,31 @@ export async function confirmLeadProfileName(
     .eq('linkedin_url', session.linkedin_url)
     .eq('status', 'active')
     .is('erasure_requested_at', null)
-    .select('id, prospect_name, prospect_website, details_revision');
+    .select('id, prospect_name, prospect_website, details_revision, linkedin_url');
   if (uError) throw new Error(`profile confirm failed: ${uError.code}`);
-  if (!updated?.[0]) return 'changed';
-  onConfirmed?.(updated[0]);
+  const confirmed = updated?.[0];
+  if (!confirmed) return 'changed';
+  if (onConfirmed && confirmed.prospect_website === session.prospect_website && row.profile_name) {
+    const { data: saved, error: confirmationError } = await db
+      .from('lead_profile')
+      .update({
+        finder_confirmation: [
+          confirmed.prospect_name,
+          confirmed.prospect_website,
+          confirmed.linkedin_url,
+        ],
+      })
+      .eq('session_id', sessionId)
+      .eq('user_id', userId)
+      .eq('status', 'done')
+      .eq('url', row.url)
+      .eq('profile_name', row.profile_name)
+      .select('session_id')
+      .maybeSingle();
+    if (confirmationError) {
+      console.error(JSON.stringify({ event: 'email_finder_confirmation_failed', sessionId }));
+    } else if (saved) onConfirmed(confirmed);
+  }
   return { confirmed: name };
 }
 

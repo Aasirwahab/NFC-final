@@ -1,5 +1,6 @@
 export type FinderSuggestion =
-  { status: 'looking' | 'none' } | { status: 'found' | 'accepted'; email: string; jobId: string };
+  | { status: 'looking' | 'none' | 'unavailable' }
+  | { status: 'found' | 'accepted'; email: string; jobId: string };
 
 /** Opens a draft for the rep to send, including the source and a way to object. */
 export function foundEmailDraft(email: string) {

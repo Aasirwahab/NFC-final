@@ -23,7 +23,7 @@ export const POST = withRep(async (rep, request, context: { params: Promise<{ id
   const queueFinder: NonNullable<Parameters<typeof confirmLeadProfileName>[2]> = (confirmed) => {
     after(async () => {
       try {
-        if (await enqueueEmailFinder(rep.userId, confirmed)) await kickWorkers();
+        if (await enqueueEmailFinder(rep.userId, confirmed, true)) await kickWorkers();
       } catch {
         console.error(JSON.stringify({ event: 'email_finder_enqueue_failed', sessionId: id }));
       }

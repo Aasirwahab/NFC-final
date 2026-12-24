@@ -192,3 +192,26 @@ describe('fast card scans', () => {
     await response;
   });
 });
+
+it('issues a short-lived receipt after reading a card with a name and company website', async () => {
+  Object.assign(mocks.env, {
+    EMAIL_FINDER_ENABLED: true,
+    ANYMAIL_FINDER_API_KEY: 'dummy',
+    WORKER_SECRET: 'made-up-key-only-for-local-tests',
+  });
+  try {
+    mocks.generateText.mockResolvedValue({
+      output: { ...NO_CARD, name: 'Ada Example', website: 'example.test' },
+    });
+    expect(
+      await (await call(JPEG, '?session_id=11111111-1111-4111-8111-111111111111')).json(),
+    ).toHaveProperty('scan_receipt', expect.any(String));
+    expect(
+      await (
+        await call(JPEG, '?source=profile&session_id=11111111-1111-4111-8111-111111111111')
+      ).json(),
+    ).not.toHaveProperty('scan_receipt');
+  } finally {
+    Object.assign(mocks.env, { EMAIL_FINDER_ENABLED: false });
+  }
+});

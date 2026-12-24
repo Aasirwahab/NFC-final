@@ -182,7 +182,11 @@ it('waits for both local steps before uploading an unrecognised QR photo', async
   expect(apiUpload).not.toHaveBeenCalled();
   shrinking.resolve(photo);
   await scan;
-  expect(apiUpload).toHaveBeenCalledWith('/api/capture/card', photo, expect.any(Object));
+  expect(apiUpload).toHaveBeenCalledWith(
+    '/api/capture/card?session_id=fictional-scan',
+    photo,
+    expect.any(Object),
+  );
 });
 
 it('keeps the sequential path with the setting off', async () => {

@@ -30,18 +30,29 @@ alter table public.joined_lead_captures enable row level security;
 revoke all on public.joined_lead_captures from public, anon, authenticated;
 grant select, insert on public.joined_lead_captures to service_role;
 
+-- Compare only keys that are specific enough to identify one person.
+create function public.capture_contact_keys(p_email text, p_phone text, p_linkedin text)
+returns text[] language sql immutable set search_path = public, pg_temp as $$
+  select array_remove(array[
+    case when email ~ '^[a-z0-9_%+''-]+(\.[a-z0-9_%+''-]+)*@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$'
+      and split_part(split_part(email, '@', 1), '+', 1)
+        !~ '^(admin|billing|careers|contact|enquiries|hello|help|hr|info|jobs|mail|marketing|office|press|reception|recruiting|sales|security|staff|support|team|webmaster)$'
+      then 'email:' || email end,
+    case when phone ~ '^\+[1-9][0-9]{6,14}$' then 'phone:' || phone end,
+    'profile:' || substring(lower(btrim(p_linkedin)) from
+      '^https://(?:[a-z0-9-]+\.)*linkedin\.com/in/([a-z0-9][a-z0-9_-]*)/?(?:[?#][^[:space:]]*)?$')
+  ], null)
+  from (select nullif(btrim(lower(p_email)), '') as email,
+    regexp_replace(p_phone, '[ ().-]', '', 'g') as phone) keys;
+$$;
+
 create function public.same_capture_contact(p_lead public.sessions, p_details jsonb)
 returns boolean language sql immutable set search_path = public, pg_temp as $$
-  select coalesce(
-    lower(p_details->>'prospect_email') in (lower(p_lead.prospect_email), lower(p_lead.prospect_submitted_email))
-    or nullif(regexp_replace(p_details->>'prospect_phone', '[^+0-9]', '', 'g'), '') in (
-      nullif(regexp_replace(p_lead.prospect_phone, '[^+0-9]', '', 'g'), ''),
-      nullif(regexp_replace(p_lead.prospect_submitted_phone, '[^+0-9]', '', 'g'), '')
-    )
-    or regexp_replace(lower(p_details->>'linkedin_url'), '^https?://([^/]+\.)?linkedin\.com/in/([^/?#]+).*$','\2')
-     = regexp_replace(lower(p_lead.linkedin_url), '^https?://([^/]+\.)?linkedin\.com/in/([^/?#]+).*$','\2'),
-    false
-  );
+  select public.capture_contact_keys(p_details->>'prospect_email', p_details->>'prospect_phone',
+    p_details->>'linkedin_url') && (
+      public.capture_contact_keys(p_lead.prospect_email, p_lead.prospect_phone, p_lead.linkedin_url) ||
+      public.capture_contact_keys(p_lead.prospect_submitted_email, p_lead.prospect_submitted_phone, null)
+    );
 $$;
 
 create function public.save_captured_details(
@@ -52,7 +63,7 @@ declare
   source public.sessions;
   target public.sessions;
   saved public.sessions;
-  match_id uuid;
+  matches uuid[];
   v_joined_id uuid;
   merged jsonb := p_details - 'capture_email_shared';
   shared_email boolean := coalesce(p_details->>'capture_email_shared' = 'true', false)
@@ -85,23 +96,24 @@ begin
   -- already synced a blank lead by the time the rep can read its contact text.
   if source.details_revision = p_expected_revision and source.card_id is null
      and source.followup_sent_at is null and source.followup_outcome is null
-     and source.first_viewed_at is null and source.details_completed_at is null
-     and source.prospect_name is null and source.prospect_email is null
-     and source.prospect_phone is null and source.linkedin_url is null
-     and source.prospect_submitted_email is null and source.prospect_submitted_phone is null then
-    select s.id into match_id from public.sessions s
+     and source.first_viewed_at is null
+     and nullif(btrim(source.prospect_email), '') is null
+     and nullif(btrim(source.prospect_phone), '') is null
+     and nullif(btrim(source.linkedin_url), '') is null
+     and nullif(btrim(source.prospect_submitted_email), '') is null
+     and nullif(btrim(source.prospect_submitted_phone), '') is null then
+    select array(select s.id from public.sessions s
       where s.user_id = p_user_id and s.id <> p_session_id and s.status = 'active'
         and s.erasure_requested_at is null
         and public.same_capture_contact(s,p_details)
         and (s.card_id is null or exists (
           select 1 from public.cards c where c.id = s.card_id and not c.prospect_details_removed
         ))
-      order by (s.id = p_join) desc nulls last, (s.followup_sent_at is not null) desc,
-        s.registered_at, s.id limit 1;
-    if match_id is not null then
-      perform public.lock_session_tree(match_id);
+      limit 2) into matches;
+    if cardinality(matches) = 1 then
+      perform public.lock_session_tree(matches[1]);
       select * into target from public.sessions s
-        where s.id = match_id and s.user_id = p_user_id and s.status = 'active'
+        where s.id = matches[1] and s.user_id = p_user_id and s.status = 'active'
           and s.erasure_requested_at is null and public.same_capture_contact(s,p_details)
           and (s.card_id is null or exists (
             select 1 from public.cards c where c.id = s.card_id and not c.prospect_details_removed
@@ -174,7 +186,9 @@ begin
   return jsonb_build_object('joinedId', target.id);
 end $$;
 
-revoke execute on function public.same_capture_contact(public.sessions,jsonb),
+revoke execute on function public.capture_contact_keys(text,text,text),
+  public.same_capture_contact(public.sessions,jsonb),
   public.save_captured_details(uuid,uuid,jsonb,boolean,integer,uuid,uuid) from public,anon,authenticated;
-grant execute on function public.same_capture_contact(public.sessions,jsonb),
+grant execute on function public.capture_contact_keys(text,text,text),
+  public.same_capture_contact(public.sessions,jsonb),
   public.save_captured_details(uuid,uuid,jsonb,boolean,integer,uuid,uuid) to service_role;

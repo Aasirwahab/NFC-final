@@ -2,8 +2,10 @@ import type { CaptureDuplicate } from '@/lib/capture/duplicate';
 import type { SessionDetails } from '@/lib/schemas/sessions';
 
 export type DraftFields = Partial<SessionDetails> & {
+  // Older pending saves can still contain these flags. The server ignores them.
   finder_card?: true;
   finder_profile?: true;
+  scan_receipt?: string;
   capture_run?: true;
   capture_email_shared?: true;
   join_capture?: string;

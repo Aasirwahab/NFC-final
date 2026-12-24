@@ -16,7 +16,7 @@ import {
 } from '@/lib/schemas/sessions';
 import { CONVERSATION_REQUIRED, hasConversation } from '@/lib/domain/pitch';
 import { isUuid } from '@/lib/domain/ids';
-import { companyDomain, nameKey } from '@/lib/enrich/email/match';
+import { validScanReceipt } from '@/lib/enrich/email/scan-receipt';
 import { emailFinderOn, enqueueEmailFinder } from '@/lib/enrich/email/store';
 import { personEnrichOn } from '@/lib/enrich/person/flag';
 import type { RepIdentity } from '@/lib/db/server';
@@ -108,8 +108,7 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
     .object({
       offline: z.unknown().optional(),
       edit: revisionedSave.optional(),
-      finder_card: z.literal(true).optional(),
-      finder_profile: z.literal(true).optional(),
+      scan_receipt: z.unknown().optional(),
       capture_run: z.literal(true).optional(),
       join_capture: z.uuid().optional(),
       capture_email_shared: z.literal(true).optional(),
@@ -128,6 +127,7 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
   if (envelope.data.join_capture && (!offline || !envelope.data.capture_run))
     return fail('invalid_request', 422);
   const operation = offline ?? edit;
+  const joining = offline && envelope.data.join_capture;
   const parsed = sessionDetailsSchema.safeParse(body);
   let details = parsed.success ? parsed.data : null;
   const db = serviceClient();
@@ -172,7 +172,8 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
       .is('erasure_requested_at', null)
       .maybeSingle();
     if (liveError) throw new Error(`session lookup failed: ${liveError.message}`);
-    if (!live) return missingSession(db, id, rep.userId);
+    // A committed join removes the source. Its save token is checked by the writer.
+    if (!live && !joining) return missingSession(db, id, rep.userId);
 
     // Replays and conflicts go straight to the locked RPC without spending
     // another enrichment allowance. The RPC still validates the live revision.
@@ -209,9 +210,10 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
       }
     }
     if (
-      !operation ||
-      (live.details_revision === operation.expected_revision &&
-        (edit || operation.expected_revision !== 0 || !live.details_completed_at))
+      live &&
+      (!operation ||
+        (live.details_revision === operation.expected_revision &&
+          (edit || operation.expected_revision !== 0 || !live.details_completed_at)))
     ) {
       // A denial still saves the details and lets the page fall back to its template.
       timer?.step('budget');
@@ -293,37 +295,46 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
     throw new Error(`save_session_details failed: ${error.message}`);
   }
 
-  const { finder_card: cardConfirmed, finder_profile: profileConfirmed } = envelope.data;
-  if (emailFinderOn() && (cardConfirmed || (profileConfirmed && details.linkedin_url))) {
-    after(async () => {
-      try {
-        if (joinedId) {
-          const { data: target, error: readError } = await db
-            .from('sessions')
-            .select('id, details_revision, prospect_name, prospect_website, linkedin_url')
-            .eq('id', joinedId)
-            .eq('user_id', rep.userId)
-            .eq('status', 'active')
-            .is('erasure_requested_at', null)
-            .maybeSingle();
-          if (readError) throw new Error('Could not check joined lead');
-          if (
-            !target ||
-            nameKey(target.prospect_name) !== nameKey(details.prospect_name) ||
-            companyDomain(target.prospect_website) !== companyDomain(details.prospect_website) ||
-            (!cardConfirmed && target.linkedin_url !== details.linkedin_url)
-          )
+  if (emailFinderOn()) {
+    const receipt = envelope.data.scan_receipt;
+    const confirmsScan = (lead: {
+      prospect_name: string | null;
+      prospect_website: string | null;
+    }) =>
+      typeof receipt === 'string' &&
+      validScanReceipt(receipt, rep.userId, id, {
+        name: lead.prospect_name,
+        website: lead.prospect_website,
+      });
+    const cardConfirmed = confirmsScan(details);
+    if (cardConfirmed || session?.linkedin_url) {
+      after(async () => {
+        try {
+          if (joinedId) {
+            const { data: target, error: readError } = await db
+              .from('sessions')
+              .select('id, details_revision, prospect_name, prospect_website')
+              .eq('id', joinedId)
+              .eq('user_id', rep.userId)
+              .eq('status', 'active')
+              .is('erasure_requested_at', null)
+              .maybeSingle();
+            if (readError) throw new Error('Could not check joined lead');
+            if (target && confirmsScan(target) && (await enqueueEmailFinder(rep.userId, target)))
+              await kickWorkers();
             return;
-          if (await enqueueEmailFinder(rep.userId, target)) await kickWorkers();
-          return;
+          }
+          if (!session) return;
+          const requireProfile = !cardConfirmed || !confirmsScan(session);
+          if (requireProfile && !session.linkedin_url) return;
+          if (await enqueueEmailFinder(rep.userId, session, requireProfile)) await kickWorkers();
+        } catch {
+          console.error(
+            JSON.stringify({ event: 'email_finder_enqueue_failed', sessionId: joinedId ?? id }),
+          );
         }
-        if (session && (await enqueueEmailFinder(rep.userId, session))) await kickWorkers();
-      } catch {
-        console.error(
-          JSON.stringify({ event: 'email_finder_enqueue_failed', sessionId: joinedId ?? id }),
-        );
-      }
-    });
+      });
+    }
   }
   if (joinedId && offline) {
     if (enqueue) kickEnrichmentAfterResponse(joinedId);

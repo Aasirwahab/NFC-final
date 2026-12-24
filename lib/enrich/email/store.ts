@@ -2,19 +2,21 @@ import 'server-only';
 import { serviceClient } from '@/lib/db/service';
 import { env } from '@/lib/env';
 import type { Job } from '@/lib/jobs/types';
+import type { Row } from '@/lib/db/types';
 import { companyDomain, matchedEmail, nameKey } from './match';
 import { createEmailFinderHandler, FINDER_CACHE_MS, findWithAnymail } from './finder';
 
 export const emailFinderOn = () => env.EMAIL_FINDER_ENABLED && Boolean(env.ANYMAIL_FINDER_API_KEY);
 
+type FinderSession = Pick<
+  Row<'sessions'>,
+  'id' | 'details_revision' | 'prospect_name' | 'prospect_website'
+>;
+
 export async function enqueueEmailFinder(
   userId: string,
-  session: {
-    id: string;
-    details_revision: number;
-    prospect_name: string | null;
-    prospect_website: string | null;
-  },
+  session: FinderSession,
+  requireProfile = false,
 ) {
   if (!emailFinderOn()) return false;
   const name = nameKey(session.prospect_name);
@@ -28,6 +30,7 @@ export async function enqueueEmailFinder(
     p_website: session.prospect_website,
     p_name_key: name,
     p_domain: domain,
+    p_require_profile: requireProfile,
   });
   if (error) throw new Error('Could not queue work email lookup');
   return data;
@@ -52,9 +55,18 @@ export function productionEmailFinder(job: Job, key: string) {
         .eq('status', 'queued')
         .maybeSingle();
       if (error) throw new Error('Could not read finder job');
-      return data?.name_key && data.domain ? { name: data.name_key, domain: data.domain } : null;
+      return data?.name_key && data.domain && companyDomain(data.domain) === data.domain
+        ? { name: data.name_key, domain: data.domain }
+        : null;
     },
     async cached({ name, domain }) {
+      const suppression = await db.rpc('email_finder_suppressed', {
+        p_user_id: job.user_id,
+        p_name_key: name,
+        p_domain: domain,
+      });
+      if (suppression.error) throw new Error('Could not check finder suppression');
+      if (suppression.data) return 'suppressed';
       const { data, error } = await db
         .from('lead_email_finder')
         .select('email, checked_at, status')

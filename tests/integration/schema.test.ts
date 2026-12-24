@@ -42,6 +42,7 @@ describe('migrations', () => {
       'deleted_session_markers',
       'early_access_requests',
       'email_finder_budget',
+      'email_finder_suppressions',
       'erased_booking_uids',
       'event_digests',
       'events',

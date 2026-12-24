@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   rep: vi.fn(),
 }));
 
+vi.mock('@/lib/enrich/email/store', () => ({ emailFinderOn: () => false }));
+vi.mock('@/lib/jobs/kick', () => ({ kickWorkers: vi.fn() }));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/auth/approval', () => ({ repMayUseApp: async () => true }));
 vi.mock('@/lib/db/server', () => ({ getRep: mocks.rep }));
