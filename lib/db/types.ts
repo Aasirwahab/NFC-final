@@ -4,7 +4,7 @@
  * Run `npm run db:types` after changing anything in supabase/migrations/.
  * CI fails if this file is out of date with the migrations.
  *
- * Generated from 33 tables by scripts/gen-types.ts.
+ * Generated from 34 tables by scripts/gen-types.ts.
  */
 
 export type Json = string | number | boolean | null | { [key: string]: Json } | Json[];
@@ -1212,6 +1212,53 @@ export type Database = {
             columns: ['session_id'];
             isOneToOne: false;
             referencedRelation: 'sessions';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      rep_setup: {
+        Row: {
+          user_id: string;
+          step: number;
+          finished_at: string | null;
+          practice: string;
+          site_url: string | null;
+          site_status: string | null;
+          site_started_at: string | null;
+          site_drafts: Json | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          step?: number;
+          finished_at?: string | null;
+          practice?: string;
+          site_url?: string | null;
+          site_status?: string | null;
+          site_started_at?: string | null;
+          site_drafts?: Json | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          step?: number;
+          finished_at?: string | null;
+          practice?: string;
+          site_url?: string | null;
+          site_status?: string | null;
+          site_started_at?: string | null;
+          site_drafts?: Json | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'rep_setup_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: true;
+            referencedRelation: 'users';
             referencedColumns: ['id'];
           },
         ];

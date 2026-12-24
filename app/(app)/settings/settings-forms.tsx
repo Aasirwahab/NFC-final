@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState, useEffect, useId, useRef, useState } from 'react';
+import { useActionState, useEffect, useRef, useState } from 'react';
 import { useFormStatus } from 'react-dom';
 import { ProspectContactForm } from '@/components/prospect-contact-form';
 import {
@@ -35,7 +35,6 @@ import { apiSend, dailyLimitMessage } from '@/lib/http/client';
 import { Field, Input, Textarea } from '@/components/ui/field';
 import { PhotoUpload } from './photo-upload';
 import {
-  saveBusinessAction,
   saveContactFormAction,
   deletePlaybookAction,
   dismissUnansweredAction,
@@ -52,7 +51,7 @@ import {
  * resets a form once its action finishes, so without this a failed save wiped the
  * fields. Each form reads `kept(state, name, fallback)` for its defaults.
  */
-function useSettingsAction(
+export function useSettingsAction(
   action: (previous: SettingsState, formData: FormData) => Promise<SettingsState>,
 ) {
   return useActionState(async (previous: SettingsState, formData: FormData) => {
@@ -69,7 +68,7 @@ function kept(state: SettingsState, name: string, fallback: string): string {
   return state.values?.[name] ?? fallback;
 }
 
-function SaveButton({
+export function SaveButton({
   label = 'Save',
   full = false,
   className,
@@ -91,7 +90,7 @@ function SaveButton({
   );
 }
 
-function Status({ state }: { state: SettingsState }) {
+export function Status({ state }: { state: SettingsState }) {
   if (state.error) {
     return (
       <p className="bg-crit-bg text-crit rounded-lg px-3 py-2.5 text-sm font-medium" role="alert">
@@ -161,16 +160,16 @@ function DeviceTimezone({ current }: { current: string }) {
   return <input ref={field} type="hidden" name="timezone" defaultValue={current} />;
 }
 
+/** My profile: what most reps change, in two short cards with one Save. The rest is under More. */
 export function ProfileForm({
   profile,
   business,
+  website,
+  children,
 }: {
-  business: {
-    company_name: string;
-    tagline: string | null;
-    website: string | null;
-    services: string[];
-  } | null;
+  business: { company_name: string } | null;
+  /** The saved website, or the one given in setup before there was a company. */
+  website: string;
   profile: {
     full_name: string;
     title: string | null;
@@ -183,163 +182,88 @@ export function ProfileForm({
     language: string;
     timezone: string;
   } | null;
+  /** More that saves nothing itself: the card preview and the public check. */
+  children?: React.ReactNode;
 }) {
   const [state, action] = useSettingsAction(saveProfileAction);
-  const [businessState, businessAction] = useSettingsAction(saveBusinessAction);
-  const form = useId();
-  const businessForm = useId();
+  const input = (name: string, fallback: string | null | undefined) => ({
+    id: name,
+    name,
+    defaultValue: kept(state, name, fallback ?? ''),
+  });
 
   return (
-    <div className={signal.signalScreen}>
+    <>
       <div className={signal.settingsFormCard}>
         <PhotoUpload name={profile?.full_name ?? ''} photoUrl={profile?.photo_url ?? null} />
       </div>
-      <Panel title="About you" headingHidden>
-        <Field label="Full name" htmlFor="full_name">
-          <Input
-            id="full_name"
-            name="full_name"
-            form={form}
-            defaultValue={kept(state, 'full_name', profile?.full_name ?? '')}
-            required
-          />
-        </Field>
-
-        <Field label="Job title" htmlFor="title">
-          <Input
-            id="title"
-            name="title"
-            form={form}
-            defaultValue={kept(state, 'title', profile?.title ?? '')}
-          />
-        </Field>
-        <Field label="Company" htmlFor="company_name">
-          <Input
-            id="company_name"
-            name="company_name"
-            form={businessForm}
-            defaultValue={kept(businessState, 'company_name', business?.company_name ?? '')}
-            required
-          />
-        </Field>
-        <Field label="Tagline" htmlFor="tagline">
-          <Input
-            id="tagline"
-            name="tagline"
-            form={businessForm}
-            defaultValue={kept(businessState, 'tagline', business?.tagline ?? '')}
-          />
-        </Field>
-        <Field
-          label="What you do"
-          htmlFor="services"
-          hint="One per line. The first three show on their page."
-        >
-          <Textarea
-            id="services"
-            name="services"
-            form={businessForm}
-            rows={4}
-            defaultValue={kept(businessState, 'services', (business?.services ?? []).join('\n'))}
-          />
-        </Field>
-        <Field label="Short bio" htmlFor="bio">
-          <Textarea
-            id="bio"
-            name="bio"
-            form={form}
-            rows={3}
-            defaultValue={kept(state, 'bio', profile?.bio ?? '')}
-          />
-        </Field>
-      </Panel>
-      <Panel title="Links and contact" headingHidden>
-        <Field label="LinkedIn" htmlFor="linkedin_url">
-          <Input
-            id="linkedin_url"
-            name="linkedin_url"
-            form={form}
-            type="url"
-            defaultValue={kept(state, 'linkedin_url', profile?.linkedin_url ?? '')}
-          />
-        </Field>
-
-        <Field label="Website" htmlFor="website">
-          <Input
-            id="website"
-            name="website"
-            type="url"
-            form={businessForm}
-            defaultValue={kept(businessState, 'website', business?.website ?? '')}
-          />
-        </Field>
-        <Field
-          label="Booking link"
-          hint={
-            profile?.booking_url && !parseBookingUrl(profile.booking_url)
-              ? 'Your saved link is not a valid https link, so booking is off. Replace it to turn booking on.'
-              : undefined
-          }
-          htmlFor="booking_url"
-        >
-          <Input
-            id="booking_url"
-            name="booking_url"
-            form={form}
-            inputMode="url"
-            defaultValue={kept(state, 'booking_url', profile?.booking_url ?? '')}
-          />
-        </Field>
-
-        <Field label="Phone" htmlFor="phone">
-          <Input
-            id="phone"
-            name="phone"
-            form={form}
-            type="tel"
-            defaultValue={kept(state, 'phone', profile?.phone ?? '')}
-          />
-        </Field>
-
-        <Field label="Email for your contact card" htmlFor="contact_email">
-          <Input
-            id="contact_email"
-            name="contact_email"
-            form={form}
-            type="email"
-            autoComplete="email"
-            defaultValue={kept(state, 'contact_email', profile?.contact_email ?? '')}
-          />
-        </Field>
-
-        <HowItWorks>
-          Leave a contact field blank to hide it. Phone also follows your Follow-up settings.
-        </HowItWorks>
-      </Panel>
-      <Panel title="Language" headingHidden>
-        <Field label="Page language" htmlFor="language">
-          <select
-            id="language"
-            name="language"
-            form={form}
-            defaultValue={kept(state, 'language', profile?.language ?? 'en-GB')}
-            className="border-line bg-surface text-ink focus:border-accent focus:ring-accent/20 h-12 w-full rounded-lg border px-3 text-base focus:ring-2 focus:outline-none"
-          >
-            <option value="en-GB">English (UK)</option>
-            <option value="en-US">English (US)</option>
-          </select>
-        </Field>
-      </Panel>
-      <form id={form} action={action} className={signal.signalScreen}>
+      <form action={action} className={signal.signalScreen}>
         <DeviceTimezone current={profile?.timezone ?? 'UTC'} />
+        <Panel title="About you" headingHidden>
+          <Field label="Full name" htmlFor="full_name">
+            <Input {...input('full_name', profile?.full_name)} autoComplete="name" required />
+          </Field>
+          <Field label="Job title" htmlFor="title">
+            <Input {...input('title', profile?.title)} autoComplete="organization-title" />
+          </Field>
+          <Field label="Company" htmlFor="company_name">
+            <Input {...input('company_name', business?.company_name)} autoComplete="organization" />
+          </Field>
+        </Panel>
+        <Panel title="Links and contact" headingHidden>
+          <Field
+            label="Booking link"
+            hint={
+              profile?.booking_url && !parseBookingUrl(profile.booking_url)
+                ? 'Your saved link is not a valid https link, so booking is off. Replace it to turn booking on.'
+                : undefined
+            }
+            htmlFor="booking_url"
+          >
+            <Input {...input('booking_url', profile?.booking_url)} inputMode="url" />
+          </Field>
+          <Field label="LinkedIn" htmlFor="linkedin_url">
+            <Input {...input('linkedin_url', profile?.linkedin_url)} type="url" />
+          </Field>
+          <Field label="Website" htmlFor="website">
+            <Input {...input('website', website)} type="url" />
+          </Field>
+          <Field label="Phone" htmlFor="phone">
+            <Input {...input('phone', profile?.phone)} type="tel" />
+          </Field>
+          <Field label="Email for your contact card" htmlFor="contact_email">
+            <Input
+              {...input('contact_email', profile?.contact_email)}
+              type="email"
+              autoComplete="email"
+            />
+          </Field>
+          <HowItWorks>
+            Leave a contact field blank to hide it. Phone also follows your Follow-up settings.
+          </HowItWorks>
+        </Panel>
+        <details className={signal.folded}>
+          <summary>More</summary>
+          <div className={`${signal.foldedBody} grid gap-4`}>
+            <Field label="Short bio" htmlFor="bio">
+              <Textarea {...input('bio', profile?.bio)} rows={3} />
+            </Field>
+            <Field label="Page language" htmlFor="language">
+              <select
+                {...input('language', profile?.language ?? 'en-GB')}
+                className="border-line bg-surface text-ink focus:border-accent focus:ring-accent/20 h-12 w-full rounded-lg border px-3 text-base focus:ring-2 focus:outline-none"
+              >
+                <option value="en-GB">English (UK)</option>
+                <option value="en-US">English (US)</option>
+              </select>
+            </Field>
+            {children}
+          </div>
+        </details>
         <Status state={state} />
-        <SaveButton label="Save profile" />
+        <SaveButton label="Save" full />
       </form>
-      <form id={businessForm} action={businessAction} className={signal.signalScreen}>
-        <Status state={businessState} />
-        <SaveButton label="Save business" />
-      </form>
-    </div>
+    </>
   );
 }
 
@@ -754,78 +678,14 @@ export function ContactFormEditor({ config, first }: { config: ContactForm; firs
 }
 
 const TOPICS = [
-  { value: 'services', label: 'Services', hint: 'What you sell, in your own words.' },
-  { value: 'pricing', label: 'Pricing', hint: 'Only what you are happy for a chatbot to repeat.' },
-  { value: 'faq', label: 'Common questions', hint: 'The five things everyone asks.' },
-  { value: 'timeline', label: 'Timeline', hint: 'How long setup and delivery usually take.' },
-  { value: 'proof', label: 'Proof or examples', hint: 'Real examples and results you can share.' },
-  { value: 'about', label: 'About', hint: 'Who you are and who you work with.' },
-  {
-    value: 'niche',
-    label: 'Niche knowledge',
-    hint: 'The domain detail a generic tool cannot fake.',
-  },
+  { value: 'services', label: 'Services' },
+  { value: 'pricing', label: 'Pricing' },
+  { value: 'faq', label: 'Common questions' },
+  { value: 'timeline', label: 'Timeline' },
+  { value: 'proof', label: 'Proof or examples' },
+  { value: 'about', label: 'About' },
+  { value: 'niche', label: 'Niche knowledge' },
 ] as const;
-
-export function KnowledgeForm({
-  entries,
-  topics,
-}: {
-  entries: Record<string, string>;
-  topics: readonly (typeof TOPICS)[number]['value'][];
-}) {
-  return (
-    <Panel
-      title="Knowledge base"
-      // §6: the spec is explicit that a markdown editor here kills adoption.
-      hint="Plain text, no formatting. This is what the chatbot is allowed to answer from — and only this."
-    >
-      {TOPICS.filter((topic) => topics.includes(topic.value)).map((topic) => (
-        <KnowledgeTopic
-          key={topic.value}
-          topic={topic.value}
-          label={topic.label}
-          hint={topic.hint}
-          value={entries[topic.value] ?? ''}
-        />
-      ))}
-    </Panel>
-  );
-}
-
-function KnowledgeTopic({
-  topic,
-  label,
-  hint,
-  value,
-}: {
-  topic: string;
-  label: string;
-  hint: string;
-  value: string;
-}) {
-  const [state, action] = useSettingsAction(saveKnowledgeAction);
-
-  return (
-    <form action={action} className="border-line-soft border-t pt-4 first:border-t-0 first:pt-0">
-      <input type="hidden" name="topic" value={topic} />
-      <Field label={label} hint={hint} htmlFor={`kb-${topic}`}>
-        <Textarea
-          key={value}
-          id={`kb-${topic}`}
-          name="content"
-          rows={4}
-          maxLength={20_000}
-          defaultValue={kept(state, 'content', value)}
-        />
-      </Field>
-      <div className="mt-2 flex items-center gap-3">
-        <SaveButton />
-        <Status state={state} />
-      </div>
-    </form>
-  );
-}
 
 export function UnansweredQuestions({
   questions,

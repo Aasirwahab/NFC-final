@@ -5,8 +5,7 @@ import { contactFormSchema } from '@/lib/domain/contact-form';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { requireRep } from '@/lib/db/server';
-import { blank, bookingUrlSchema, profileSchema } from '@/lib/schemas/profile';
-import { checkBookingLink } from '@/lib/booking/check';
+import { blank, profileSchema } from '@/lib/schemas/profile';
 import { serviceClient } from '@/lib/db/service';
 import { env } from '@/lib/env';
 import { buildFollowupPrefs } from '@/lib/domain/followup-prefs';
@@ -16,6 +15,11 @@ import {
   PITCH_STYLE_IDS,
   sampleIsLongEnough,
 } from '@/lib/domain/pitch-style';
+import { publicWebsiteHref } from '@/lib/domain/public-profile';
+import { withHttps } from '@/lib/rep/onboarding';
+import { getSetup, saveSetup } from '@/lib/rep/onboarding-store';
+import { bookingChange, writeBusiness, writeKnowledge } from './profile-write';
+import { startReading } from './site-reading';
 
 /**
  * Business setup (spec §5.2, §6).
@@ -106,62 +110,15 @@ export async function savePitchVoiceAction(
   return { saved: true };
 }
 
-const businessSchema = z.object({
-  company_name: z.string().trim().min(1, 'Enter your company name.').max(160),
-  tagline: blank(200),
-  website: blank(300),
-  /** One service per line. A list, entered the way people actually type lists. */
-  services: z
-    .string()
-    .default('')
-    .transform((value) =>
-      value
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .slice(0, 20),
-    ),
-});
-
 function firstIssue(error: z.ZodError): string {
   return error.issues[0]?.message ?? 'Check the form and try again.';
 }
 
-/**
- * The booking link a form submitted, checked once for every form that carries one: unchanged
- * (or absent) means no change, so a saved link is never re-checked or lost by an unrelated save.
- */
-async function bookingChange(
-  db: ReturnType<typeof serviceClient>,
-  userId: string,
-  submitted: FormDataEntryValue | null,
-): Promise<{ error: string } | { bookingUrl: string | null | undefined }> {
-  if (submitted === null) return { bookingUrl: undefined };
-  const { data: stored, error } = await db
-    .from('profiles')
-    .select('booking_url')
-    .eq('id', userId)
-    .maybeSingle();
-  if (error) return { error: 'Could not save your profile.' };
-  if (submitted === (stored?.booking_url ?? '')) return { bookingUrl: undefined };
-
-  const booking = bookingUrlSchema.safeParse(submitted);
-  if (!booking.success) return { error: firstIssue(booking.error) };
-  const bookingUrl = booking.data;
-  const reach = bookingUrl ? await checkBookingLink(bookingUrl) : 'ok';
-  if (reach === 'own')
-    return { error: 'That link ends up back on this app. Paste your booking page link.' };
-  if (reach === 'missing') {
-    return {
-      error:
-        'That booking link does not open a page. Copy it again from your booking tool, then save.',
-    };
-  }
-  return { bookingUrl };
-}
-
 const settingsProfileSchema = profileSchema.omit({ booking_url: true });
 
+const COMPANY_NEEDED = 'Add your company name.';
+
+/** My profile: the person, and the company name and website beside them. One Save for all of it. */
 export async function saveProfileAction(
   _previous: SettingsState,
   formData: FormData,
@@ -170,11 +127,31 @@ export async function saveProfileAction(
 
   const parsed = settingsProfileSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: firstIssue(parsed.error) };
+  const company = formData.has('company_name')
+    ? companySchema.safeParse(Object.fromEntries(formData))
+    : null;
+  if (company && !company.success) return { error: firstIssue(company.error) };
 
   const db = serviceClient();
   const booking = await bookingChange(db, rep.userId, formData.get('booking_url'));
   if ('error' in booking) return { error: booking.error };
   const bookingUrl = booking.bookingUrl;
+
+  // The company first: if its name is missing, nothing is half saved.
+  if (company) {
+    const { company_name, website } = company.data;
+    // The box is prefilled with the website given in setup. Untouched, it asks for nothing.
+    const waiting =
+      !company_name && website && env.ONBOARDING_ENABLED
+        ? await getSetup(rep.userId).catch(() => null)
+        : null;
+    const result = await writeBusiness(db, rep.userId, {
+      company_name,
+      website: waiting?.site?.url === website ? null : website,
+    });
+    if (result === 'company_needed') return { error: COMPANY_NEEDED };
+    if (result === 'failed') return { error: 'Could not save your profile.' };
+  }
 
   const { error } = await db.from('profiles').upsert(
     {
@@ -193,25 +170,98 @@ export async function saveProfileAction(
   return { saved: true };
 }
 
-export async function saveBusinessAction(
+const companySchema = z.object({
+  company_name: z.string().trim().max(160).default(''),
+  website: blank(300),
+});
+
+const PORTFOLIO_TOPICS = [
+  'services',
+  'pricing',
+  'faq',
+  'about',
+  'niche',
+  'timeline',
+  'proof',
+] as const;
+
+const portfolioSchema = z.object({
+  company_name: z.string().trim().max(160),
+  tagline: blank(200),
+  /** One service per line. A list, entered the way people actually type lists. */
+  services: z.string().transform((value) =>
+    value
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .slice(0, 20),
+  ),
+  ...Object.fromEntries(
+    PORTFOLIO_TOPICS.map((topic) => [`kb_${topic}`, z.string().trim().max(20_000).optional()]),
+  ),
+});
+
+/**
+ * Portfolio: every box on the page in one Save. It is also what turns website drafts into the
+ * rep's own words, so until this runs a draft has been shown to nobody but them.
+ */
+export async function savePortfolioAction(
   _previous: SettingsState,
   formData: FormData,
 ): Promise<SettingsState> {
   const rep = await requireRep();
-
-  const parsed = businessSchema.safeParse(Object.fromEntries(formData));
+  const parsed = portfolioSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: firstIssue(parsed.error) };
+  const { company_name, tagline, services } = parsed.data;
 
-  const { error } = await serviceClient()
+  const db = serviceClient();
+  const setup = env.ONBOARDING_ENABLED ? await getSetup(rep.userId).catch(() => null) : null;
+  const { data: business } = await db
     .from('business_profiles')
-    .upsert({ user_id: rep.userId, ...parsed.data }, { onConflict: 'user_id' });
+    .select('website')
+    .eq('user_id', rep.userId)
+    .maybeSingle();
+  const result = await writeBusiness(db, rep.userId, {
+    company_name,
+    tagline,
+    services,
+    // Given in setup before there was a company to hang it on.
+    ...(setup?.site && !business?.website ? { website: setup.site.url } : {}),
+  });
+  if (result === 'company_needed') return { error: COMPANY_NEEDED };
+  if (result === 'failed') return { error: 'Could not save your portfolio.' };
 
-  if (error) return { error: 'Could not save your business profile.' };
+  const topics = await Promise.all(
+    PORTFOLIO_TOPICS.map((topic) => {
+      const content = (parsed.data as Record<string, unknown>)[`kb_${topic}`];
+      return typeof content === 'string' ? writeKnowledge(db, rep.userId, topic, content) : true;
+    }),
+  );
+  if (topics.includes(false)) return { error: 'Some of that did not save. Try again.' };
+
+  // Kept, edited or cleared: the rep has decided, so the drafts are finished with.
+  if (setup?.site?.drafts && formData.has('drafts_shown'))
+    await saveSetup(rep.userId, { site_status: 'kept', site_drafts: null }).catch(() => false);
 
   revalidatePath('/settings');
   revalidatePath('/settings/card');
   revalidatePath('/settings/portfolio');
   return { saved: true };
+}
+
+/** Portfolio: read the rep's own company website once more. Drafts only, nothing is published. */
+export async function readWebsiteAction(
+  _previous: SettingsState,
+  formData: FormData,
+): Promise<SettingsState> {
+  const rep = await requireRep();
+  if (!env.ONBOARDING_ENABLED) return { error: 'This is not switched on yet.' };
+  const url = publicWebsiteHref(withHttps(String(formData.get('site') ?? '')));
+  if (!url) return { error: 'Paste your company website.' };
+  const started = await startReading(rep.userId, url, { again: true });
+  if (started !== 'reading') return { error: started.error };
+  revalidatePath('/settings/portfolio');
+  return {};
 }
 
 const unansweredId = z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER);
@@ -262,21 +312,8 @@ export async function saveKnowledgeAction(
     return { saved: true };
   }
 
-  // One entry per topic in v1. The table allows several per topic for the
-  // import fast-follow, so this replaces rather than accumulating.
-  const { data: existing } = await db
-    .from('knowledge_base')
-    .select('id')
-    .eq('user_id', rep.userId)
-    .eq('topic', topic)
-    .eq('source', 'manual')
-    .maybeSingle();
-
-  const { error } = existing
-    ? await db.from('knowledge_base').update({ content }).eq('id', existing.id)
-    : await db.from('knowledge_base').insert({ user_id: rep.userId, topic, content });
-
-  if (error) return { error: 'Could not save that.' };
+  if (!(await writeKnowledge(db, rep.userId, topic, content)))
+    return { error: 'Could not save that.' };
 
   revalidatePath('/settings');
   revalidatePath('/settings/portfolio');

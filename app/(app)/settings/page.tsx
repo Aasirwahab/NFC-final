@@ -3,6 +3,7 @@ import { isStaffEmail } from '@/lib/auth/staff-check';
 import { requireRep } from '@/lib/db/server';
 import { getProfile, getSetupProgress } from '@/lib/db/rep';
 import { env } from '@/lib/env';
+import { setupSteps } from '@/lib/rep/onboarding';
 import { emailConfigured } from '@/lib/email/mailer';
 import { ScreenHeader } from '../screen-header';
 import { PageSlide } from '../page-slide';
@@ -16,23 +17,19 @@ export default async function SettingsPage() {
   const rep = await requireRep();
   const profile = await getProfile(rep.userId);
   const progress = await getSetupProgress(rep.userId, profile);
-  const done = [
-    Boolean(profile?.full_name.trim() && progress.photo),
-    progress.booking,
-    progress.business,
-    progress.playbook,
-  ].filter(Boolean).length;
+  const steps = setupSteps(profile, progress);
+  const done = steps.filter((step) => step.done).length;
 
   return (
     <PageSlide>
       <div className={styles.settingsScreen}>
         <ScreenHeader back={{ href: '/dashboard', label: 'Today' }} title="Settings" />
-        {done < 4 ? (
+        {done < steps.length ? (
           <div className={styles.settingsCard}>
             <SettingsRow
               href="/settings/setup"
               title="Finish your setup"
-              subtitle={`${done} of 4 done. Skip any of it.`}
+              subtitle={`${done} of ${steps.length} done`}
             />
           </div>
         ) : null}
@@ -49,7 +46,7 @@ export default async function SettingsPage() {
           <SettingsRow
             href="/settings/portfolio"
             title="Portfolio"
-            subtitle="What may be said about you"
+            subtitle="What you do, proof, common questions"
           />
           <SettingsRow
             href="/settings/topics"

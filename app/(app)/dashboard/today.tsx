@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { Bell, Pencil, Phone, Search } from 'lucide-react';
 import { FollowupCard } from '@/components/followup-card';
@@ -100,7 +101,10 @@ export function Today({
   rep,
   due = [],
   followups = [],
+  firstRun,
 }: {
+  /** Before anyone is saved: shown instead of the count and the lists, which would all read zero. */
+  firstRun?: ReactNode;
   due?: DueFollowup[];
   owner?: string;
   sessions: BoardSession[];
@@ -211,28 +215,34 @@ export function Today({
         </div>
       </header>
 
-      <div className={styles.score}>
-        <span className={styles.scoreWaiting}>
-          <span aria-hidden="true">
-            <LiveCount value={queue.count} scope={event?.id} />
-          </span>
-          <span>
-            <span className="sr-only">{queue.count} </span>
-            {queue.count ? 'waiting on you' : 'All clear'}
-          </span>
-        </span>
-        <span className={styles.label}>
-          {event ? metCount : met.length} met · {sent} sent
-        </span>
-        <SentCapsules met={event ? metCount : met.length} sent={sent} />
-      </div>
+      {firstRun ?? (
+        <>
+          <div className={styles.score}>
+            <span className={styles.scoreWaiting}>
+              <span aria-hidden="true">
+                <LiveCount value={queue.count} scope={event?.id} />
+              </span>
+              <span>
+                <span className="sr-only">{queue.count} </span>
+                {queue.count ? 'waiting on you' : 'All clear'}
+              </span>
+            </span>
+            <span className={styles.label}>
+              {event ? metCount : met.length} met · {sent} sent
+            </span>
+            <SentCapsules met={event ? metCount : met.length} sent={sent} />
+          </div>
 
-      <TodayTabs
-        replies={waiting}
-        hero={hero ? <NextUp row={hero} phoneOff={phoneOff} /> : null}
-        todo={<TodayRows rows={toRows(todo)} empty={next ? 'Nothing else to do.' : 'All clear.'} />}
-        done={<TodayRows rows={toRows(done)} empty="Nobody here yet." />}
-      />
+          <TodayTabs
+            replies={waiting}
+            hero={hero ? <NextUp row={hero} phoneOff={phoneOff} /> : null}
+            todo={
+              <TodayRows rows={toRows(todo)} empty={next ? 'Nothing else to do.' : 'All clear.'} />
+            }
+            done={<TodayRows rows={toRows(done)} empty="Nobody here yet." />}
+          />
+        </>
+      )}
 
       {owner ? (
         <PhoneDrafts

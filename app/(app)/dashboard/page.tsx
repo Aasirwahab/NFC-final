@@ -9,7 +9,6 @@ import { listProspectRemovals } from '@/lib/db/removals';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import Link from 'next/link';
-import { FirstRunChecklist } from '@/components/first-run-checklist';
 import {
   getProfile,
   getSetupProgress,
@@ -18,7 +17,9 @@ import {
   listSessions,
 } from '@/lib/db/rep';
 import { requireRep } from '@/lib/db/server';
-import { firstLeadSteps } from '@/lib/rep/onboarding';
+import { needsWelcome, setupSteps } from '@/lib/rep/onboarding';
+import { getSetup } from '@/lib/rep/onboarding-store';
+import { FirstRun } from './first-run';
 import { RestoreProspect } from './restore-prospect';
 import { activeBoardEvent, boardDateContext, peopleHref } from '@/lib/rep/board';
 import { dueFollowups } from '@/lib/rep/today';
@@ -75,10 +76,26 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
     !bookings.length &&
     !removals.length &&
     !anyPanelFailed;
-  const firstRun = empty && !sessions.length;
-  const steps = firstRun
-    ? firstLeadSteps(profile, await getSetupProgress(rep.userId, profile))
-    : null;
+  let firstRun = null;
+  if (empty) {
+    // Setup is an extra: if it cannot be read, Today still opens.
+    const [progress, setup] = await Promise.all([
+      getSetupProgress(rep.userId, profile),
+      env.ONBOARDING_ENABLED ? getSetup(rep.userId).catch(() => 'unreadable' as const) : null,
+    ]);
+    if (
+      env.ONBOARDING_ENABLED &&
+      setup !== 'unreadable' &&
+      needsWelcome({ setup, sessions: sessions.length, events: events.length, profile, progress })
+    )
+      redirect('/welcome');
+    firstRun = (
+      <FirstRun
+        practice={Boolean(setup && setup !== 'unreadable' && setup.practice === 'ready')}
+        steps={setupSteps(profile, progress)}
+      />
+    );
+  }
   const requested = new Set(requests.map((request) => request.sessionId));
   const followups = allFollowups.filter(
     (f) => shown.has(f.sessionId) && !requested.has(f.sessionId),
@@ -99,6 +116,7 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
           rep={{ name: profile?.full_name, photoUrl: profile?.photo_url }}
           due={due}
           followups={followups}
+          firstRun={firstRun}
         />
         {bookings.length ? (
           <details className={signal.folded}>
@@ -157,16 +175,6 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
                 </li>
               ))}
             </ul>
-          </details>
-        ) : null}
-        {steps?.some(({ done }) => !done) ? (
-          <details className={signal.folded}>
-            <summary>
-              First steps · {steps.filter(({ done }) => done).length} of {steps.length} done
-            </summary>
-            <div className={signal.foldedBody}>
-              <FirstRunChecklist steps={steps} />
-            </div>
           </details>
         ) : null}
         {!requestsRead.ok ? <PanelError label="Replies" /> : null}

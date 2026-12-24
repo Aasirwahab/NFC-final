@@ -64,3 +64,7 @@ Apply `20261218154500_profile_retry.sql` before deploying the retry control. Con
 Apply `20261222090000_offline_capture.sql` before deploying the build that saves new people on the phone. It adds deletion markers so a late save cannot bring back a deleted lead. On an approved test account, delete a lead and confirm that a late save for it returns `410 lead_deleted`. Keep the markers in place if the app build rolls back.
 
 Apply `20261223090000_pitch_style.sql` before setting `PITCH_V14_ENABLED=true`. It adds three writing styles and an optional writing sample to rep profiles; saved tones keep their meaning. Leave the switch off until the 30-lead blind test (`scripts/pitch-v14-test.ts`) has clearly passed. To go back, turn the switch off and redeploy: the new styles then map to the nearest old tone.
+
+## Pending follow-up · First-time setup
+
+Apply `20261224110000_onboarding.sql` before setting `ONBOARDING_ENABLED=true`. It adds one service-only table, `rep_setup` (how far a rep has got, whether the practice person is offered, and private drafts read from their own website). Nothing is backfilled and the old build never reads it. With the switch on, an account nobody has used yet opens on four short screens; every other rep goes straight to Today as before. Website drafts use the chat model and spend the `playbookDraft` daily budget; with no model they come from the page's own tags only. The practice person is never stored: no session, card, event or job exists for them. To go back, unset `ONBOARDING_ENABLED` and redeploy; the table can stay.

@@ -1,11 +1,10 @@
 import { notFound } from 'next/navigation';
-import { FirstRunChecklist } from '@/components/first-run-checklist';
 import { chatUsesMock } from '@/lib/ai/models';
 import { parseContactForm } from '@/lib/domain/contact-form';
 import { getProfile, getSetupProgress } from '@/lib/db/rep';
 import { requireRep } from '@/lib/db/server';
 import { env } from '@/lib/env';
-import { firstLeadSteps } from '@/lib/rep/onboarding';
+import { setupSteps } from '@/lib/rep/onboarding';
 import { Appearance, SetupHeading } from '../setup-elements';
 import {
   ContactFormEditor,
@@ -60,28 +59,16 @@ export default async function SettingsSection({ params }: PageProps<'/settings/[
   return (
     <SettingsScreen title="Finish your setup">
       <div className={styles.settingsCard}>
-        <SettingsRow
-          href="/settings/card"
-          title="My profile"
-          subtitle={
-            profile?.full_name.trim() && progress.photo ? 'Done' : 'Add your name and photo'
-          }
-        />
-        <SettingsRow
-          href="/settings/card#booking_url"
-          title="Booking link"
-          subtitle={progress.booking ? 'Done' : 'Add a way to book'}
-        />
-        <SettingsRow
-          href="/settings/portfolio"
-          title="Portfolio"
-          subtitle={progress.business ? 'Done' : 'Add what you do'}
-        />
-        <SettingsRow
-          href="/settings/topics"
-          title="My topics"
-          subtitle={progress.playbook ? 'Done' : 'Add capture suggestions'}
-        />
+        {setupSteps(profile, progress).map(({ label, hint, href, done }) => (
+          <SettingsRow key={label} href={href} title={label} subtitle={done ? 'Done' : hint} />
+        ))}
+        {env.ONBOARDING_ENABLED ? (
+          <SettingsRow
+            href="/welcome/practice"
+            title="Practice person"
+            subtitle="Made up. Nothing is sent"
+          />
+        ) : null}
       </div>
       {profile?.followup_prefs === null ? (
         <details className={styles.folded}>
@@ -91,12 +78,6 @@ export default async function SettingsSection({ params }: PageProps<'/settings/[
           </div>
         </details>
       ) : null}
-      <details className={styles.folded}>
-        <summary>First card or QR</summary>
-        <div className={styles.foldedBody}>
-          <FirstRunChecklist steps={firstLeadSteps(profile, progress)} />
-        </div>
-      </details>
     </SettingsScreen>
   );
 }
