@@ -15,6 +15,7 @@ const SINGLE_AUTH_API: [methods: string[], path: RegExp][] = [
   [['POST'], /^\/api\/sessions\/(?:register|tap-register)$/],
   // Static routes take precedence over [id].
   [['PATCH', 'DELETE'], /^\/api\/sessions\/(?!(?:offline-account|register|tap-register)$)[^/]+$/],
+  [['GET', 'POST'], /^\/api\/sessions\/[^/]+\/email-finder$/],
   [['PUT', 'DELETE'], /^\/api\/sessions\/[^/]+\/pitch$/],
   [['POST', 'DELETE'], /^\/api\/sessions\/[^/]+\/(?:booked|profile)$/],
   [

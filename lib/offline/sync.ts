@@ -1,3 +1,4 @@
+import { captureDuplicate } from '@/lib/capture/duplicate';
 import { syncRetryDelay } from './contract';
 import type { Draft, OfflineStore, PendingSave } from './store';
 
@@ -5,6 +6,7 @@ export class SyncFailure extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    readonly data?: unknown,
   ) {
     super(code);
     this.name = 'SyncFailure';
@@ -14,7 +16,10 @@ export class SyncFailure extends Error {
 export type SyncTransport = {
   account: () => Promise<string | null>;
   create: (draft: Draft) => Promise<void>;
-  save: (draft: Draft, pending: PendingSave) => Promise<number>;
+  save: (
+    draft: Draft,
+    pending: PendingSave,
+  ) => Promise<number | { revision: number; joinedId: string }>;
 };
 
 type SyncOptions = {
@@ -112,12 +117,15 @@ export async function runSync({
           if (!saving?.pending) break;
           draft = saving;
           await checkpoint();
-          const serverRevision = await transport.save(saving, saving.pending);
+          const receipt = await transport.save(saving, saving.pending);
+          const serverRevision = typeof receipt === 'number' ? receipt : receipt.revision;
+          const joinedTo = typeof receipt === 'number' ? undefined : receipt.joinedId;
           await checkpoint();
           const savedRevision = saving.pending.revision;
           const latest = await update((current) => ({
             ...current,
             serverRevision,
+            joinedTo,
             // Keep the operation until removal commits. A reload between ACK
             // and removal can then replay it without submitting another edit.
             pending: current.revision === savedRevision ? current.pending : undefined,
@@ -132,7 +140,9 @@ export async function runSync({
           if (!latest) break;
           await checkpoint();
           if (latest.revision === savedRevision && latest.photos.length === 0) {
-            await store.acknowledge(owner, latest.id, savedRevision, serverRevision);
+            if (joinedTo)
+              await store.acknowledge(owner, latest.id, savedRevision, serverRevision, joinedTo);
+            else await store.acknowledge(owner, latest.id, savedRevision, serverRevision);
             if (await store.remove(owner, latest.id, savedRevision)) break;
           } else if (latest.revision === savedRevision) break;
           // An edit can land after the acknowledgement metadata commits but
@@ -171,7 +181,10 @@ export async function runSync({
             const edited =
               draft.revision !== current.revision ||
               (current.pending && current.pending.revision !== current.revision);
-            const corrected = edited && code === 'invalid_request';
+            const duplicate = captureDuplicate(failure?.data);
+            const corrected =
+              edited &&
+              ['invalid_request', 'duplicate_lead', 'capture_match_changed'].includes(code);
             const attempts = previous ? current.attempts : current.attempts + 1;
             return {
               ...current,
@@ -179,7 +192,10 @@ export async function runSync({
               attempts,
               lastError: signIn ? 'sign_in' : corrected ? null : code,
               nextTry: retry ? now() + syncRetryDelay(attempts, random) : 0,
-              pending: code === 'invalid_request' ? undefined : current.pending,
+              pending: ['invalid_request', 'duplicate_lead', 'capture_match_changed'].includes(code)
+                ? undefined
+                : current.pending,
+              duplicate: corrected ? undefined : (duplicate ?? undefined),
             };
           });
         } catch (storageError) {

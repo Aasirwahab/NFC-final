@@ -1,6 +1,13 @@
+import type { CaptureDuplicate } from '@/lib/capture/duplicate';
 import type { SessionDetails } from '@/lib/schemas/sessions';
 
-export type DraftFields = Partial<SessionDetails>;
+export type DraftFields = Partial<SessionDetails> & {
+  finder_card?: true;
+  finder_profile?: true;
+  capture_run?: true;
+  capture_email_shared?: true;
+  join_capture?: string;
+};
 export type KeptPhoto = { purpose: string; blob: Blob };
 export type DraftState = 'waiting' | 'creating' | 'saving' | 'needs_attention';
 
@@ -30,6 +37,8 @@ export type Draft = Omit<DraftInput, 'revision'> & {
   lastError: string | null;
   serverRevision: number;
   pending?: PendingSave;
+  duplicate?: CaptureDuplicate;
+  joinedTo?: string;
 };
 
 export class OfflineStorageError extends Error {
@@ -193,6 +202,17 @@ export function createOfflineStore(
     if (first) await api.persist();
   }
 
+  function acknowledged(owner: string, id: string) {
+    return transact<{ revision: number; serverRevision: number; joinedTo?: string } | undefined>(
+      META,
+      'readonly',
+      (store, finish) => {
+        const read = store.get(['ack', owner, id]);
+        read.onsuccess = () => finish(read.result);
+      },
+    );
+  }
+
   async function putDraft(
     input: DraftInput,
     operation?: { expected: number; token?: string; resume?: boolean },
@@ -210,7 +230,9 @@ export function createOfflineStore(
         }
         const keepAttention =
           entry?.state === 'needs_attention' &&
-          !['invalid_request', 'photos_kept'].includes(entry.lastError ?? '');
+          !['invalid_request', 'photos_kept', 'duplicate_lead', 'capture_match_changed'].includes(
+            entry.lastError ?? '',
+          );
         const next: Draft = {
           owner,
           id,
@@ -225,7 +247,9 @@ export function createOfflineStore(
           nextTry: 0,
           serverRevision: entry?.serverRevision ?? receipt ?? operation?.expected ?? 0,
           pending:
-            entry?.pending ??
+            (entry?.lastError === 'duplicate_lead' || entry?.lastError === 'capture_match_changed'
+              ? undefined
+              : entry?.pending) ??
             (operation?.token
               ? {
                   expected: operation.expected,
@@ -247,15 +271,8 @@ export function createOfflineStore(
       )
         throw error;
       // A form may outlive the successful sync that removed its draft.
-      const ack = await transact<{ revision: number; serverRevision: number } | undefined>(
-        META,
-        'readonly',
-        (store, finish) => {
-          const read = store.get(['ack', owner, id]);
-          read.onsuccess = () => finish(read.result);
-        },
-      );
-      if (ack?.revision !== revision) throw error;
+      const ack = await acknowledged(owner, id);
+      if (ack?.revision !== revision || ack.joinedTo) throw error;
       return commit(ack.serverRevision);
     });
     void requestPersistence().catch(() => {});
@@ -321,9 +338,16 @@ export function createOfflineStore(
 
   return {
     putDraft,
-    acknowledge(owner: string, id: string, revision: number, serverRevision: number) {
+    acknowledged,
+    acknowledge(
+      owner: string,
+      id: string,
+      revision: number,
+      serverRevision: number,
+      joinedTo?: string,
+    ) {
       return transact<void>(META, 'readwrite', (store, finish) => {
-        store.put({ revision, serverRevision }, ['ack', owner, id]);
+        store.put({ revision, serverRevision, joinedTo }, ['ack', owner, id]);
         finish();
       });
     },

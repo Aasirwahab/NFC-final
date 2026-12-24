@@ -295,6 +295,14 @@ export const serverEnvSchema = z
         .transform((v) => v === 'true'),
     ),
 
+    EMAIL_FINDER_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+    ANYMAIL_FINDER_API_KEY: blankAsUnset(z.string().trim().optional()),
+
     /** Request and browser timing logs. */
     TIMINGS_ENABLED: blankAsUnset(
       z

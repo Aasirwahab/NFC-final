@@ -145,6 +145,25 @@ describe('lookup gate', () => {
 });
 
 describe('card prompt and schema', () => {
+  it.each([
+    ['event badge', { ...base, name: 'Sarah Lee', company: 'Acme Tools', title: 'Sales' }],
+    ['handwritten name tag', { ...base, name: 'Sam' }],
+    ['unreadable badge', base],
+  ])(
+    'reads a %s through the existing photo reader without inventing contact fields',
+    async (_source, output) => {
+      mocks.generateText.mockResolvedValueOnce({ output });
+      const result = await readCard({ model: {} as never, jpeg: new Uint8Array([1]) });
+      expect(result).toEqual(output);
+      const arg = mocks.generateText.mock.calls.at(-1)![0];
+      expect(arg.instructions).toMatch(/A QR code is not required/);
+      expect(arg.instructions).toMatch(/sponsor logo/);
+      expect(arg.instructions).toMatch(/handwritten name tag/);
+      expect(arg.instructions).toMatch(/Never complete a partially legible word/);
+      expect(arg.instructions).toMatch(/Never combine details from different people/);
+    },
+  );
+
   it('asks for any script and a romanisation', async () => {
     mocks.generateText.mockResolvedValue({ output: { ...base, name: '王小明' } });
     await readCard({ model: {} as never, jpeg: new Uint8Array([1]) });

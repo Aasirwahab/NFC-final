@@ -1,14 +1,19 @@
 'use client';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { companyDomain, nameKey } from '@/lib/enrich/email/match';
 import { hasContact, leadSaveError } from '@/lib/capture/lead-validation';
-import { saveCapture, type startPerson } from '@/lib/capture/phone-save';
-import type { Draft, DraftFields, KeptPhoto } from '@/lib/offline/store';
+import { createPerson, saveCapture, type startPerson } from '@/lib/capture/phone-save';
+import { offlineStore, type Draft, type DraftFields, type KeptPhoto } from '@/lib/offline/store';
 import { phonePhoto } from '@/lib/browser/phone-photo';
 import type { QrResult } from '@/lib/capture/qr';
 import { CameraView } from './camera';
 import { useRun } from './run';
 import { contactChange } from './session-layout';
+import { captureDuplicate, type CaptureDuplicate } from '@/lib/capture/duplicate';
+import { apiSend, ApiError } from '@/lib/http/client';
+import { ShareEmail } from './share-email';
+import { JoinCapture } from './join-capture';
 import { SaveLabel } from './save-label';
 import s from './session.module.css';
 
@@ -38,6 +43,9 @@ export function PhonePerson({
     ...draft?.fields,
     ...synced?.fields,
   });
+  const [handoff, setHandoff] = useState(false);
+  const [duplicate, setDuplicate] = useState<CaptureDuplicate | null>(draft?.duplicate ?? null);
+  const draftVersion = useRef(draft ?? synced);
   const [photos, keep] = useState<KeptPhoto[]>(draft?.photos ?? []);
   const [topics, step] = useState(false),
     [prompt, ask] = useState(false),
@@ -45,6 +53,7 @@ export function PhonePerson({
     [error, show] = useState('');
   const [moved, setMoved] = useState(false);
   if (topics && !moved) setMoved(true);
+  const [cardIdentity, setCardIdentity] = useState<{ name: string; domain: string } | null>(null);
   const cameraPhoto = useRef<Blob | null>(null);
   const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {
@@ -67,6 +76,9 @@ export function PhonePerson({
     if (qr.kind === 'linkedin') set((f) => ({ ...f, linkedin_url: f.linkedin_url || qr.url }));
     if (qr.kind === 'vcard') {
       const c = qr.card;
+      const name = nameKey(c.name);
+      const domain = companyDomain(c.website);
+      if (!c.email && name && domain) setCardIdentity({ name, domain });
       set((f) => ({
         ...f,
         prospect_name: f.prospect_name || c.name,
@@ -89,13 +101,14 @@ export function PhonePerson({
       wait(false);
     }
   }
-  async function save(allow = false) {
+  async function save(allow = false, joinId?: string, ownEmail?: string) {
     if (busy || run.busy) return;
+    const contactEmail = ownEmail ?? email;
     const invalid = leadSaveError({
       name,
       company,
       phone,
-      email,
+      email: contactEmail,
       linkedin,
       website: fields.prospect_website ?? '',
       note: fields.memorable_info ?? '',
@@ -108,22 +121,108 @@ export function PhonePerson({
     ask(false);
     wait(true);
     try {
+      const matchesCard =
+        cardIdentity &&
+        cardIdentity.name === nameKey(name) &&
+        cardIdentity.domain === companyDomain(fields.prospect_website);
+      const current = draftVersion.current;
+      const payload = {
+        ...fields,
+        prospect_email: contactEmail,
+        ...(ownEmail ? { capture_email_shared: true as const } : {}),
+        capture_run: true as const,
+        ...(matchesCard ? { finder_card: true as const } : {}),
+        join_capture: joinId,
+      };
+      const input = { ...person, fields: payload, photos, revision: current?.revision };
+      const canWrite =
+        !ownEmail &&
+        !current &&
+        !person.eventId &&
+        !photos.length &&
+        navigator.onLine &&
+        (joinId || (await createPerson(person)));
       const stored = await saveCapture(
-        { ...person, fields, photos, revision: draft?.revision ?? synced?.revision },
-        draft?.serverRevision ?? synced?.serverRevision ?? 0,
-        null,
+        input,
+        current?.serverRevision ?? 0,
+        canWrite
+          ? (id, offline, options) =>
+              apiSend('/api/sessions/' + id, 'PATCH', { ...payload, offline }, options)
+          : null,
       );
-      run.next(person.id, name || company || 'contact', stored);
+      setHandoff(false);
+      run.next(
+        person.id,
+        name || company || 'contact',
+        stored,
+        hasContact({ phone, email: contactEmail, linkedin }),
+        stored ? undefined : joinId,
+      );
     } catch (e) {
-      show((e as Error).message);
+      const match =
+        e instanceof ApiError && e.code === 'duplicate_lead' ? captureDuplicate(e.data) : null;
+      if (match) {
+        setDuplicate(match);
+        try {
+          const local = await offlineStore.putDraft(
+            {
+              ...person,
+              fields: { ...fields, capture_run: true },
+              photos,
+              revision: draftVersion.current?.revision,
+            },
+            { expected: 0 },
+          );
+          draftVersion.current = await offlineStore.update(local.owner, local.id, (entry) => ({
+            ...entry,
+            duplicate: match,
+            state: 'needs_attention',
+            lastError: 'duplicate_lead',
+          }));
+        } catch {
+          show('Could not keep a copy on this phone.');
+        }
+      } else {
+        if (e instanceof ApiError && e.code === 'capture_match_changed') setDuplicate(null);
+        show((e as Error).message);
+      }
     } finally {
       wait(false);
     }
   }
-  function change(key: Exclude<keyof DraftFields, 'problems'>, value: string) {
-    set((f) => ({ ...f, [key]: value }));
+  function change(
+    key: Exclude<
+      keyof DraftFields,
+      | 'problems'
+      | 'finder_card'
+      | 'finder_profile'
+      | 'capture_run'
+      | 'capture_email_shared'
+      | 'join_capture'
+    >,
+    value: string,
+  ) {
+    set((f) => ({
+      ...f,
+      [key]: value,
+      ...(key === 'prospect_email' ? { capture_email_shared: undefined } : {}),
+      ...(['prospect_name', 'prospect_website', 'prospect_company', 'linkedin_url'].includes(key)
+        ? { finder_card: undefined }
+        : {}),
+    }));
   }
-  function input(key: Exclude<keyof DraftFields, 'problems'>, label: string) {
+  function input(
+    key: Exclude<
+      keyof DraftFields,
+      | 'problems'
+      | 'finder_card'
+      | 'finder_profile'
+      | 'capture_run'
+      | 'capture_email_shared'
+      | 'join_capture'
+    >,
+    label: string,
+  ) {
     return (
       <input
         placeholder={label}
@@ -135,9 +234,25 @@ export function PhonePerson({
   }
   return (
     <div className={s.root}>
+      {handoff && (
+        <ShareEmail
+          initial={email}
+          busy={busy}
+          error={error}
+          onBack={() => {
+            setHandoff(false);
+            show('');
+          }}
+          onShare={(address) => void save(true, undefined, address)}
+        />
+      )}
       <div className={s.capture} inert={busy || run.busy} data-moved={moved || undefined}>
         <header className={s.top}>
-          {run.closePhone ? (
+          {run.count > 0 ? (
+            <button className={s.back} onClick={run.showSummary}>
+              Finish · {run.count}
+            </button>
+          ) : run.closePhone ? (
             <button className={s.back} aria-label="Back to Today" onClick={run.closePhone}>
               <ChevronLeft size={20} aria-hidden="true" /> Today
             </button>
@@ -165,7 +280,7 @@ export function PhonePerson({
           <CameraView
             id={person.id}
             small={!!(name || phone || email || company)}
-            active={!topics && !busy && !prompt}
+            active={!topics && !busy && !prompt && !handoff}
             paid={false}
             reading={busy}
             onPhoto={(file) => {
@@ -217,11 +332,26 @@ export function PhonePerson({
                 const value = e.target.value;
                 set((f) => {
                   const next = contactChange(value, f.prospect_email ?? '', f.prospect_phone ?? '');
-                  return { ...f, prospect_email: next.email, prospect_phone: next.phone };
+                  return {
+                    ...f,
+                    prospect_email: next.email,
+                    prospect_phone: next.phone,
+                    capture_email_shared:
+                      next.email === f.prospect_email ? f.capture_email_shared : undefined,
+                  };
                 });
               }}
             />
           </div>
+          <button
+            className={s.pill}
+            onClick={() => {
+              show('');
+              setHandoff(true);
+            }}
+          >
+            Let them enter email
+          </button>
           {input('linkedin_url', 'LinkedIn link')}
           <details className={s.panel}>
             <summary>More</summary>
@@ -283,7 +413,7 @@ export function PhonePerson({
                 <p role="alert">{error || run.error}</p>
               ) : run.notice ? (
                 <div className={s.notice} role="status">
-                  {run.notice.phone ? 'Saved on this phone' : 'Saved ' + run.notice.name} ·{' '}
+                  Saved #{run.count} · {run.notice.phone ? 'On this phone' : 'Sent'} ·{' '}
                   <button onClick={run.undo}>Undo</button>
                 </div>
               ) : photos.length > 0 ? (
@@ -293,17 +423,26 @@ export function PhonePerson({
               ) : !online && linkedin ? (
                 <small role="status">No signal. LinkedIn is on this phone.</small>
               ) : null}
-              <div className={s.row}>
-                <button className={s.primary} onClick={() => void save()}>
-                  {run.notice ? <SaveLabel saved={run.notice.id}>Save</SaveLabel> : 'Save'}
-                </button>
-                {!topics && (
-                  <button className={s.next} onClick={() => step(true)}>
-                    Next
-                    <ChevronRight size={20} aria-hidden="true" />
+              {duplicate ? (
+                <JoinCapture
+                  duplicate={duplicate}
+                  busy={busy}
+                  onJoin={() => void save(true, duplicate.id)}
+                  onBack={() => setDuplicate(null)}
+                />
+              ) : (
+                <div className={s.row}>
+                  <button className={s.primary} onClick={() => void save()}>
+                    {run.notice ? <SaveLabel saved={run.notice.id}>Save</SaveLabel> : 'Save'}
                   </button>
-                )}
-              </div>
+                  {!topics && (
+                    <button className={s.next} onClick={() => step(true)}>
+                      Next
+                      <ChevronRight size={20} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              )}
             </>
           )}
         </footer>

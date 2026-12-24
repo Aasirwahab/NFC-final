@@ -6,6 +6,10 @@ import { remember } from '@/lib/capture/phone-owner';
 import type { KeptPhoto } from '@/lib/offline/store';
 import { EditPage } from './edit-page';
 import Link from 'next/link';
+import { ShareEmail } from './share-email';
+import { JoinCapture } from './join-capture';
+import { captureDuplicate, type CaptureDuplicate } from '@/lib/capture/duplicate';
+import { FoundEmail } from './found-email';
 import { SaveLabel } from './save-label';
 import { PageSlide } from '../../../page-slide';
 import s from './session.module.css';
@@ -69,6 +73,7 @@ import { unusedCard } from '@/lib/domain/unused-card';
 import { readQrFromPhoto } from '@/lib/browser/qr-photo';
 import { isShortLink } from '@/lib/capture/qr';
 import { grandfatherLinks, type SessionDetails } from '@/lib/schemas/sessions';
+import { companyDomain, nameKey } from '@/lib/enrich/email/match';
 import { cleanWebsite, NO_CARD } from '@/lib/capture/card-fields';
 import type { NoteFill } from '@/lib/capture/note';
 import {
@@ -154,6 +159,7 @@ function LeadDetailsForm({
   timingsEnabled,
   aiEnabled,
   speechEnabled = false,
+  finderEnabled = false,
   justRegistered,
   reach,
   lead,
@@ -189,6 +195,7 @@ function LeadDetailsForm({
   timingsEnabled?: boolean;
   aiEnabled: boolean;
   speechEnabled?: boolean;
+  finderEnabled?: boolean;
   justRegistered: boolean;
   /** The "Reach by" follow-up block; when present it replaces the channel shortcut icons. */
   reach?: React.ReactNode;
@@ -224,6 +231,11 @@ function LeadDetailsForm({
   const [online, signalChanged] = useState(true);
   const lookupEnabled = canLookUp && online;
   const serverRevision = useRef(session.details_revision ?? 0);
+  const [handoff, setHandoff] = useState(false);
+  const confirmedProfile = useRef<{ url: string; name: string | null; company: string } | null>(
+    null,
+  );
+  const [duplicate, setDuplicate] = useState<CaptureDuplicate | null>(null);
   const saveOperation = useRef<{ key: string; id: string } | null>(null);
   const [conflict, setConflict] = useState<{
     current: CurrentEdit;
@@ -1023,6 +1035,8 @@ function LeadDetailsForm({
     allowNoContact = false,
     automatic = false,
     resolveConflict = false,
+    joinId?: string,
+    ownEmail?: string,
   ) {
     const departed = () =>
       !mounted.current ||
@@ -1036,16 +1050,37 @@ function LeadDetailsForm({
     )
       return;
     if (!automatic) speech.cancel();
+    const sentDraft = ownEmail ? { ...draftNow, email: ownEmail } : draftNow;
+    const sentReachable = ownEmail ? true : reachable;
     const invalid = leadSaveError({
-      ...draftNow,
+      ...sentDraft,
       note: memorable,
       topic: customProblems,
     });
+    const scannedName = nameKey(cardSnap.name);
+    const scannedDomain = companyDomain(cardSnap.website);
+    const finderCard =
+      scannedName &&
+      scannedName === nameKey(name) &&
+      scannedDomain &&
+      scannedDomain === companyDomain(website) &&
+      !cardSnap.email;
+    const pick = confirmedProfile.current;
+    const finderProfile =
+      pick &&
+      pick.url === classifyLink(linkedin)?.value &&
+      pick.name === nameKey(name) &&
+      pick.company === company.trim().toLowerCase();
     const payload = {
+      ...(finderProfile ? { finder_profile: true as const } : {}),
+      ...(finderCard ? { finder_card: true as const } : {}),
+      ...(capturing && owner ? { capture_run: true as const } : {}),
+      ...(joinId ? { join_capture: joinId } : {}),
+      ...(ownEmail ? { capture_email_shared: true as const } : {}),
       prospect_name: name,
       prospect_company: company,
       prospect_website: website,
-      prospect_email: email,
+      prospect_email: sentDraft.email,
       prospect_phone: phone,
       linkedin_url: linkedin,
       niche,
@@ -1054,7 +1089,7 @@ function LeadDetailsForm({
       memorable_info: memorable,
     };
     const request = automatic ? qrSave.current : null;
-    if ((!invalid || kept.length) && !reachable && !allowNoContact) {
+    if ((!invalid || kept.length) && !sentReachable && !allowNoContact) {
       qrSave.current = null;
       setContactPrompt({ destination });
       setOffline(null);
@@ -1098,8 +1133,7 @@ function LeadDetailsForm({
       qrSave.current = null;
     }
     setLinkedinNotice(null);
-    const sent = formJson;
-    const sentDraft = draftNow;
+    const sent = ownEmail ? JSON.stringify(sentDraft) : formJson;
     // Another tab may write a newer draft to the same key while this save is in flight.
     const storedAtStart = readStoredDraft(draftKey);
     const timing = browserTiming(timingsEnabled === true, 'save');
@@ -1122,7 +1156,7 @@ function LeadDetailsForm({
               revision: localRevision.current,
             },
             serverRevision.current,
-            navigator.onLine && !kept.length && !localRevision.current
+            navigator.onLine && !ownEmail && !kept.length && !localRevision.current
               ? (id, offline, options) =>
                   apiSend('/api/sessions/' + id, 'PATCH', { ...payload, offline }, options)
               : null,
@@ -1154,11 +1188,16 @@ function LeadDetailsForm({
       // A later commit can contain edits made while this PATCH was in flight.
       // Measure those edits against what the server just saved, then send them in order.
       setOffline(null);
+      setDuplicate(null);
       setBaseline(sentDraft);
       setSavedJson(sent);
+      if (ownEmail) {
+        setEmail(ownEmail);
+        setHandoff(false);
+      }
 
       if (request) request.sent = sent;
-      if (formRef.current !== sent || (!automatic && qrSave.current)) {
+      if ((!ownEmail && formRef.current !== sent) || (!automatic && qrSave.current)) {
         if (!automatic || (request && qrSave.current !== request))
           setError('Changes are not saved yet. Tap Save.');
         return;
@@ -1167,9 +1206,13 @@ function LeadDetailsForm({
       const storedNow = readStoredDraft(draftKey);
       if (storedNow === storedAtStart || storedNow === lastWrittenDraft.current) clearDraft();
       if (typeof window !== 'undefined' && departed()) return;
-      if (stored && automatic) return;
+      const label = name.trim() || company.trim() || 'contact';
+      if (capturing && automatic) {
+        run?.record(session.id, label, stored, sentReachable);
+        if (stored) return;
+      }
       if (stored && destination) {
-        run?.next(session.id, name.trim() || company.trim() || 'contact', stored);
+        run?.next(session.id, label, stored, sentReachable);
         return;
       }
       const returnUrl =
@@ -1194,9 +1237,7 @@ function LeadDetailsForm({
       else {
         if (!automatic) {
           if (capturing) {
-            const label = name.trim() || company.trim() || 'contact';
-            if (stored) run?.next(session.id, label, stored);
-            else run?.next(session.id, label);
+            run?.next(session.id, label, stored, sentReachable, stored ? undefined : joinId);
             return;
           } else {
             setEditing(false);
@@ -1225,6 +1266,16 @@ function LeadDetailsForm({
         )
       )
         writeDraft(sentDraft, baseline);
+      if (caught instanceof ApiError && caught.code === 'duplicate_lead') {
+        qrSave.current = null;
+        setDuplicate(captureDuplicate(caught.data));
+        return;
+      }
+      if (caught instanceof ApiError && caught.code === 'capture_match_changed') {
+        setDuplicate(null);
+        setError('The matching lead changed. Check the details and save again.');
+        return;
+      }
       if (caught instanceof ApiError && caught.status === 409 && caught.code === 'lead_changed') {
         const current = (caught.data as { current?: CurrentEdit } | undefined)?.current;
         if (current) {
@@ -1541,6 +1592,18 @@ function LeadDetailsForm({
   }
   return (
     <div data-reach-host className={s.root}>
+      {handoff && (
+        <ShareEmail
+          initial={email}
+          busy={saving}
+          error={error}
+          onBack={() => {
+            setHandoff(false);
+            setError(null);
+          }}
+          onShare={(address) => void save(undefined, true, false, false, undefined, address)}
+        />
+      )}
       {conflict && (
         <div className={s.panel}>
           <p role="alert">Changed on another device</p>
@@ -1650,6 +1713,9 @@ function LeadDetailsForm({
             </section>
             <section id="reach" className={s.panel}>
               <h2 className={s.label}>How to reach them</h2>
+              {finderEnabled && !editing && !email.trim() && !submitted.submittedEmail && (
+                <FoundEmail key={session.id} id={session.id} />
+              )}
               <p>
                 {[
                   ...new Set(
@@ -1726,7 +1792,19 @@ function LeadDetailsForm({
           recordingBar}
         <header className={s.top}>
           {capturing ? (
-            today
+            run?.count ? (
+              <button
+                className={s.back}
+                onClick={() => {
+                  speech.cancel();
+                  run.showSummary();
+                }}
+              >
+                Finish · {run.count}
+              </button>
+            ) : (
+              today
+            )
           ) : (
             <button
               className={s.back}
@@ -1773,6 +1851,23 @@ function LeadDetailsForm({
             <i>01</i>Who?
           </h1>
           {capturing && photoActions}
+          {capturing && finderEnabled && !email.trim() && !submitted.submittedEmail && (
+            <FoundEmail key={session.id} id={session.id} />
+          )}
+          {capturing && run && owner && (
+            <button
+              className={s.pill}
+              disabled={saving}
+              onClick={() => {
+                speech.cancel();
+                qrSave.current = null;
+                setError(null);
+                setHandoff(true);
+              }}
+            >
+              Let them enter email
+            </button>
+          )}
           <CardScan
             reader={reader}
             reading={reading}
@@ -1783,7 +1878,9 @@ function LeadDetailsForm({
               keep((list) => [...list, photo]);
             }}
             profilePhoto={profilePhoto}
-            active={editing && !topics && !sheet && !contactPrompt && !saving && !run?.busy}
+            active={
+              editing && !topics && !sheet && !contactPrompt && !saving && !handoff && !run?.busy
+            }
             small={found || session.details_revision > 0}
             onRetake={() => {
               const shot = latestPhoto.current;
@@ -1894,6 +1991,14 @@ function LeadDetailsForm({
                     timeoutMs={LINKEDIN_LOOKUP_TIMEOUT_MS}
                     retryInline={!canSearchAgain}
                     onPick={(url) => {
+                      const link = classifyLink(url);
+                      if (link?.kind === 'linkedin') {
+                        confirmedProfile.current = {
+                          url: link.value,
+                          name: nameKey(name),
+                          company: company.trim().toLowerCase(),
+                        };
+                      }
                       editLinkedin(url);
                       advance();
                     }}
@@ -2113,7 +2218,7 @@ function LeadDetailsForm({
           {run?.notice && (
             <div className={s.notice} role="status">
               <span>
-                Saved <bdi>{run.notice.name}</bdi>
+                Saved #{run.count} · {run.notice.phone ? 'On this phone' : 'Sent'}
               </span>{' '}
               ·{' '}
               <button
@@ -2124,17 +2229,18 @@ function LeadDetailsForm({
                 }}
               >
                 Undo
-              </button>{' '}
-              ·{' '}
-              <a
-                href={'/sessions/' + run.notice.id + '/edit'}
-                onClick={() => {
-                  speech.cancel();
-                  run.finish();
-                }}
-              >
-                Open
-              </a>
+              </button>
+              {!run.notice.phone && (
+                <a
+                  href={'/sessions/' + run.notice.id + '/edit'}
+                  onClick={() => {
+                    speech.cancel();
+                    run.finish();
+                  }}
+                >
+                  Open
+                </a>
+              )}
             </div>
           )}
           {run?.error && <p role="alert">{run.error}</p>}
@@ -2161,27 +2267,36 @@ function LeadDetailsForm({
             </p>
           ) : null}
 
-          <div className={s.row}>
-            <button
-              className={s.primary}
-              disabled={saving || leaving || run?.busy || readingPhoto}
-              onClick={() => void save()}
-            >
-              {run?.notice ? (
-                <SaveLabel saved={run.notice.id}>{saving ? 'Saving…' : 'Save'}</SaveLabel>
-              ) : saving ? (
-                'Saving…'
-              ) : (
-                'Save'
-              )}
-            </button>
-            {!topics && (
-              <button className={s.next} onClick={() => setTopics(true)}>
-                {name || linkedin ? 'Looks right' : 'Next'}
-                <ChevronRight size={20} aria-hidden="true" />
+          {duplicate ? (
+            <JoinCapture
+              duplicate={duplicate}
+              busy={saving}
+              onJoin={() => void save(undefined, true, false, false, duplicate.id)}
+              onBack={() => setDuplicate(null)}
+            />
+          ) : (
+            <div className={s.row}>
+              <button
+                className={s.primary}
+                disabled={saving || leaving || run?.busy || readingPhoto}
+                onClick={() => void save()}
+              >
+                {run?.notice ? (
+                  <SaveLabel saved={run.notice.id}>{saving ? 'Saving…' : 'Save'}</SaveLabel>
+                ) : saving ? (
+                  'Saving…'
+                ) : (
+                  'Save'
+                )}
               </button>
-            )}
-          </div>
+              {!topics && (
+                <button className={s.next} onClick={() => setTopics(true)}>
+                  {name || linkedin ? 'Looks right' : 'Next'}
+                  <ChevronRight size={20} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
         </footer>
         <Sheet recording={recordingBar} open={sheet === 'type'} close={close} title="Who is it?">
           {sheet === 'type' && row}

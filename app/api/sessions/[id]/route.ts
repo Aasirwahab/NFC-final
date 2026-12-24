@@ -5,6 +5,8 @@ import { enrichmentDisabled } from '@/lib/ai/models';
 import { spendDailyBudget } from '@/lib/security/budget';
 import { kickWorkers } from '@/lib/jobs/kick';
 import { liveRepSession } from '@/lib/db/rep';
+import { type Row } from '@/lib/db/types';
+import { captureDuplicate } from '@/lib/capture/duplicate';
 import { serviceClient } from '@/lib/db/service';
 import {
   failedOnlyOnLinks,
@@ -14,6 +16,8 @@ import {
 } from '@/lib/schemas/sessions';
 import { CONVERSATION_REQUIRED, hasConversation } from '@/lib/domain/pitch';
 import { isUuid } from '@/lib/domain/ids';
+import { companyDomain, nameKey } from '@/lib/enrich/email/match';
+import { emailFinderOn, enqueueEmailFinder } from '@/lib/enrich/email/store';
 import { personEnrichOn } from '@/lib/enrich/person/flag';
 import type { RepIdentity } from '@/lib/db/server';
 import { requestTiming, timed } from '@/lib/telemetry/server';
@@ -101,7 +105,15 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
   timer?.step('validate');
   const body = await readJson(request);
   const envelope = z
-    .object({ offline: z.unknown().optional(), edit: revisionedSave.optional() })
+    .object({
+      offline: z.unknown().optional(),
+      edit: revisionedSave.optional(),
+      finder_card: z.literal(true).optional(),
+      finder_profile: z.literal(true).optional(),
+      capture_run: z.literal(true).optional(),
+      join_capture: z.uuid().optional(),
+      capture_email_shared: z.literal(true).optional(),
+    })
     .safeParse(body);
   const metadata = envelope.data?.offline;
   const edit = envelope.data?.edit;
@@ -113,6 +125,8 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
   ) {
     return fail('invalid_request', owner === null ? 400 : 422);
   }
+  if (envelope.data.join_capture && (!offline || !envelope.data.capture_run))
+    return fail('invalid_request', 422);
   const operation = offline ?? edit;
   const parsed = sessionDetailsSchema.safeParse(body);
   let details = parsed.success ? parsed.data : null;
@@ -212,8 +226,26 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
     p_details: details,
     p_enqueue: enqueue,
   };
-  const saveDetails = () =>
-    db.rpc(
+  const saveDetails = async () => {
+    if (offline && envelope.data.capture_run) {
+      const result = await db.rpc('save_captured_details', {
+        ...detailsArgs,
+        p_details: envelope.data.capture_email_shared
+          ? { ...details, capture_email_shared: true }
+          : detailsArgs.p_details,
+        p_expected_revision: offline.expected_revision,
+        p_save_id: offline.save_id,
+        p_join: envelope.data.join_capture,
+      });
+      const resultData = result.data as { session?: Row<'sessions'>; joinedId?: string } | null;
+      return {
+        session: resultData?.session ?? null,
+        joinedId: resultData?.joinedId,
+        duplicate: captureDuplicate(resultData),
+        error: result.error,
+      };
+    }
+    const result = await db.rpc(
       'save_session_details',
       operation
         ? {
@@ -224,13 +256,16 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
           }
         : detailsArgs,
     );
+    return { session: result.data, error: result.error, duplicate: null, joinedId: undefined };
+  };
   let result = await saveDetails();
   if (result.error?.code === '40001' && result.error.message === 'session_card_changed') {
     result = await saveDetails();
   }
-  const { data: session, error } = result;
-
+  const { session, error, duplicate, joinedId } = result;
+  if (duplicate) return fail('duplicate_lead', 409, { duplicate });
   if (error) {
+    if (error.code === 'P5A05') return fail('capture_match_changed', 409);
     if (error.code === 'P5A01') return fail('lead_deleted', 410);
     if (error.code === 'P5A03') {
       if (!edit) return fail('lead_changed', 409);
@@ -258,6 +293,42 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
     throw new Error(`save_session_details failed: ${error.message}`);
   }
 
+  const { finder_card: cardConfirmed, finder_profile: profileConfirmed } = envelope.data;
+  if (emailFinderOn() && (cardConfirmed || (profileConfirmed && details.linkedin_url))) {
+    after(async () => {
+      try {
+        if (joinedId) {
+          const { data: target, error: readError } = await db
+            .from('sessions')
+            .select('id, details_revision, prospect_name, prospect_website, linkedin_url')
+            .eq('id', joinedId)
+            .eq('user_id', rep.userId)
+            .eq('status', 'active')
+            .is('erasure_requested_at', null)
+            .maybeSingle();
+          if (readError) throw new Error('Could not check joined lead');
+          if (
+            !target ||
+            nameKey(target.prospect_name) !== nameKey(details.prospect_name) ||
+            companyDomain(target.prospect_website) !== companyDomain(details.prospect_website) ||
+            (!cardConfirmed && target.linkedin_url !== details.linkedin_url)
+          )
+            return;
+          if (await enqueueEmailFinder(rep.userId, target)) await kickWorkers();
+          return;
+        }
+        if (session && (await enqueueEmailFinder(rep.userId, session))) await kickWorkers();
+      } catch {
+        console.error(
+          JSON.stringify({ event: 'email_finder_enqueue_failed', sessionId: joinedId ?? id }),
+        );
+      }
+    });
+  }
+  if (joinedId && offline) {
+    if (enqueue) kickEnrichmentAfterResponse(joinedId);
+    return json({ revision: offline.expected_revision + 1, joinedId });
+  }
   if (enqueue) kickEnrichmentAfterResponse(id);
   // T-068: the LinkedIn facts are fetched off the save's critical path and never block it.
   queueProfileAfterResponse(rep.userId, id, details.linkedin_url);

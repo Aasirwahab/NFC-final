@@ -74,3 +74,13 @@ Apply `20261223090000_pitch_style.sql` before setting `PITCH_V14_ENABLED=true`. 
 ## Follow-up hand-off check
 
 Apply `20261224090000_check_handoff_ask.sql` before deploying the composer that sends the expected ask. The migration checks the ask under the session lock before recording a hand-off. To remove the function, roll back the app build before running the migration's rollback.
+
+## Pending follow-up · Lead capture and work email finder
+
+The capture build depends on `20261224140000_email_finder.sql` followed by
+`20261224141000_capture_join.sql`. Keep both migrations in place if the app build rolls
+back. Joined capture history and email consent stay attached to the surviving lead.
+
+The finder defaults to off. Activation requires `EMAIL_FINDER_ENABLED=true` and
+`ANYMAIL_FINDER_API_KEY` after legal review of the privacy notice, source disclosure and
+the permitted use of found addresses.

@@ -11,6 +11,7 @@ const ALLOWED_HOSTS = new Set([
   'google.serper.dev',
   'serpapi.com',
   'api.exa.ai',
+  'api.anymailfinder.com',
   'api.apify.com',
   // Leaked-password check (lib/auth/pwned.ts): only a 5-character hash prefix is sent.
   'api.pwnedpasswords.com',

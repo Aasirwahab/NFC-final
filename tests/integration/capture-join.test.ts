@@ -1,0 +1,132 @@
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { createTestDb, seedFixture, type TestDb } from './harness';
+
+let db: TestDb;
+beforeAll(async () => {
+  db = await createTestDb();
+}, 30_000);
+afterAll(async () => {
+  await db?.close();
+});
+
+async function start(owner: string) {
+  const id = crypto.randomUUID();
+  await db.query('select create_rep_lead($1,$2,now())', [id, owner]);
+  return id;
+}
+
+async function save(
+  id: string,
+  owner: string,
+  details: unknown,
+  join?: string,
+  token = crypto.randomUUID(),
+) {
+  const { rows } = await db.query<{ result: Record<string, unknown> }>(
+    'select save_captured_details($1,$2,$3,false,0,$4,$5) as result',
+    [id, owner, JSON.stringify(details), token, join ?? null],
+  );
+  return rows[0]?.result;
+}
+
+it('offers a duplicate before creating a second lead and joins once after a lost response', async () => {
+  const { userId } = await seedFixture(db, { cards: 0 });
+  const one = await start(userId);
+  const two = await start(userId);
+  const original = {
+    prospect_email: 'sarah@acme.test',
+    prospect_name: 'Sarah Lee',
+    memorable_info: 'First conversation',
+    problems: ['Hiring'],
+  };
+  await save(one, userId, original);
+  await db.query('update sessions set followup_sent_at = now() where id = $1', [one]);
+
+  const detail = {
+    ...original,
+    prospect_name: 'Sarah L.',
+    prospect_phone: '+447700900123',
+    memorable_info: 'From the second chat',
+    problems: ['Pricing'],
+  };
+  expect(await save(two, userId, detail)).toEqual({ duplicate: { id: one, name: 'Sarah Lee' } });
+  expect((await db.query('select details_revision from sessions where id=$1', [two])).rows).toEqual(
+    [{ details_revision: 0 }],
+  );
+
+  const token = crypto.randomUUID();
+  expect(await save(two, userId, detail, one, token)).toEqual({ joinedId: one });
+  expect(await save(two, userId, detail, one, token)).toEqual({ joinedId: one });
+  const { rows } = await db.query(
+    'select id, prospect_name, prospect_phone, memorable_info, problems, followup_sent_at is not null as sent from sessions where user_id=$1',
+    [userId],
+  );
+  expect(rows).toEqual([
+    {
+      id: one,
+      prospect_name: 'Sarah Lee',
+      prospect_phone: '+447700900123',
+      memorable_info: 'First conversation\n\nFrom the second chat',
+      problems: ['Hiring', 'Pricing'],
+      sent: true,
+    },
+  ]);
+  expect(
+    (await db.query('select details from joined_lead_captures where session_id=$1', [one])).rows,
+  ).toEqual([{ details: detail }]);
+  await db.query('delete from sessions where id=$1', [one]);
+  expect(
+    (await db.query('select details from joined_lead_captures where session_id=$1', [one])).rows,
+  ).toEqual([]);
+});
+
+it('only matches within the rep and refuses a stale join after the target email changes', async () => {
+  const { userId } = await seedFixture(db, { cards: 0 });
+  const other = await seedFixture(db, { cards: 0 });
+  const one = await start(userId);
+  const two = await start(userId);
+  const foreign = await start(other.userId);
+  const details = { prospect_email: 'sam@acme.test', prospect_name: 'Sam Day' };
+  await save(one, userId, details);
+  expect(await save(foreign, other.userId, details)).toHaveProperty('session');
+  await db.query("update sessions set prospect_email='updated@acme.test' where id=$1", [one]);
+  await expect(save(two, userId, details, one)).rejects.toThrow('capture_match_changed');
+  expect(await save(two, userId, details)).toHaveProperty('session');
+});
+
+it('records an affirmative handover and clears its timestamp when the rep changes the address', async () => {
+  const { userId } = await seedFixture(db, { cards: 0 });
+  const id = await start(userId);
+  const details = {
+    prospect_name: 'Sam Day',
+    prospect_email: 'sam@acme.test',
+    capture_email_shared: true,
+  };
+  expect(await save(id, userId, details)).toHaveProperty(
+    'session.capture_email_shared_at',
+    expect.any(String),
+  );
+  await db.query("update sessions set prospect_email = 'different@acme.test' where id=$1", [id]);
+  expect(
+    (await db.query('select capture_email_shared_at from sessions where id=$1', [id])).rows,
+  ).toEqual([{ capture_email_shared_at: null }]);
+});
+
+it('offers a duplicate when the phone reads a previously synced photo-only capture', async () => {
+  const { userId } = await seedFixture(db, { cards: 0 });
+  const known = await start(userId);
+  const unread = await start(userId);
+  const details = { prospect_name: 'Sam Day', prospect_email: 'sam@acme.test' };
+  await save(known, userId, details);
+  await save(unread, userId, {});
+  const payload = [unread, userId, JSON.stringify(details), crypto.randomUUID(), null];
+  expect(
+    (await db.query('select save_captured_details($1,$2,$3,false,1,$4,$5) as result', payload))
+      .rows,
+  ).toEqual([{ result: { duplicate: { id: known, name: 'Sam Day' } } }]);
+  payload[4] = known;
+  expect(
+    (await db.query('select save_captured_details($1,$2,$3,false,1,$4,$5) as result', payload))
+      .rows,
+  ).toEqual([{ result: { joinedId: known } }]);
+});

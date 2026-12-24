@@ -18,6 +18,8 @@ import { peopleLeads } from '../../../people/people-board';
 import { Neighbours } from './neighbours';
 import { CaptureRun } from './run';
 import { previewForRep, shownPitch } from '@/lib/db/landing';
+import { emailFinderOn } from '@/lib/enrich/email/store';
+import { companyDomain, nameKey } from '@/lib/enrich/email/match';
 import { loadLeadFacts } from '@/lib/enrich/person/store';
 import { eventSections } from '@/lib/rep/people';
 import s from './session.module.css';
@@ -25,6 +27,7 @@ import { matchesPeopleList, parsePeopleNav } from '../../../people/next-contact'
 import { serviceClient } from '@/lib/db/service';
 import { env } from '@/lib/env';
 import { lookupSearchConfigured } from '@/lib/search/server';
+import { sessionDetailsSchema } from '@/lib/schemas/sessions';
 import { firstUsable } from './session-layout';
 import { enrichmentDisabled, chatUsesMock, visionModel } from '@/lib/ai/models';
 import { requireRep } from '@/lib/db/server';
@@ -130,6 +133,7 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
     business,
     { data: bookings },
     boardSessions,
+    { data: joinedCaptures },
   ] = await Promise.all([
     getEvent(rep.userId, session.event_id),
     listEvents(rep.userId),
@@ -161,6 +165,13 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
       .limit(1),
     // Also supply the next actionable name after a confirmed send.
     peopleNav || session.details_completed_at ? listSessions(rep.userId, { board: true }) : null,
+    session.details_revision > 0
+      ? serviceClient()
+          .from('joined_lead_captures')
+          .select('source_id, captured_at, details, events(name)')
+          .eq('session_id', id)
+          .order('captured_at', { ascending: false })
+      : { data: null },
   ]);
 
   // No problems on the event (Unsorted, or none set up): offer the rep's playbook problems instead.
@@ -472,6 +483,13 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
       fastScan={visionModel('fallback') !== null}
       aiEnabled={!chatUsesMock('note')}
       speechEnabled={speechModel() !== null}
+      finderEnabled={
+        emailFinderOn() &&
+        !!nameKey(session.prospect_name) &&
+        !!companyDomain(session.prospect_website) &&
+        !session.prospect_email &&
+        !session.prospect_submitted_email
+      }
       justRegistered={registered === '1'}
     >
       {requestStatus?.status === 'done' || requestStatus?.status === 'withdrawn' ? (
@@ -481,6 +499,43 @@ async function renderSession({ params, searchParams }: PageProps<'/sessions/[id]
         </p>
       ) : null}
 
+      {joinedCaptures?.length ? (
+        <details className={s.panel}>
+          <summary>Joined captures · {joinedCaptures.length}</summary>
+          {joinedCaptures.map((capture) => {
+            const fields = sessionDetailsSchema.safeParse(capture.details);
+            if (!fields.success) return null;
+            const d = fields.data;
+            const values = [
+              d.prospect_name,
+              d.prospect_company,
+              d.prospect_email,
+              d.prospect_phone,
+              d.prospect_website,
+              d.linkedin_url,
+              d.niche,
+              ...d.problems,
+              d.custom_problems,
+              d.memorable_info,
+            ].filter(Boolean);
+            return (
+              <section key={capture.source_id} className="grid gap-1 wrap-anywhere">
+                <strong>
+                  {formatTimestamp(Date.parse(capture.captured_at))}
+                  {capture.events?.name ? ' · ' + capture.events.name : ''}
+                </strong>
+                <ul>
+                  {values.map((value, index) => (
+                    <li key={index} dir="auto" className="whitespace-pre-wrap">
+                      {value}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </details>
+      ) : null}
       {shared.length ? (
         <section className="border-line bg-surface my-4 rounded-xl border p-4">
           <h2 className="text-ink font-semibold">Shared by the prospect</h2>

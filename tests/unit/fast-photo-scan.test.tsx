@@ -43,6 +43,7 @@ vi.mock('@/app/(app)/sessions/[id]/edit/run', () => ({
   useRun: () => ({
     owner: account.owner,
     next: advanceRun,
+    record: vi.fn(),
     refresh: router.refresh,
     picture: account.picture,
     restart: account.restart,
@@ -926,7 +927,7 @@ it('saves in place without changing the address', async () => {
   vi.mocked(apiSend).mockResolvedValueOnce(savedEdit());
   rep.click('Save');
   await Promise.resolve();
-  expect(advanceRun).toHaveBeenCalledWith('fictional-scan', 'Ada Example');
+  expect(advanceRun).toHaveBeenCalledWith('fictional-scan', 'Ada Example', null, true, undefined);
   expect(rep.nodes().some((n) => n.props.open)).toBe(false);
   expect(router.push).not.toHaveBeenCalled();
   expect(history.pushState).not.toHaveBeenCalled();
@@ -986,7 +987,7 @@ it('keeps offline Capture intact on quota failure and advances only after the re
     };
     pending.resolve(saved);
     await vi.advanceTimersByTimeAsync(1);
-    expect(advanceRun).toHaveBeenCalledWith(input.id, 'Ada Example', saved);
+    expect(advanceRun).toHaveBeenCalledWith(input.id, 'Ada Example', saved, false, undefined);
     expect(apiUpload).not.toHaveBeenCalled();
     expect(apiSend).not.toHaveBeenCalled();
   } finally {

@@ -1,6 +1,7 @@
 'use client';
 
 import { apiGet, apiSend, ApiError, NetworkError } from '@/lib/http/client';
+import { isUuid } from '@/lib/domain/ids';
 import { OFFLINE_OWNER_HEADER, syncRetryDelay } from './contract';
 import { offlineStore } from './store';
 import { runSync, SyncFailure, type SyncTransport } from './sync';
@@ -24,7 +25,7 @@ async function offlineRequest<T>(call: () => Promise<T>) {
           : error.status === 422
             ? 'invalid_request'
             : `http_${error.status}`;
-      throw new SyncFailure(error.status, error.code ?? fallback);
+      throw new SyncFailure(error.status, error.code ?? fallback, error.data);
     }
     if (error instanceof NetworkError) throw new SyncFailure(0, 'network');
     if (error instanceof SyntaxError) throw new SyncFailure(502, 'invalid_response');
@@ -57,7 +58,10 @@ function transport(stop: AbortSignal): SyncTransport {
         throw error;
       }
     },
-    async create({ id, owner, captured_at, eventId }) {
+    async create({ id, owner, captured_at, eventId, fields, pending }) {
+      // The first sync already created the source before it got the duplicate
+      // offer. A retried join may have deleted it before the phone got its ACK.
+      if ((pending?.fields ?? fields).join_capture) return;
       const data = await write<{ id?: unknown }>('/api/sessions', 'POST', owner, {
         session_id: id,
         captured_at,
@@ -74,7 +78,7 @@ function transport(stop: AbortSignal): SyncTransport {
       }
     },
     async save({ id, owner }, { fields, token, expected }) {
-      const data = await write<{ revision?: unknown }>(
+      const data = await write<{ revision?: unknown; joinedId?: unknown }>(
         `/api/sessions/${encodeURIComponent(id)}`,
         'PATCH',
         owner,
@@ -84,7 +88,9 @@ function transport(stop: AbortSignal): SyncTransport {
         },
       );
       if (data?.revision !== expected + 1) throw new SyncFailure(502, 'invalid_response');
-      return data.revision;
+      return typeof data.joinedId === 'string' && isUuid(data.joinedId)
+        ? { revision: data.revision, joinedId: data.joinedId }
+        : data.revision;
     },
   };
 }
