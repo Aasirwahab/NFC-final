@@ -1,6 +1,7 @@
 import 'server-only';
 import { getProfile } from '@/lib/db/rep';
 import { getConnection } from '@/lib/mailbox';
+import { checkRecipientDomain } from '@/lib/mailbox/worker';
 import { suggestedDomain } from './address';
 import { autopilotDeps, autopilotRpc } from './deps';
 import { planSend, usablePage } from './engine';
@@ -40,6 +41,47 @@ async function sendNowSnapshot(userId: string, sessionId: string, version?: numb
   return facts.send_snapshot;
 }
 
+const REQUEST_PLAN_MS = 4500;
+const REQUEST_PLAN_CONCURRENCY = 4;
+
+/** Give the rep an immediate plan where possible. Durable jobs own any DNS retry. */
+async function planInRequest(
+  userId: string,
+  kind: SendKind,
+  sessions: string[],
+  deps = autopilotDeps(),
+) {
+  if (!sessions.length) return;
+  const controller = new AbortController();
+  const { signal } = controller;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let next = 0;
+  async function work() {
+    while (!signal.aborted && next < sessions.length) {
+      const sessionId = sessions[next++]!;
+      await planSend(
+        { ...deps, checkDomain: checkRecipientDomain },
+        { sessionId, userId, kind, signal },
+      ).catch(() => console.error('autopilot request plan failed'));
+    }
+  }
+  try {
+    await Promise.race([
+      new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          resolve();
+        }, REQUEST_PLAN_MS);
+      }),
+      Promise.all(
+        Array.from({ length: Math.min(sessions.length, REQUEST_PLAN_CONCURRENCY) }, work),
+      ),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function repAction(
   userId: string,
   input: {
@@ -67,7 +109,7 @@ export async function repAction(
     const email = row?.to_email;
     const domain = suggestedDomain(email ?? null);
     if (!email || !domain) return 'changed';
-    return (await autopilotRpc('autopilot_correct_address', {
+    const result = (await autopilotRpc('autopilot_correct_address', {
       p_session_id: input.sessionId,
       p_user_id: userId,
       p_kind: input.kind,
@@ -75,6 +117,8 @@ export async function repAction(
       p_old: email,
       p_new: email.slice(0, email.lastIndexOf('@') + 1) + domain,
     })) as ActionResult;
+    if (result === 'ok') await planInRequest(userId, input.kind, [input.sessionId]);
+    return result;
   }
   const result = (await autopilotRpc('autopilot_rep_action', {
     p_session_id: input.sessionId,
@@ -92,19 +136,7 @@ export async function repAction(
   if (result !== 'ok') return result;
 
   if (['approve', 'clear', 'no_reply', 'release', 'retry'].includes(input.action)) {
-    // Decide now, so the rep sees the answer. The same plan is also queued, so a fault here costs
-    // a minute and nothing else.
-    try {
-      await planSend(autopilotDeps(), { sessionId: input.sessionId, userId, kind: input.kind });
-    } catch (error) {
-      console.error(
-        JSON.stringify({
-          event: 'autopilot_plan_failed',
-          sessionId: input.sessionId,
-          error: error instanceof Error ? error.message : String(error),
-        }),
-      );
-    }
+    await planInRequest(userId, input.kind, [input.sessionId]);
   }
   if (input.action === 'approve') {
     // The third OK lets the rest go by themselves.
@@ -126,9 +158,7 @@ export async function approveBatch(userId: string, rows: BatchTarget[]) {
     }),
   );
   // Every approved row has a durable job. Plan now as well so both screens show when it goes.
-  for (const sessionId of [...approved.map((row) => row.sessionId), ...skipped]) {
-    await planSend(deps, { sessionId, userId, kind: 'first' }).catch(() => {});
-  }
+  await planInRequest(userId, 'first', [...approved.map((row) => row.sessionId), ...skipped], deps);
   if (approved.length) {
     try {
       if (((await getAutopilotSettings(userId))?.approvedCount ?? 0) >= APPROVALS_NEEDED)

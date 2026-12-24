@@ -111,12 +111,15 @@ export async function planSend(
     waitForPage?: boolean;
     allowUnknownDns?: boolean;
     replanVersion?: number;
+    signal?: AbortSignal;
   },
 ): Promise<PlanResult> {
   const { store } = deps;
   const { sessionId, userId, kind } = input;
   for (let attempt = 0; attempt < 4; attempt++) {
+    if (input.signal?.aborted) return { kind: 'wait' };
     const facts = await store.facts(sessionId, userId, kind);
+    if (input.signal?.aborted) return { kind: 'wait' };
     if (!facts?.settings) return { kind: 'none' };
     const { session, settings, send: row } = facts;
     const now = deps.now();
@@ -191,7 +194,9 @@ export async function planSend(
           !['rep_hold', 'paused', 'no_topic', 'check_email'].includes(decision.reason)))
     ) {
       if (deps.checkDomain) {
+        if (input.signal?.aborted) return { kind: 'wait' };
         const result = await deps.checkDomain(emailDomain(address.email)!);
+        if (input.signal?.aborted) return { kind: 'wait' };
         if (result === 'no_mail') decision = { action: 'hold', reason: 'check_email' };
         if (result === 'unknown' && !input.allowUnknownDns) return { kind: 'dns_retry' };
       } else if (row?.reason === 'check_email' && row.to_email === address.email) {
@@ -201,6 +206,8 @@ export async function planSend(
         return { kind: 'wait' };
       }
     }
+
+    if (input.signal?.aborted) return { kind: 'wait' };
 
     // Creating the link changes the facts. Reload them before storing the subject,
     // text and source key, including drafts held for rep approval.

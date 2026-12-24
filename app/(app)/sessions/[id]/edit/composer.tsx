@@ -10,6 +10,7 @@ import { ApiError, apiSend } from '@/lib/http/client';
 import { openContactTab } from '@/lib/browser/open-contact';
 import { sameRequest, type RequestSnapshot } from '@/lib/domain/prospect-requests-view';
 import { HANDOFF_WINDOW_MS } from '@/lib/domain/sent-prompt';
+import { emailEntryHref } from '@/lib/domain/lead-tabs';
 import { followupPath } from '@/lib/domain/reach-by';
 import {
   composerChannelLabels,
@@ -66,14 +67,6 @@ function writeOwn(
   } catch {
     // Storage can be unavailable in private browsing.
   }
-}
-
-/**
- * The Details shortcut for a missing email address. `return=follow` asks the Details form to
- * come back to Follow up after the rep saves (the form must honour it; it is ignored otherwise).
- */
-export function emailEntryHref(sessionId: string): string {
-  return `/sessions/${encodeURIComponent(sessionId)}/edit?tab=details&return=follow#email`;
 }
 
 /** The channel the rep left to fill in a detail for: Follow up reopens on it for a while. */
@@ -134,6 +127,7 @@ export function Composer({
   nextName,
   contacts,
   initialChannel,
+  directLinkedin = false,
   ai: initialAi,
   pinned,
   point,
@@ -147,6 +141,7 @@ export function Composer({
   nextName?: string;
   contacts: ComposerContacts;
   initialChannel: ComposerChannel;
+  directLinkedin?: boolean;
   /** The app's draft per channel: the latest stored AI version, else the template (not yet stored). */
   ai: Record<ComposerChannel, Ai>;
   /** Opened from Today's reminder: the exact version (and its channel) the reminder pinned. */
@@ -409,38 +404,53 @@ export function Composer({
     }
   }
 
-  /** Tap 1: save, and have the server recheck. Nothing opens and nothing is logged yet. */
-  async function prepare() {
-    if (!href) return;
-    const started = draftToken.current;
-    await run('prepare', async () => {
-      const id = await version();
-      const until = Date.now() + CONTACT_CHECK_MS;
-      const reason = await checkVersion(id);
-      if (draftToken.current !== started) return;
-      if (reason) {
-        setReady(null);
-        setMessage(reason);
-        router.refresh();
-      } else if (Date.now() < until) {
-        setReady({ key, versionId: id, until });
-      } else {
-        setReady(null);
-        setMessage(CHECK_FAILED);
-      }
+  async function logHandoff(versionId: string) {
+    const logged = await apiSend<{ id: string }>(api, 'POST', {
+      action: 'event',
+      kind: 'handed_off',
+      versionId,
+      expectedAsk: request,
     });
+    setPending({ handoffId: logged.id, versionId, channel, at: new Date().toISOString() });
+  }
+
+  /** Reserve a tab during the LinkedIn tap, then navigate only after checking the recipient. */
+  async function prepare() {
+    if (!href || busy) return;
+    const started = draftToken.current;
+    const direct = directLinkedin && channel === 'linkedin';
+    if (direct) void copyDraft();
+    const popup = direct ? window.open('', '_blank') : null;
+    if (popup) popup.opener = null;
+    let opened = false;
+    try {
+      await run('prepare', async () => {
+        const id = await version();
+        const until = Date.now() + CONTACT_CHECK_MS;
+        const reason = await checkVersion(id);
+        if (draftToken.current !== started) return;
+        if (reason) {
+          setReady(null);
+          setMessage(reason);
+          router.refresh();
+        } else if (Date.now() >= until) {
+          setReady(null);
+          setMessage(CHECK_FAILED);
+        } else if (popup && !popup.closed) {
+          popup.location.replace(href);
+          opened = true;
+          await logHandoff(id);
+        } else {
+          setReady({ key, versionId: id, until });
+        }
+      });
+    } finally {
+      if (!opened) popup?.close();
+    }
   }
 
   function recordHandoff(versionId: string) {
-    void run('handoff', async () => {
-      const logged = await apiSend<{ id: string }>(api, 'POST', {
-        action: 'event',
-        kind: 'handed_off',
-        versionId,
-        expectedAsk: request,
-      });
-      setPending({ handoffId: logged.id, versionId, channel, at: new Date().toISOString() });
-    });
+    void run('handoff', () => logHandoff(versionId));
   }
 
   function watchLaunch(versionId: string) {
@@ -742,7 +752,7 @@ export function Composer({
           >
             {busy === 'prepare'
               ? 'Checking…'
-              : live
+              : live || (directLinkedin && channel === 'linkedin' && reachable)
                 ? handoffLabel[channel]
                 : !reachable && channel === 'email'
                   ? 'Add email address'

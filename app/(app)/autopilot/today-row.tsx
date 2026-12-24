@@ -4,6 +4,7 @@ import { BOUNCE_PAUSE_LINE, LIMIT_LINE } from '@/lib/autopilot/copy';
 import type { AutopilotView } from '@/lib/autopilot/view';
 import signal from '../signal.module.css';
 import { goingOut } from './lists';
+import { CheckingRefresh } from './send-actions';
 
 /** Autopilot's one row on Today. Nothing for a rep who has not switched it on. */
 export function AutopilotToday({
@@ -47,6 +48,7 @@ export function AutopilotToday({
       className={`${signal.settingsRow} ${signal.workCard} ${signal.autopilotTodayRow}`}
       transitionTypes={['nav-forward']}
     >
+      {view.upcoming.some(({ checking }) => checking) && <CheckingRefresh />}
       <span>
         {line}
         {view.upcoming.some(({ limitDeferred }) => limitDeferred) ? (

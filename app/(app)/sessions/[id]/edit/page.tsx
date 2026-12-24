@@ -57,7 +57,7 @@ import {
 } from '@/lib/rep/board';
 import { cardServesPage, pageAvailability } from '@/lib/domain/render-state';
 import { leadProgress } from '@/lib/rep/lead-progress';
-import { resolveTab } from '@/lib/domain/lead-tabs';
+import { emailEntryHref, resolveTab } from '@/lib/domain/lead-tabs';
 import { LeadSummary } from './lead-summary';
 import { AutopilotStatus } from '../../../autopilot/status';
 import { getAutopilotSettings, leadSend } from '@/lib/autopilot/view';
@@ -196,7 +196,7 @@ async function renderSession(
           .order('captured_at', { ascending: false })
       : { data: null },
     env.AUTOPILOT_ENABLED ? getAutopilotSettings(rep.userId) : null,
-    env.AUTOPILOT_ENABLED ? leadSend(rep.userId, id) : null,
+    env.AUTOPILOT_ENABLED ? leadSend(rep.userId, id, session.prospect_email) : null,
     env.AUTOPILOT_ENABLED ? getConnection(rep.userId) : null,
   ]);
 
@@ -289,13 +289,15 @@ async function renderSession(
     },
     reviewBeforeLive,
   );
-  // v0.4 composer behind its kill switch; off = the v0.3 Reach by dock, unchanged.
-  const composerState = env.FOLLOWUP_COMPOSER_ENABLED ? await loadComposerState(id) : null;
+  const [composerState, linkedin] = await Promise.all([
+    env.FOLLOWUP_COMPOSER_ENABLED ? loadComposerState(id) : null,
+    confirmedLinkedin(session),
+  ]);
   const composerContactsFor = composerState
     ? composerContacts(
         session,
         ask ? { channel: ask.channel, contact: ask.contact } : null,
-        await confirmedLinkedin(session),
+        linkedin,
       )
     : null;
   // Today's reminder opens the exact version and channel it pinned, not the general composer.
@@ -323,22 +325,40 @@ async function renderSession(
     (x) => x.stage === 'Ready' || x.stage === 'Requested',
   )?.name;
   const targets = reachTargets(
-    session,
+    { ...session, linkedin_url: linkedin },
     ask ? { channel: ask.channel, contact: ask.contact } : null,
     draftInput,
   );
-  const linkedinWithoutEmail =
-    !targets.email.href && targets.linkedin.href && !targets.linkedin.search;
+  if (session.linkedin_url && !linkedin && ask?.channel !== 'linkedin') {
+    targets.linkedin = { href: null, text: null };
+  }
+  const noEmailHold =
+    autopilotSettings?.enabled &&
+    autopilotSend?.kind === 'first' &&
+    autopilotSend.state === 'held' &&
+    autopilotSend.reason === 'no_email';
+  const linkedinWithoutEmail = Boolean(linkedin && (!targets.email.href || noEmailHold));
+  const manualChannel = linkedinWithoutEmail
+    ? 'linkedin'
+    : noEmailHold && targets.whatsapp.href
+      ? 'whatsapp'
+      : noEmailHold && targets.text.href
+        ? 'text'
+        : null;
   const options = reachOptions(prefs, ask?.channel ?? null, first).filter(
     (o) => o.channel !== 'call' || targets.call.href,
   );
-  if (linkedinWithoutEmail && !options.some((o) => o.channel === 'linkedin')) {
-    options.push({ channel: 'linkedin', label: 'LinkedIn', askedNote: null });
+  if (manualChannel && !options.some((o) => o.channel === manualChannel)) {
+    options.push({
+      channel: manualChannel,
+      label: { linkedin: 'LinkedIn', whatsapp: 'WhatsApp', text: 'Text' }[manualChannel],
+      askedNote: null,
+    });
   }
   const order = options.map((o) => o.channel);
   const channel =
     ask?.channel ??
-    (linkedinWithoutEmail ? 'linkedin' : null) ??
+    manualChannel ??
     firstUsable(order, (c) => !!targets[c].href && !targets[c].search) ??
     (fallback === 'call' && !targets.call.href ? (order[0] ?? null) : fallback);
   const composerOrder = order.map(toComposerChannel).filter((c): c is ComposerChannel => !!c);
@@ -361,13 +381,14 @@ async function renderSession(
               }
             : null
         }
+        directLinkedin={linkedinWithoutEmail && !ask && !pinned}
         initialChannel={
           pinned
             ? (pinned.channel as ComposerChannel)
             : bestChannel(
                 composerContactsFor,
                 toComposerChannel(ask?.channel ?? null) ??
-                  (linkedinWithoutEmail ? 'linkedin' : null) ??
+                  toComposerChannel(manualChannel) ??
                   firstUsable(composerOrder, (c) => !!composerContactsFor[c]) ??
                   toComposerChannel(channel),
               )
@@ -420,6 +441,8 @@ async function renderSession(
         shareText={draftForChannel('whatsapp', draftInput)?.text ?? ''}
       />
     ) : null;
+  const showManual = Boolean(noEmailHold && manualChannel && canContact && reach);
+  const showAutopilot = autopilotSettings?.enabled && !showManual;
   const steps = leadProgress({
     registered_at: session.registered_at,
     card_id: digitalPage?.code ?? pageCode ?? session.card_id,
@@ -536,7 +559,7 @@ async function renderSession(
       recoverySearch={recovery === 'linkedin' || recovery === 'searched'}
       hasFollowUp={Boolean(env.FOLLOWUP_COMPOSER_ENABLED) || saved || Boolean(ask)}
       reach={
-        autopilotSettings?.enabled && autopilotSend ? (
+        showAutopilot && autopilotSend ? (
           <AutopilotStatus
             sessionId={id}
             settings={autopilotSettings}
@@ -546,11 +569,21 @@ async function renderSession(
             now={now}
             timezone={timezone}
           />
+        ) : showManual ? (
+          <>
+            {reach}
+            <a
+              className="text-ink-2 inline-flex min-h-11 items-center text-sm underline"
+              href={emailEntryHref(id)}
+            >
+              Add email
+            </a>
+          </>
         ) : (
           reach
         )
       }
-      manualFollowUp={autopilotSettings?.enabled && autopilotSend ? reach : null}
+      manualFollowUp={showAutopilot && autopilotSend ? reach : null}
       session={session}
       niches={event?.niches ?? []}
       fallbackProblems={playbookProblems}

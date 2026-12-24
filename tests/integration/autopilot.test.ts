@@ -3,6 +3,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createAutopilotPlanHandler, createAutopilotSendHandler } from '@/lib/autopilot/handlers';
 import { planSend, sendOne, SENDING_STALE_MS, type EngineDeps } from '@/lib/autopilot/engine';
 import { batchPreview, reviewBatch } from '@/lib/autopilot/batch';
+import { approveBatch, repAction } from '@/lib/autopilot/service';
+import { sortSends } from '@/lib/autopilot/view';
 import { autopilotStore } from '@/lib/autopilot/store';
 import type { SendKind, SendRow } from '@/lib/autopilot/types';
 import { createBudget } from '@/lib/jobs/budget';
@@ -20,6 +22,27 @@ import { pgliteJobStore } from './job-store';
  * PGlite has one connection, so "two workers" here interleave between statements; they do not hold
  * two transactions open at once. The locks themselves are the ones every other writer uses.
  */
+const { checkRecipientDomain, kickWorkers } = vi.hoisted(() => ({
+  checkRecipientDomain: vi.fn(),
+  kickWorkers: vi.fn(async () => undefined),
+}));
+vi.mock('next/server', async (original) => ({
+  ...(await original<typeof import('next/server')>()),
+  after: (run: () => void) => run(),
+}));
+vi.mock('@/lib/jobs/kick', () => ({ kickWorkers }));
+vi.mock('@/lib/env', () => ({ env: {} }));
+vi.mock('@/lib/mailbox/worker', () => ({ checkRecipientDomain }));
+vi.mock('@/lib/autopilot/deps', () => ({ autopilotDeps: () => makeDeps(), autopilotRpc: rpc }));
+vi.mock('@/lib/autopilot/view', async (original) => ({
+  ...(await original<typeof import('@/lib/autopilot/view')>()),
+  getAutopilotSettings: async (userId: string) =>
+    one(
+      'select approved_count as "approvedCount" from public.autopilot_settings where user_id = $1',
+      [userId],
+    ),
+}));
+
 const secret = 'a-made-up-key-for-tests-only-0123456789';
 const fakeVars = { NODE_ENV: 'test', AUTOPILOT_FAKE_MAILBOX: true };
 
@@ -216,6 +239,8 @@ afterAll(async () => {
   vi.useRealTimers();
 });
 beforeEach(async () => {
+  kickWorkers.mockClear();
+  checkRecipientDomain.mockReset().mockResolvedValue('accepts');
   outbox = newOutbox();
   skew = 0;
   seesReplies = false;
@@ -1220,6 +1245,7 @@ describe('Send now', () => {
         ).json();
       expect(await tap()).toEqual({ skipped: 1, failed: 0 });
       expect(await tap()).toEqual({ skipped: 2, failed: 0 });
+      expect(kickWorkers).toHaveBeenCalledTimes(2);
       expect((await row(changed)).version).toBe(rows[1]!.version);
       expect(await send(unchanged)).toEqual({ kind: 'done', result: 'sent' });
       expect(mails()).toBe(1);
@@ -2249,6 +2275,159 @@ it('sends an edited draft from the batch after the rep changed their own title',
     await db.query('update profiles set title=$2 where id=$1', [rep.userId, before.title]);
   }
 });
+
+function sendView(rows: SendRow[]) {
+  return sortSends(
+    rows.map((row) => ({
+      ...row,
+      sessions: { prospect_name: 'Tom Smith', prospect_company: null },
+    })),
+    makeDeps().now(),
+  );
+}
+
+it('leaves all seven batch approvals visible immediately with their send times', async () => {
+  await connect(rep.userId, 0);
+  const items = [];
+  for (let i = 0; i < 7; i++) {
+    const id = await meet();
+    await rawPlan(id);
+    items.push(batchPreview((await store.facts(id, rep.userId, 'first'))!, makeDeps())!);
+  }
+
+  expect(await approveBatch(rep.userId, items)).toEqual({ approved: 7, skipped: [] });
+  const view = sendView(await Promise.all(items.map(({ sessionId }) => row(sessionId))));
+  expect(view.needs).toEqual([]);
+  expect(view.upcoming).toHaveLength(7);
+  expect(view.upcoming.every(({ dueAt }) => dueAt && dueAt > makeDeps().now())).toBe(true);
+  expect(checkRecipientDomain).toHaveBeenCalledTimes(7);
+  expect(mails()).toBe(0);
+});
+
+it.each(['approve', 'release'] as const)('checks DNS in a single %s request', async (action) => {
+  await connect(rep.userId, 0);
+  const id = await meet();
+  await plan(id);
+  if (action === 'release') {
+    await act(id, 'approve', { p_version: (await row(id)).version });
+    await act(id, 'hold');
+  }
+  expect(
+    await repAction(rep.userId, {
+      sessionId: id,
+      kind: 'first',
+      action,
+      version: (await row(id)).version,
+    }),
+  ).toBe('ok');
+  expect(checkRecipientDomain).toHaveBeenCalledWith('buildrite.co.uk');
+  expect(await row(id)).toMatchObject({ state: 'planned', due_at: expect.any(Date) });
+});
+
+it('keeps a slow approval visible as Checking until the durable job resolves DNS', async () => {
+  await connect(rep.userId, 0);
+  const id = await meet();
+  await plan(id);
+  checkRecipientDomain.mockResolvedValue('unknown');
+  expect(
+    await repAction(rep.userId, {
+      sessionId: id,
+      kind: 'first',
+      action: 'approve',
+      version: (await row(id)).version,
+    }),
+  ).toBe('ok');
+
+  expect(sendView([await row(id)])).toMatchObject({
+    upcoming: [{ sessionId: id, checking: true, dueAt: null }],
+    needs: [],
+  });
+  expect(await send(id)).toEqual({ kind: 'done', result: 'superseded' });
+  expect(mails()).toBe(0);
+
+  const checkDomain = vi.fn().mockResolvedValueOnce('unknown').mockResolvedValueOnce('accepts');
+  const handler = createAutopilotPlanHandler(makeDeps({ checkDomain }));
+  const job = await one<Parameters<typeof handler>[0]['job']>(
+    "select * from public.jobs where type = 'autopilot_plan' and payload->>'session_id' = $1 order by run_after asc limit 1",
+    [id],
+  );
+  const context = {
+    job,
+    defer: vi.fn((): never => {
+      throw new Error('deferred');
+    }),
+    step: async (name, _estimate, run) => {
+      const result = await run();
+      job.steps = { [name]: result };
+      return result;
+    },
+  } satisfies Parameters<typeof handler>[0];
+  await expect(handler(context)).rejects.toThrow('deferred');
+  expect(context.defer).toHaveBeenCalledWith(120);
+  expect(sendView([await row(id)]).upcoming[0]?.checking).toBe(true);
+  await handler(context);
+  expect(sendView([await row(id)]).upcoming[0]?.dueAt).toBeGreaterThan(makeDeps().now());
+  expect(checkDomain).toHaveBeenCalledTimes(2);
+});
+
+it('checks the corrected domain in the same request before offering a send', async () => {
+  const id = await meet(rep, { prospect_email: 'tom.smith@gmial.com' });
+  await rawPlan(id);
+  checkRecipientDomain.mockResolvedValue('no_mail');
+  expect(
+    await repAction(rep.userId, {
+      sessionId: id,
+      kind: 'first',
+      action: 'correct_email',
+      version: (await row(id)).version,
+    }),
+  ).toBe('ok');
+  expect(checkRecipientDomain).toHaveBeenCalledWith('gmail.com');
+  expect(await row(id)).toMatchObject({
+    state: 'held',
+    reason: 'check_email',
+    to_email: 'tom.smith@gmail.com',
+  });
+  expect(mails()).toBe(0);
+});
+
+it.each(['composer', 'legacy dock'] as const)(
+  'stops a LinkedIn first message marked sent via the %s',
+  async (path) => {
+    const profile = 'https://www.linkedin.com/in/made-up-qr-lead';
+    const id = await meet(rep, {
+      prospect_email: null,
+      prospect_name: null,
+      linkedin_url: profile,
+    });
+    await rawPlan(id);
+    expect(await row(id)).toMatchObject({ state: 'held', reason: 'no_email' });
+    if (path === 'composer') {
+      const { version } = await one<{ version: string }>(
+        "select public.followup_save_version($1,$2,'linkedin','ai','Hi, good to meet you.',null,'passed') as version",
+        [id, rep.userId],
+      );
+      const { handoff } = await one<{ handoff: string }>(
+        'select public.followup_record_handoff($1,$2,$3,null,null,null) as handoff',
+        [id, rep.userId, version],
+      );
+      expect(handoff).toBeTruthy();
+      await db.query("select public.followup_record($1,$2,'marked_sent',null,$3)", [
+        id,
+        rep.userId,
+        handoff,
+      ]);
+    } else {
+      await db.query('select public.mark_followup_sent($1,$2)', [id, rep.userId]);
+    }
+    expect(await row(id)).toMatchObject({ state: 'stopped', reason: 'sent_by_hand' });
+    await saveDetails(id, rep.userId, { linkedin_url: profile });
+    await rawPlan(id);
+    expect(await send(id)).toEqual({ kind: 'done', result: 'superseded' });
+    expect(await row(id)).toMatchObject({ state: 'stopped', reason: 'sent_by_hand' });
+    expect(mails()).toBe(0);
+  },
+);
 
 it('approves a batch independently, leaves out exclusions and rechecks a newer draft', async () => {
   await connect(rep.userId, 2);

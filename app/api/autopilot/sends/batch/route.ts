@@ -1,3 +1,5 @@
+import { after } from 'next/server';
+import { kickWorkers } from '@/lib/jobs/kick';
 import { z } from 'zod';
 import { fail, json, readJson, withRep } from '@/lib/api';
 import { BATCH_LIMIT } from '@/lib/autopilot/batch';
@@ -28,7 +30,9 @@ const submit = withRep(async (rep, request) => {
   const parsed = schema.safeParse(await readJson(request));
   if (!parsed.success || parsed.data.rows.every(({ exclude }) => exclude))
     return fail('invalid_request', 400);
-  return json(await approveBatch(rep.userId, parsed.data.rows));
+  const result = await approveBatch(rep.userId, parsed.data.rows);
+  after(() => kickWorkers().catch(() => console.error('autopilot worker kick deferred')));
+  return json(result);
 });
 
 export async function POST(request: Request) {

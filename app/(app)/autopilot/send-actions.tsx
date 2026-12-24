@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Textarea } from '@/components/ui/field';
 import type { NeedCopy, RepAction } from '@/lib/autopilot/copy';
@@ -289,4 +289,16 @@ export function MessageActions({
       </div>
     </form>
   );
+}
+
+/** Re-read while the durable worker has results left to publish. */
+export function CheckingRefresh() {
+  const router = useRouter();
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') router.refresh();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [router]);
+  return null;
 }

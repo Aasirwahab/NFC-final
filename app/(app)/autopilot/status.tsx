@@ -2,7 +2,7 @@ import { needCopy, stoppedText, whenLabel } from '@/lib/autopilot/copy';
 import type { AutopilotSettings, LeadSend } from '@/lib/autopilot/view';
 import { emailHref } from '@/lib/landing/contact-links';
 import signal from '../signal.module.css';
-import { MessageActions, NeedButton, QuietAction } from './send-actions';
+import { CheckingRefresh, MessageActions, NeedButton, QuietAction } from './send-actions';
 
 export function AutopilotStatus({
   sessionId,
@@ -33,7 +33,8 @@ export function AutopilotStatus({
     const copy = needCopy('bounced', sessionId);
     text = copy.text;
     action = <NeedButton target={target} copy={copy} />;
-  } else if (settings.paused && ['planned', 'held'].includes(send.state))
+  } else if (send.reason === 'checking') text = 'Checking';
+  else if (settings.paused && ['planned', 'held'].includes(send.state))
     text = 'Autopilot is paused';
   else if (send.state === 'planned' && !connected) {
     const copy = needCopy('mailbox', sessionId);
@@ -48,8 +49,7 @@ export function AutopilotStatus({
   else if (send.state === 'stopped')
     text = `No more emails. ${stoppedText[send.reason ?? ''] ?? 'You stopped it'}`;
   else if (send.reason === 'paused') text = 'Autopilot is paused';
-  else if (send.reason === 'checking' || (send.reason === 'no_email' && email))
-    text = 'Checking email';
+  else if (send.reason === 'no_email' && email) text = 'Checking email';
   else {
     const copy = needCopy(send.reason ?? '', sessionId, send.email);
     text = copy.text;
@@ -59,6 +59,7 @@ export function AutopilotStatus({
   }
   return (
     <div className="grid gap-2 text-sm" aria-label="Autopilot">
+      {send.reason === 'checking' && <CheckingRefresh />}
       <div className={signal.workRow}>
         <span>
           <strong>{text}</strong>
