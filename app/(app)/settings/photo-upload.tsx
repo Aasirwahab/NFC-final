@@ -9,7 +9,7 @@ import { apiSend, apiUpload } from '@/lib/http/client';
 const OUTPUT_PX = 720;
 
 /** Crop to the centre square, shrink, and re-encode as JPEG. Also drops EXIF. */
-async function toSquareJpeg(file: File): Promise<Blob> {
+export async function toSquareJpeg(file: File): Promise<Blob> {
   const url = URL.createObjectURL(file);
   try {
     const image = new Image();

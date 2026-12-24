@@ -1147,37 +1147,6 @@ details[open] > .portfolioSummary svg {
   font-weight: 650;
 }
 
-.onboardingStep {
-  display: grid;
-  min-height: 48px;
-  grid-template-columns: 2rem minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.625rem;
-  padding: 0.625rem;
-  border: 1px solid var(--signal-field);
-  border-radius: 18px;
-  background: var(--signal-ground);
-  overflow-wrap: anywhere;
-}
-
-.onboardingStep:hover {
-  border-color: var(--signal-field);
-}
-
-.onboardingNumber {
-  display: grid;
-  width: 2rem;
-  height: 2rem;
-  place-items: center;
-  border: 1px solid var(--signal-field);
-  border-radius: 50%;
-  font-weight: 700;
-}
-
-.onboardingNumber:has(svg) {
-  color: var(--signal-success);
-}
-
 .leadTabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

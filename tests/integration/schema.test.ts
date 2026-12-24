@@ -61,6 +61,7 @@ describe('migrations', () => {
       'profiles',
       'prospect_removals',
       'prospect_requests',
+      'rep_setup',
       'screen_card_codes',
       'session_events',
       'sessions',

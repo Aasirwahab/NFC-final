@@ -19,7 +19,13 @@ function findFragment(root: HTMLElement | null, hash: string) {
 }
 
 function revealFragment({ target, panel }: { target: HTMLElement; panel: HTMLDetailsElement }) {
-  panel.open = true;
+  // A panel inside another panel: both have to open.
+  for (
+    let outer: HTMLDetailsElement | null = panel;
+    outer;
+    outer = outer.parentElement?.closest('details') ?? null
+  )
+    outer.open = true;
   target.focus({ preventScroll: true });
   target.scrollIntoView({ block: 'start' });
 }

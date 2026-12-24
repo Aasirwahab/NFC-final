@@ -50,19 +50,8 @@ function collapse(input: string): string {
   return input.replace(/\s+/g, ' ').trim();
 }
 
-export type PageText = {
-  title: string | null;
-  description: string | null;
-  text: string;
-};
-
-/** @param maxChars  cap on the body text; the title and description are capped separately */
-export function htmlToText(html: string, maxChars = 6_000): PageText {
-  const title = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
-  const description =
-    html.match(/<meta[^>]+name=["']description["'][^>]*content=["']([^"']*)["']/i)?.[1] ??
-    html.match(/<meta[^>]+content=["']([^"']*)["'][^>]*name=["']description["']/i)?.[1];
-
+/** Visible text blocks before adding sentence punctuation or cutting to the text limit. */
+export function htmlTextBlocks(html: string): string[] {
   const BLOCK = '\u2029'; // a paragraph separator no web page puts in its text
 
   const body = html
@@ -79,7 +68,22 @@ export function htmlToText(html: string, maxChars = 6_000): PageText {
   // Each block becomes a sentence. A full stop is added only where one is
   // missing and something follows, so no stray punctuation lands in the text —
   // which matters, because research facts must quote this text verbatim.
-  const segments = decodeEntities(body).split(BLOCK).map(collapse).filter(Boolean);
+  return decodeEntities(body).split(BLOCK).map(collapse).filter(Boolean);
+}
+
+export type PageText = {
+  title: string | null;
+  description: string | null;
+  text: string;
+};
+
+/** @param maxChars  cap on the body text; the title and description are capped separately */
+export function htmlToText(html: string, maxChars = 6_000): PageText {
+  const title = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1];
+  const description =
+    html.match(/<meta[^>]+name=["']description["'][^>]*content=["']([^"']*)["']/i)?.[1] ??
+    html.match(/<meta[^>]+content=["']([^"']*)["'][^>]*name=["']description["']/i)?.[1];
+  const segments = htmlTextBlocks(html);
 
   const cleaned = segments
     .map((segment, i) =>

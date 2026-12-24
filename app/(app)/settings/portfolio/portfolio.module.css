@@ -1,0 +1,236 @@
+.group {
+  display: grid;
+  gap: 2px;
+}
+
+.group h2 {
+  margin-inline: 4px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.group > p {
+  margin: 0 4px 8px;
+  color: var(--signal-muted);
+  font-size: 15px;
+}
+
+.boxes {
+  display: grid;
+  gap: 16px;
+}
+
+.box {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.boxHead {
+  display: flex;
+  min-height: 28px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.box .boxHead button {
+  min-height: 44px;
+  margin-block: -8px;
+  color: var(--signal-muted);
+  font-size: 14px;
+  text-decoration: underline;
+}
+
+.draft {
+  margin-inline-start: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--signal-warm-soft);
+  color: var(--signal-warm-ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.box [data-draft] {
+  border-style: dashed;
+}
+
+.hint {
+  color: var(--signal-muted);
+  font-size: 13px;
+}
+
+.siteNote {
+  padding: 12px 16px;
+  border: 1px solid var(--signal-hair);
+  border-radius: 20px;
+  background: var(--signal-tile);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.site {
+  display: grid;
+  gap: 8px;
+}
+
+.site > div,
+.linkForm,
+.addProof {
+  display: flex;
+  gap: 8px;
+}
+
+.site input,
+.linkForm input {
+  min-width: 0;
+  flex: 1;
+}
+
+.site > div > button,
+.linkForm button,
+.addProof button {
+  display: inline-flex;
+  min-height: 44px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-inline: 14px;
+  border: 1px solid var(--signal-hair);
+  border-radius: 999px;
+  background: var(--signal-tile);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.proof {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.addProof {
+  flex-wrap: wrap;
+}
+
+.addProof button {
+  flex: 1 1 8.5rem;
+}
+
+.proof li a {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.proof li + li {
+  border-top: 1px solid var(--signal-hair);
+}
+
+.proof small {
+  flex: none;
+  color: var(--signal-muted);
+  font-size: 13px;
+  text-transform: capitalize;
+}
+
+.error {
+  color: var(--signal-danger);
+  font-size: 14px;
+}
+
+.moreNote {
+  margin-bottom: 12px;
+  color: var(--signal-muted);
+  font-size: 15px;
+}
+
+/* The one Save stays under the thumb. */
+.save {
+  position: sticky;
+  z-index: 5;
+  bottom: 0;
+  display: grid;
+  gap: 8px;
+  padding-block: 8px calc(8px + env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, var(--signal-ground) 8px);
+}
+
+.save button {
+  min-height: 54px;
+  border-radius: 28px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.offers {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.offer {
+  min-width: 0;
+  border: 1px solid var(--signal-hair);
+  border-radius: 18px;
+  background: var(--signal-tile);
+}
+
+.offer summary {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.offer summary::after {
+  margin-inline-start: auto;
+  content: '+';
+}
+
+.offer[open] summary::after {
+  content: '−';
+}
+
+.offer summary bdi {
+  font-weight: 700;
+}
+
+.offer summary span {
+  color: var(--signal-muted);
+  font-size: 13px;
+}
+
+.offerFields {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+
+.offerFields input:not([type='radio']) {
+  width: 100%;
+  min-height: 44px;
+}
+
+.useDraft {
+  min-height: 44px;
+  text-decoration: underline;
+}
+
+.defaultOffer {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}

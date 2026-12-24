@@ -4,7 +4,7 @@
  * Run `npm run db:types` after changing anything in supabase/migrations/.
  * CI fails if this file is out of date with the migrations.
  *
- * Generated from 38 tables by scripts/gen-types.ts.
+ * Generated from 39 tables by scripts/gen-types.ts.
  */
 
 export type Json = string | number | boolean | null | { [key: string]: Json } | Json[];
@@ -76,18 +76,18 @@ export type Database = {
           to_hash: string | null;
           source_key: string | null;
           edited_at: string | null;
-          counted_approval: boolean;
           approved_at: string | null;
+          counted_approval: boolean;
           rep_hold: boolean;
           cleared: string[];
           no_reply_confirmed_at: string | null;
           version: number;
           idempotency_key: string;
           provider_message_id: string | null;
+          sending_at: string | null;
           attempt_id: string | null;
           dispatched_at: string | null;
           sending_connection_id: string | null;
-          sending_at: string | null;
           sent_at: string | null;
           created_at: string;
           updated_at: string;
@@ -106,18 +106,18 @@ export type Database = {
           to_hash?: string | null;
           source_key?: string | null;
           edited_at?: string | null;
-          counted_approval?: boolean;
           approved_at?: string | null;
+          counted_approval?: boolean;
           rep_hold?: boolean;
           cleared?: string[];
           no_reply_confirmed_at?: string | null;
           version?: number;
           idempotency_key?: string;
           provider_message_id?: string | null;
+          sending_at?: string | null;
           attempt_id?: string | null;
           dispatched_at?: string | null;
           sending_connection_id?: string | null;
-          sending_at?: string | null;
           sent_at?: string | null;
           created_at?: string;
           updated_at?: string;
@@ -136,18 +136,18 @@ export type Database = {
           to_hash?: string | null;
           source_key?: string | null;
           edited_at?: string | null;
-          counted_approval?: boolean;
           approved_at?: string | null;
+          counted_approval?: boolean;
           rep_hold?: boolean;
           cleared?: string[];
           no_reply_confirmed_at?: string | null;
           version?: number;
           idempotency_key?: string;
           provider_message_id?: string | null;
+          sending_at?: string | null;
           attempt_id?: string | null;
           dispatched_at?: string | null;
           sending_connection_id?: string | null;
-          sending_at?: string | null;
           sent_at?: string | null;
           created_at?: string;
           updated_at?: string;
@@ -1169,8 +1169,8 @@ export type Database = {
       };
       mailbox_connections: {
         Row: {
-          connection_id: string;
           user_id: string;
+          connection_id: string;
           provider: string;
           address: string;
           status: string;
@@ -1181,8 +1181,8 @@ export type Database = {
           updated_at: string;
         };
         Insert: {
-          connection_id?: string;
           user_id: string;
+          connection_id?: string;
           provider: string;
           address: string;
           status?: string;
@@ -1193,8 +1193,8 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
-          connection_id?: string;
           user_id?: string;
+          connection_id?: string;
           provider?: string;
           address?: string;
           status?: string;
@@ -1508,6 +1508,53 @@ export type Database = {
             columns: ['session_id'];
             isOneToOne: false;
             referencedRelation: 'sessions';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      rep_setup: {
+        Row: {
+          user_id: string;
+          step: number;
+          finished_at: string | null;
+          practice: string;
+          site_url: string | null;
+          site_status: string | null;
+          site_started_at: string | null;
+          site_drafts: Json | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          step?: number;
+          finished_at?: string | null;
+          practice?: string;
+          site_url?: string | null;
+          site_status?: string | null;
+          site_started_at?: string | null;
+          site_drafts?: Json | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          step?: number;
+          finished_at?: string | null;
+          practice?: string;
+          site_url?: string | null;
+          site_status?: string | null;
+          site_started_at?: string | null;
+          site_drafts?: Json | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'rep_setup_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: true;
+            referencedRelation: 'users';
             referencedColumns: ['id'];
           },
         ];
@@ -1937,6 +1984,16 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      save_rep_offers: {
+        Args: {
+          p_user_id: string;
+          p_cards: Json;
+          p_default: string | null;
+          p_topics: string[] | null;
+          p_remove?: string;
+        };
+        Returns: undefined;
+      };
       create_rep_lead: {
         Args: { p_session_id: string; p_rep_id: string; p_captured_at?: string };
         Returns: string;

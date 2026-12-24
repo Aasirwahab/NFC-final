@@ -29,9 +29,10 @@ import styles from '@/app/(app)/signal.module.css';
 const from = vi.hoisted(() => vi.fn());
 const listCardLeads = vi.hoisted(() => vi.fn());
 const resultsForEvent = vi.hoisted(() => vi.fn());
+const flags = vi.hoisted(() => ({ ONBOARDING_ENABLED: false }));
 vi.mock('@/lib/db/service', () => ({ serviceClient: () => ({ from }) }));
 vi.mock('@/lib/db/server', () => ({ requireRep: async () => ({ userId: 'rep' }) }));
-vi.mock('@/lib/env', () => ({ env: {} }));
+vi.mock('@/lib/env', () => ({ env: flags }));
 vi.mock('@/lib/auth/staff', () => ({ getStaff: async () => null }));
 vi.mock('@/lib/db/card-leads', () => ({ listCardLeads }));
 vi.mock('@/lib/db/results', () => ({ resultsForEvent }));
@@ -78,6 +79,7 @@ function builder(result: { data: unknown; error: { message: string } | null }) {
 }
 
 beforeEach(() => {
+  flags.ONBOARDING_ENABLED = false;
   from.mockReset().mockImplementation(() => builder(empty));
   listCardLeads.mockReset().mockResolvedValue([]);
 });
@@ -333,10 +335,29 @@ describe('rep reads', () => {
   const renderDashboard = () =>
     DashboardPage({ searchParams: Promise.resolve({}), params: Promise.resolve({}) });
 
-  it('shows the first-lead checklist using the profile already loaded for the board', async () => {
-    expect(renderToStaticMarkup(await renderDashboard())).toContain(
-      'Three steps to your first lead',
-    );
+  it.each([
+    ['profiles', { bio: 'Fleet advisor' }],
+    ['profiles', { linkedin_url: 'https://www.linkedin.com/in/made-up-rep' }],
+    ['profiles', { phone: '+442079460000' }],
+    ['profiles', { contact_email: 'maya@example.test' }],
+    ['business_profiles', { company_name: 'Northwind', tagline: null, services: [] }],
+    ['knowledge_base', { user_id: 'rep' }],
+    ['showcase_items', { user_id: 'rep' }],
+  ])('keeps a rep with only %s data on Today (%#)', async (table, data) => {
+    flags.ONBOARDING_ENABLED = true;
+    from.mockImplementation((name) => builder(name === table ? { data, error: null } : empty));
+    await expect(renderDashboard()).resolves.toBeDefined();
+  });
+
+  it('still sends a new rep to Welcome when setup is enabled', async () => {
+    flags.ONBOARDING_ENABLED = true;
+    await expect(renderDashboard()).rejects.toMatchObject({ digest: 'NEXT_REDIRECT;/welcome' });
+  });
+
+  it('links to the setup checklist using the profile already loaded for the board', async () => {
+    const html = renderToStaticMarkup(await renderDashboard());
+    expect(html).toContain('Finish your setup');
+    expect(html).not.toContain('All clear');
     expect(from.mock.calls.filter(([table]) => table === 'profiles')).toHaveLength(1);
     expect(from).toHaveBeenCalledWith('business_profiles');
   });

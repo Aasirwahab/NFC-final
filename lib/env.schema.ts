@@ -171,6 +171,13 @@ export const serverEnvSchema = z
         .default('false')
         .transform((v) => v === 'true'),
     ),
+    /** First-time setup, website drafts and the practice person. Needs migration 20261224110000. Off = the app opens on Today as before. */
+    ONBOARDING_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
     /** Follow-up rewrites a rep may spend per day, and all reps together. Each rewrite is a paid model call. */
     FOLLOWUP_REFINE_DAILY_PER_REP: blankAsUnset(
       z.coerce.number().int().min(0).max(1000).default(30),

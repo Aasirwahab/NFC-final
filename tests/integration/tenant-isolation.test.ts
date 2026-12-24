@@ -60,6 +60,10 @@ const SEEDS: Seed[] = [
       `insert into public.playbook_entries (user_id, problem) values (${q(x.u)}, 'p${x.n}')`,
   },
   {
+    table: 'rep_setup',
+    sql: (x) => `insert into public.rep_setup (user_id, step) values (${q(x.u)}, 2)`,
+  },
+  {
     table: 'showcase_items',
     sql: (x) =>
       `insert into public.showcase_items (user_id, kind, title, url) values (${q(x.u)}, 'link', 'T','https://example.com/${x.n}')`,

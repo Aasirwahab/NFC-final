@@ -1,0 +1,59 @@
+.firstRun {
+  display: grid;
+  gap: 12px;
+}
+
+.practiceHead,
+.person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.practiceHead {
+  justify-content: space-between;
+  margin-block: -8px 4px;
+}
+
+.firstRun .remove {
+  min-height: 44px;
+  margin-inline-end: -4px;
+  padding-inline: 4px;
+  color: var(--signal-muted);
+  font-size: 15px;
+  text-decoration: underline;
+}
+
+.person {
+  margin-bottom: 16px;
+}
+
+.person h2,
+.title {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.person p,
+.hint {
+  margin-top: 2px;
+  color: var(--signal-muted);
+  font-size: 15px;
+}
+
+.face {
+  display: grid;
+  width: 56px;
+  height: 56px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.firstRun article > a {
+  width: 100%;
+}
