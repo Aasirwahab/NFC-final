@@ -5,6 +5,23 @@ Run `npm ci`, `npm run db:types`, `npm test`, `npm run typecheck`, `npm run lint
 `npm run format:check` and `npm run build` with the CI configuration. Check for
 unexpected changes to `lib/db/types.ts` after regeneration.
 
+## Hosted CI
+
+Look for a successful CI run on the current commit before merging. If GitHub
+does not schedule a push or pull request run, dispatch the workflow against the
+fix branch and verify the run's commit SHA.
+
+```sh
+gh workflow run ci.yml --ref codex/pr4-fixes
+gh run list --workflow ci.yml --branch codex/pr4-fixes
+```
+
+The hosted runner starts a disposable Supabase stack, applies migrations, creates
+a synthetic account and seeds demo cards. It checks the database and queue via
+`/api/health` and confirms that `/c/DEMXDUNE` renders the seeded business profile.
+The failed demo card intentionally creates a dead job. Hosted staging still needs
+separate checks for provider configuration, phone behavior and production-like data.
+
 ## What to verify
 
 1. Edit a queued capture while its join is syncing. Keep the newer edit for review against the surviving lead.
