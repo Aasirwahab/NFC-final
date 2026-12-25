@@ -3,7 +3,8 @@
   "regions": ["hnd1"],
   "git": {
     "deploymentEnabled": {
-      "zaid/release-2": false
+      "zaid/release-2": false,
+      "zaid/release-3": false
     }
   },
   "crons": [
