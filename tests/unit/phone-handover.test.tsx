@@ -26,7 +26,7 @@ vi.mock('react', async (original) => ({
   },
 }));
 vi.mock('@/app/(app)/sessions/[id]/edit/run', () => ({
-  useRun: () => ({ enable: vi.fn(), next: m.next }),
+  useRun: () => ({ enable: vi.fn(), complete: m.next }),
 }));
 vi.mock('@/lib/capture/phone-save', () => ({ createPerson: m.create, saveCapture: m.save }));
 vi.mock('@/lib/http/client', async (original) => ({
@@ -127,4 +127,5 @@ it('sends online handover through the capture writer', async () => {
       {},
     ),
   );
+  expect(m.next).toHaveBeenCalledWith(person.id, expect.any(String), null, true, undefined);
 });

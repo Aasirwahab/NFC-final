@@ -250,7 +250,7 @@ export function PhonePerson({
       }
       if (!mounted.current) return;
       setHandoff(false);
-      run.next(
+      run.complete(
         person.id,
         leadLabel(payload),
         stored,
@@ -427,7 +427,7 @@ export function PhonePerson({
           <CameraView
             id={person.id}
             small={!!(name || phone || email || company)}
-            active={!topics && !busy && !savingLinkedin && !prompt && !handoff}
+            active={!topics && !busy && !run.busy && !savingLinkedin && !prompt && !handoff}
             paid={false}
             reading={busy}
             onPhoto={(file) => {
@@ -600,7 +600,9 @@ export function PhonePerson({
                     ? 'Photos still on phone'
                     : run.notice.phone
                       ? 'On this phone'
-                      : 'Sent'}{' '}
+                      : run.notice.booked
+                        ? 'Booked'
+                        : 'Sent'}{' '}
                   · <button onClick={run.undo}>Undo</button>
                 </div>
               ) : photos.length > 0 ? (

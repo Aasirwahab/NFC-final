@@ -7,6 +7,7 @@ export type RunLead = {
   id: string;
   name: string;
   reachable: boolean;
+  booked?: boolean;
   phone?: boolean;
   revision?: number;
 };
@@ -28,6 +29,7 @@ export function RunSummary({
 }) {
   const [show, setShow] = useState(false);
   const missing = people.filter((person) => !person.reachable);
+  const booked = people.filter((person) => person.booked).length;
   return (
     <div className={s.root}>
       <section className={s.lead} aria-labelledby="run-summary">
@@ -37,6 +39,7 @@ export function RunSummary({
         <h1 id="run-summary" className={s.runCount}>
           {people.length} met, {people.length - missing.length} you can reach
         </h1>
+        {booked > 0 && <p>{booked} booked</p>}
         {missing.length > 0 && (
           <button className={s.pill} aria-expanded={show} onClick={() => setShow(!show)}>
             Needs contact · {missing.length}

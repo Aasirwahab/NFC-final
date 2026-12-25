@@ -58,6 +58,7 @@ function ColdCapture({ owner }: { owner: string }) {
       initial={person.id}
       eventId={person.eventId}
       closePhone={today}
+      offerBooking={false}
     >
       <PhonePerson person={person} draft={'revision' in person ? person : undefined} />
     </CaptureRun>

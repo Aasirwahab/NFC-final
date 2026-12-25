@@ -447,25 +447,31 @@ describe('HubSpot jobs against Postgres and the fake HTTP edge', () => {
     expect(note().properties.hs_note_body).toContain('Follow-up: stopped');
   });
 
-  it('refreshes a settled note when a request or booking changes', async () => {
-    await connect();
-    const id = await meet();
-    await stage();
-    await run();
-    const noteId = note().id;
-    await request(id);
-    expect(await stage()).toBe(1);
-    await run();
-    expect(note().properties.hs_note_body).toContain('Follow-up: replied');
-    await db.query(
-      "insert into public.bookings(session_id, provider_event_id) values ($1, 'fictional-booking')",
-      [id],
-    );
-    expect(await stage()).toBe(1);
-    await run();
-    expect(note().properties.hs_note_body).toContain('Follow-up: booked');
-    expect(note().id).toBe(noteId);
-  });
+  it.each(['rep', 'webhook'])(
+    'refreshes one settled note when %s marks booked first',
+    async (first) => {
+      await connect();
+      const id = await meet();
+      await stage();
+      await run();
+      const noteId = note().id;
+      await request(id);
+      expect(await stage()).toBe(1);
+      await run();
+      expect(note().properties.hs_note_body).toContain('Follow-up: replied');
+      const mark = () => rpc('mark_session_booked($1,$2)', [id, rep.userId]);
+      const webhook = () =>
+        rpc("record_booking('fictional-booking', 'confirmed', $1, now(), null, null, null)", [id]);
+      await (first === 'rep' ? mark() : webhook());
+      expect(await stage()).toBe(1);
+      await run();
+      expect(note().properties.hs_note_body).toContain('Follow-up: booked');
+      expect(note().id).toBe(noteId);
+      await (first === 'rep' ? webhook() : mark());
+      expect(await stage()).toBe(0);
+      expect(fake.account().notes.size).toBe(1);
+    },
+  );
 
   it.each([false, true])(
     'fills blanks on an existing contact (create conflict: %s)',

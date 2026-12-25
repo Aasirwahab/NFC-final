@@ -373,6 +373,45 @@
 .sheet .primary {
   min-height: 44px;
 }
+.root .bookNow {
+  inset: auto 0 0;
+  max-height: 100dvh;
+  overscroll-behavior: contain;
+}
+.root .bookNow[data-calendar] {
+  height: 100dvh;
+  max-height: 100dvh;
+  max-width: 640px;
+  padding-top: env(safe-area-inset-top);
+}
+.bookNow > .stack {
+  min-height: 100%;
+}
+.bookHandle {
+  display: grid;
+  height: 24px;
+  place-items: center;
+  touch-action: none;
+}
+.bookHandle::before {
+  content: '';
+  width: 36px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--line);
+}
+.bookCalendar {
+  flex: 1;
+  min-width: 0;
+  min-height: max(20rem, calc(100dvh - 10rem));
+}
+.bookCalendar :is(div, cal-inline, iframe) {
+  min-height: inherit;
+}
+.bookCalendar iframe {
+  display: block;
+  width: 100%;
+}
 .identity {
   gap: 12px;
 }

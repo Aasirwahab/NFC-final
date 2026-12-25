@@ -1306,7 +1306,7 @@ function LeadDetailsForm({
       else {
         if (!automatic) {
           if (capturing) {
-            run?.next(session.id, label, stored, sentReachable, stored ? undefined : joinId);
+            run?.complete(session.id, label, stored, sentReachable, stored ? undefined : joinId);
             return;
           } else {
             setEditing(false);
@@ -2404,7 +2404,7 @@ function LeadDetailsForm({
           {!reachable && savedJson && dirty && (
             <p role="status">{'No way to reach ' + (name || 'them') + ' yet.'}</p>
           )}
-          {run?.notice && run.notice.id !== session.id && (
+          {run?.notice && (run.notice.id !== session.id || run.busy) && (
             <div className={s.notice} role="status">
               <span>
                 Saved #{run.count} ·{' '}
@@ -2412,7 +2412,9 @@ function LeadDetailsForm({
                   ? 'Photos still on phone'
                   : run.notice.phone
                     ? 'On this phone'
-                    : 'Sent'}
+                    : run.notice.booked
+                      ? 'Booked'
+                      : 'Sent'}
               </span>{' '}
               ·{' '}
               <button

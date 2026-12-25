@@ -23,8 +23,7 @@ const cspReportOnly = [
 
 /**
  * Enforced: the directives that cannot break Next's inline scripts, the Cal.com embed
- * (an iframe and scripts, governed by script-src/frame-src, which stay report-only) or
- * Supabase (connect-src, also report-only). Our forms post to our own origin.
+ * (which needs scripts and frames) or Supabase (connect-src). Our forms post to our own origin.
  */
 const cspEnforced = [
   "object-src 'none'",
@@ -32,6 +31,27 @@ const cspEnforced = [
   "form-action 'self'",
   "frame-ancestors 'none'",
 ].join('; ');
+
+const captureFramePolicy = {
+  key: 'Content-Security-Policy',
+  value: cspEnforced + '; frame-src https://app.cal.com',
+};
+
+// These documents retain their CSP when Next navigates to Capture:
+const captureDocuments = [
+  // Rep pages share the app shell and link to capture, Today, or other rep pages.
+  '/:capture(dashboard|sessions|people|settings|events|cards|autopilot|welcome)/:path*',
+  // Sign-in and account forms lead to Today, directly or through sign-in.
+  '/:auth(sign-in|sign-up|update-password|forgot-password|confirm-email|awaiting-approval)',
+  // The staff console links to the rep app in its layout.
+  '/ops/:section(access|scorecard)?',
+  '/ops/:section(users|cards|batches)/:id',
+  '/ops/batches/:id/print',
+  // The landing layout links to sign-in. The comparison page links back to home.
+  '/',
+  '/insignar/:path*',
+  '/vs/digital-business-cards',
+];
 
 export const securityHeaders = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
@@ -80,6 +100,7 @@ const nextConfig: NextConfig = {
           { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=()' },
         ],
       },
+      ...captureDocuments.map((source) => ({ source, headers: [captureFramePolicy] })),
     ];
   },
 

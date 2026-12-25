@@ -38,13 +38,17 @@ vi.mock('@/lib/security/rate-limit', () => ({
 vi.mock('@/lib/alert', () => ({ alert: vi.fn() }));
 
 import { PATCH } from '@/app/api/sessions/[id]/route';
+import { OFFLINE_OWNER_HEADER } from '@/lib/offline/contract';
 import { grandfatherLinks } from '@/lib/schemas/sessions';
 
-const save = (body: Record<string, unknown>) =>
+const save = (body: Record<string, unknown>, owner?: string) =>
   PATCH(
     new Request('http://localhost/api/sessions/x', {
       method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        ...(owner ? { [OFFLINE_OWNER_HEADER]: owner } : {}),
+      },
       body: JSON.stringify(body),
     }),
     { params: Promise.resolve({ id: ID }) },
@@ -113,5 +117,41 @@ describe('PATCH with a legacy stored row', () => {
   it('refuses a bad link on a row with nothing stored (not this rep, or new)', async () => {
     mocks.row = null;
     expect((await save({ ...legacy })).status).toBe(400);
+  });
+
+  const bookingEmail = {
+    ...legacy,
+    prospect_email: 'ana@example.test',
+    capture_run: true,
+    capture_email_shared: true,
+    offline: { expected_revision: 2, save_id: ID },
+  };
+
+  it('keeps the capture matcher, revision token and shared-email flag for unchanged legacy links', async () => {
+    mocks.rpc.mockResolvedValue({
+      data: { session: { id: ID, details_revision: 3 } },
+      error: null,
+    });
+    const response = await save(bookingEmail, 'u1');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ revision: 3 });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith(
+      'save_captured_details',
+      expect.objectContaining({
+        p_expected_revision: 2,
+        p_save_id: ID,
+        p_details: expect.objectContaining({
+          ...legacy,
+          prospect_email: 'ana@example.test',
+          capture_email_shared: true,
+        }),
+      }),
+    );
+    expect(mocks.owner).toContainEqual(['sessions', 'user_id', 'u1']);
+  });
+
+  it('rejects a changed legacy link in a shared email save', async () => {
+    expect((await save({ ...bookingEmail, prospect_website: '10.0.0.1' }, 'u1')).status).toBe(422);
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 });

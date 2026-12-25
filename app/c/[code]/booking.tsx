@@ -3,10 +3,11 @@
 import { useEffect, useRef } from 'react';
 import styles from '@/app/ui-slice.module.css';
 import page from './their-page.module.css';
-import Cal, { getCalApi } from '@calcom/embed-react';
+import { getCalApi } from '@calcom/embed-react';
+import { CalCalendar } from '@/components/cal-calendar';
 import { useRouter } from 'next/navigation';
 import { Video } from 'lucide-react';
-import { SESSION_METADATA_KEY, type BookingLink } from '@/lib/booking/link';
+import type { BookingLink } from '@/lib/booking/link';
 import { apiSend } from '@/lib/http/client';
 import { scheduleBookingRefresh } from '@/lib/booking/refresh';
 import { useCtaChain } from './cta-chain';
@@ -115,13 +116,10 @@ export function Booking({
         Close calendar
       </button>
       <div className="border-line-soft -mx-2 h-[36rem] overflow-hidden rounded-lg border">
-        <Cal
-          calLink={link.calLink}
-          config={{
-            [`metadata[${SESSION_METADATA_KEY}]`]: sessionId,
-            ...(prospectName ? { name: prospectName } : {}),
-            layout: 'month_view',
-          }}
+        <CalCalendar
+          link={link}
+          sessionId={sessionId}
+          name={prospectName}
           style={{ width: '100%', height: '100%', overflow: 'scroll' }}
         />
       </div>
