@@ -3,7 +3,13 @@ import { createOfflineStore } from '@/lib/offline/store';
 import { OfflineIdb } from '../helpers/offline-idb';
 import { runSync } from '@/lib/offline/sync';
 import { NetworkError } from '@/lib/http/client';
-import { createPerson, saveCapture, visibleDrafts, startPerson } from '@/lib/capture/phone-save';
+import {
+  createPerson,
+  draftSynced,
+  saveCapture,
+  visibleDrafts,
+  startPerson,
+} from '@/lib/capture/phone-save';
 
 function setup() {
   const idb = new OfflineIdb();
@@ -234,4 +240,26 @@ it('replays a late automatic commit before the subsequent manual Save without ov
   expect(names).toEqual(['Ada', 'Later']);
   expect(revision).toBe(4);
   expect(await store.get(person.owner, person.id)).toBeUndefined();
+});
+
+it('knows when a draft has reached the server, and never waits past its limit', async () => {
+  vi.useFakeTimers();
+  try {
+    const draft = { owner: 'alice', id: 'a' };
+    const get = vi.fn().mockResolvedValueOnce({ state: 'saving' }).mockResolvedValue(undefined);
+    const sent = draftSynced(draft, 2000, { get });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await sent).toBe(true);
+
+    const stuck = draftSynced(draft, 2000, { get: vi.fn().mockResolvedValue({ state: 'saving' }) });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await stuck).toBe(false);
+
+    const review = { get: vi.fn().mockResolvedValue({ state: 'needs_attention' }) };
+    expect(await draftSynced(draft, 2000, review)).toBe(false);
+    const blocked = { get: vi.fn().mockRejectedValue(new Error('blocked')) };
+    expect(await draftSynced(draft, 2000, blocked)).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });

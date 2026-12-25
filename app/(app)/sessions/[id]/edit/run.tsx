@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { captureOptions, createPerson, startPerson } from '@/lib/capture/phone-save';
+import { captureOptions, createPerson, draftSynced, startPerson } from '@/lib/capture/phone-save';
 import { hasContact } from '@/lib/capture/lead-validation';
 import { offlineStore, type Draft } from '@/lib/offline/store';
 import { apiGet } from '@/lib/http/client';
@@ -358,7 +358,9 @@ export function CaptureRun({
     joinedId?: string,
   ) {
     if (working.current || booking || (previousId.current || current.current) !== id) return;
-    if (!offerBooking || draft || !navigator.onLine) {
+    // Someone captured from an event's own page is stored on the phone first, then sent at once.
+    const sending = draft?.eventId && !draft.photos.length ? draft : null;
+    if (!offerBooking || (draft && !sending) || !navigator.onLine) {
       return next(id, name, draft, reachable, joinedId);
     }
     record(id, name, draft, reachable, joinedId);
@@ -366,10 +368,14 @@ export function CaptureRun({
     const finalId = joinedId ?? id;
     working.current = true;
     setBusy(true);
-    const result = await apiGet<{ booking: BookingPerson | null }>(
-      '/api/sessions/' + finalId + '/booked',
-      { ...captureOptions(owner), timeoutMs: 2500 },
-    ).catch(() => null);
+    const deadline = Date.now() + 2500;
+    const saved = !sending || (await draftSynced(sending, 2000));
+    const result = saved
+      ? await apiGet<{ booking: BookingPerson | null }>('/api/sessions/' + finalId + '/booked', {
+          ...captureOptions(owner),
+          timeoutMs: Math.max(deadline - Date.now(), 1),
+        }).catch(() => null)
+      : null;
     working.current = false;
     setBusy(false);
     if (token !== version.current) return;

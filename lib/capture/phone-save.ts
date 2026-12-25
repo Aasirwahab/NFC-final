@@ -54,6 +54,22 @@ export async function createPerson(person: ReturnType<typeof startPerson>) {
   }
 }
 
+/** True once the phone has handed this draft over. Sync starts as soon as a draft is stored. */
+export async function draftSynced(
+  { owner, id }: Pick<Draft, 'owner' | 'id'>,
+  waitMs: number,
+  store: Pick<typeof offlineStore, 'get'> = offlineStore,
+) {
+  const end = Date.now() + waitMs;
+  for (;;) {
+    const entry = await store.get(owner, id).catch(() => null);
+    if (entry === undefined) return true;
+    if (entry === null || entry.state === 'needs_attention') return false;
+    if (Date.now() + 150 > end) return false;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+}
+
 type Write = (
   id: string,
   operation: { expected_revision: number; save_id: string },

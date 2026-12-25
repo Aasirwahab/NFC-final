@@ -92,6 +92,22 @@ it.each([
   },
 );
 
+it('offers booking for someone captured from an event page once the phone has sent them', async () => {
+  const { render } = setup();
+  vi.stubGlobal('navigator', { onLine: true });
+  vi.mocked(apiGet).mockResolvedValue(syntheticBooking);
+  const { offlineStore } = await import('@/lib/offline/store');
+  const get = vi.spyOn(offlineStore, 'get').mockResolvedValue(undefined);
+  render();
+  hooks.effects.forEach((effect) => effect());
+  await vi.advanceTimersByTimeAsync(1);
+  const draft = { owner: 'test', id: 'A', eventId: 'E', revision: 1, fields: {}, photos: [] };
+  await render().value.complete('A', 'Sarah', draft as never);
+  expect(get).toHaveBeenCalledWith('test', 'A');
+  expect(render().children.props.children[2]).not.toBeNull();
+  get.mockRestore();
+});
+
 it('suspends the capture form until Next person and uses the final joined id for booking and Undo', async () => {
   const { render, loadAction } = setup();
   const stop = vi.fn();

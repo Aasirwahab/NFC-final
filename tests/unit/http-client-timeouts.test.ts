@@ -196,3 +196,13 @@ it.each([apiSend, apiUpload])(
     await expect(request).rejects.toMatchObject({ name: 'NetworkError', timedOut: false });
   },
 );
+
+it('a read sends the headers it is given', async () => {
+  const fetch = vi.fn(async () => Response.json({ ok: true }));
+  vi.stubGlobal('fetch', fetch);
+  await apiGet('/api/x', { headers: { 'x-owner': 'rep' } });
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/x',
+    expect.objectContaining({ headers: { 'x-owner': 'rep' } }),
+  );
+});

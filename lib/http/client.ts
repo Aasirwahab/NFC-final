@@ -163,9 +163,12 @@ const DEFAULT_GET_TIMEOUT_MS = 20_000;
  * GET a same-origin JSON endpoint. Throws ApiError on a non-2xx response, and
  * NetworkError on no signal or a missed deadline (20s unless `timeoutMs` says otherwise).
  */
-export function apiGet<T>(path: string, options?: RequestOptions): Promise<T> {
+export function apiGet<T>(
+  path: string,
+  options?: RequestOptions & { headers?: HeadersInit },
+): Promise<T> {
   return withDeadline({ timeoutMs: DEFAULT_GET_TIMEOUT_MS, ...options }, async (signal) => {
-    const response = await apiFetch(path, { signal });
+    const response = await apiFetch(path, { headers: options?.headers, signal });
     if (!response.ok) {
       throw await apiFailure(response, `GET ${path} failed with ${response.status}`);
     }
