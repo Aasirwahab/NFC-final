@@ -67,7 +67,7 @@ const act = withRep(async (rep, request) => {
         // These stop every row the same way.
         if (result === 'paused' || result === 'mailbox' || result === 'limit')
           return json({ skipped, failed, stopped: result });
-        if (result === 'changed' || result === 'invalid') skipped++;
+        if (result !== 'ok') skipped++;
       } catch {
         failed++;
       }

@@ -27,7 +27,9 @@ begin
         join auth.users u on u.id = s.user_id
         where b.provider = 'manual' and b.status = 'confirmed'
           and (b.starts_at = p_starts_at
-               or (b.starts_at is null and b.created_at >= now() - interval '60 days'))
+               or (b.starts_at is null and b.created_at >= now() - interval '60 days'
+                   -- An old delivery for the same attendee is not this encounter.
+                   and p_starts_at >= greatest(s.registered_at, b.created_at)))
           and s.status = 'active' and s.erasure_requested_at is null
           and u.email_confirmed_at is not null and lower(u.email) = lower(p_host_email)
           and lower(p_email) = lower(coalesce(nullif(btrim(s.prospect_email), ''),

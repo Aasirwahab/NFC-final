@@ -1348,6 +1348,7 @@ export type Database = {
           captured_at: string;
           event_id: string | null;
           details: Json;
+          original_topics: string[] | null;
         };
         Insert: {
           source_id: string;
@@ -1356,6 +1357,7 @@ export type Database = {
           captured_at: string;
           event_id?: string | null;
           details: Json;
+          original_topics?: string[] | null;
         };
         Update: {
           source_id?: string;
@@ -1364,6 +1366,7 @@ export type Database = {
           captured_at?: string;
           event_id?: string | null;
           details?: Json;
+          original_topics?: string[] | null;
         };
         Relationships: [
           {
@@ -2798,6 +2801,7 @@ export type Database = {
         Returns: boolean;
       };
       crm_retry: { Args: { p_user_id: string; p_session_id: string }; Returns: boolean };
+      autopilot_recover_stale: { Args: Record<PropertyKey, never>; Returns: number };
       autopilot_record_signal: {
         Args: {
           p_session_id: string;

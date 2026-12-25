@@ -235,7 +235,20 @@ export async function openMailbox(
       if (saveError) throw new Error('mailbox save failed');
       if (!kept?.length) throw new Error('mailbox changed during refresh');
     } catch (caught) {
-      if (caught instanceof SignedOutError) return null;
+      if (caught instanceof SignedOutError) {
+        // A concurrent refresh can rotate this credential without replacing the connection.
+        // Only disconnect if the rejected token is still current.
+        const { data, error } = await serviceClient()
+          .from('mailbox_connections')
+          .update({ status: 'disconnected' })
+          .eq('user_id', userId)
+          .eq('connection_id', row.connection_id)
+          .eq('refresh_token_cipher', row.refresh_token_cipher!)
+          .eq('status', 'connected')
+          .select('user_id');
+        if (error || !data?.length) throw new Error('mailbox changed during refresh');
+        return null;
+      }
       throw caught;
     }
   }

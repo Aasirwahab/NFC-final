@@ -7,14 +7,20 @@ import { apiSend } from '@/lib/http/client';
 import type { BatchItem } from '@/lib/autopilot/batch';
 import signal from '../signal.module.css';
 
+const revision = ({ sessionId, version, key }: BatchItem) => `${sessionId}:${version}:${key}`;
+
 export function BatchReview({ items }: { items: BatchItem[] }) {
   const router = useRouter();
+  // Refresh may supply new recipients and new drafts during review. Neither is approved implicitly.
+  const [reviewed, setReviewed] = useState(items.map(revision));
   const [excluded, setExcluded] = useState<string[]>([]);
   const [finished, setFinished] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
-  const shown = items.filter(({ key }) => !finished.includes(key));
-  const count = shown.filter(({ key }) => !excluded.includes(key)).length;
+  const shown = items.filter((item) => !finished.includes(revision(item)));
+  const pending = (item: BatchItem) => !reviewed.includes(revision(item));
+  const rows = shown.filter((item) => !pending(item) || excluded.includes(item.sessionId));
+  const count = rows.filter(({ sessionId }) => !excluded.includes(sessionId)).length;
   if (!shown.length && !status) return null;
   return (
     <section className={signal.workCard} aria-label="Ready to send">
@@ -22,11 +28,12 @@ export function BatchReview({ items }: { items: BatchItem[] }) {
         <>
           <h2 className={`${signal.label} px-3.5 pt-3`}>Ready to send</h2>
           <ul>
-            {shown.map(({ key, name, email, headline, subject, text }) => {
-              const skipped = excluded.includes(key);
+            {shown.map((item) => {
+              const { sessionId, name, email, headline, subject, text } = item;
+              const skipped = excluded.includes(sessionId) || pending(item);
               return (
                 <li
-                  key={key}
+                  key={revision(item)}
                   className="border-line grid grid-cols-[minmax(0,1fr)_auto] items-start gap-1 border-b px-3.5 py-1"
                 >
                   <details className="min-w-0">
@@ -38,6 +45,9 @@ export function BatchReview({ items }: { items: BatchItem[] }) {
                       />
                       <span className="min-w-0">
                         <bdi className="font-semibold">{name}</bdi>
+                        {pending(item) && (
+                          <small className="block">New or changed. Review before including.</small>
+                        )}
                         <small className="text-ink-3 block break-all">
                           <bdi>{email}</bdi>
                         </small>
@@ -52,13 +62,22 @@ export function BatchReview({ items }: { items: BatchItem[] }) {
                     disabled={busy}
                     className="grid min-h-11 min-w-11 place-items-center text-sm"
                     aria-label={skipped ? `Include ${name}` : `Leave ${name} out`}
-                    onClick={() =>
+                    onClick={() => {
+                      if (pending(item)) setReviewed([...reviewed, revision(item)]);
                       setExcluded(
-                        skipped ? excluded.filter((id) => id !== key) : [...excluded, key],
-                      )
-                    }
+                        skipped
+                          ? excluded.filter((id) => id !== sessionId)
+                          : [...excluded, sessionId],
+                      );
+                    }}
                   >
-                    {skipped ? 'Undo' : <X size={18} aria-hidden="true" />}
+                    {pending(item) ? (
+                      'Include'
+                    ) : skipped ? (
+                      'Undo'
+                    ) : (
+                      <X size={18} aria-hidden="true" />
+                    )}
                   </button>
                 </li>
               );
@@ -77,19 +96,19 @@ export function BatchReview({ items }: { items: BatchItem[] }) {
                     '/api/autopilot/sends/batch',
                     'POST',
                     {
-                      rows: shown.map(({ sessionId, version, key }) => ({
+                      rows: rows.map(({ sessionId, version, key }) => ({
                         sessionId,
                         version,
                         key,
-                        exclude: excluded.includes(key),
+                        exclude: excluded.includes(sessionId),
                       })),
                     },
                   );
                   setFinished([
                     ...finished,
-                    ...shown
+                    ...rows
                       .filter(({ sessionId }) => !result.skipped.includes(sessionId))
-                      .map(({ key }) => key),
+                      .map(revision),
                   ]);
                   setStatus(
                     result.skipped.length

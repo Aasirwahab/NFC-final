@@ -95,6 +95,11 @@ Join the prospect-page migration and `lib/domain/offer.ts` before enabling offer
 
 ## Pending follow-up · Lead capture and work email finder
 
+The [PR #4 corrections](PR4-FIXES.md) revise pending migrations in place. Before rollout,
+compare the migration history with the draft used by each environment. If an earlier
+draft was applied, prepare a forward migration for that environment. Running the normal
+migration command again will skip timestamps it has already recorded.
+
 The capture build depends on `20261224140000_email_finder.sql` followed by
 `20261224141000_capture_join.sql`. Keep both migrations in place if the app build rolls
 back. Joined capture history and email consent stay attached to the surviving lead.

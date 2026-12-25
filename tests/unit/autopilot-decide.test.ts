@@ -131,9 +131,16 @@ describe('decide: the first message', () => {
       'hold:needs_approval',
     );
     // A forwarded link: somebody else asked, so the rep looks first.
-    expect(
-      run({ session: { ...session, prospect_submitted_email: 'chefking@gmail.com' }, send: null }),
-    ).toBe('hold:unconfirmed_address');
+    for (const email of ['chefking@gmail.com', 'customer@example.com', 'alex+tom@example.com']) {
+      expect(run({ session: { ...session, prospect_submitted_email: email }, send: null })).toBe(
+        'hold:unconfirmed_address',
+      );
+    }
+    for (const email of ['tom+show@example.com', 'tomsmith@example.com', 't.smith@example.com']) {
+      expect(run({ session: { ...session, prospect_submitted_email: email }, send: null })).toBe(
+        'send',
+      );
+    }
     expect(run({ session: { ...session, prospect_name: 'Sarah Jones' } })).toBe(
       'hold:doubtful_name',
     );

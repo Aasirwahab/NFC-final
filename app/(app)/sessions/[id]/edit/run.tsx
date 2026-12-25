@@ -13,7 +13,7 @@ import {
 import { captureOptions, createPerson, draftSynced, startPerson } from '@/lib/capture/phone-save';
 import { hasContact } from '@/lib/capture/lead-validation';
 import { offlineStore, type Draft } from '@/lib/offline/store';
-import { apiGet } from '@/lib/http/client';
+import { apiGet, apiSend, NetworkError } from '@/lib/http/client';
 import { BookNow, type BookingPerson, type BookingUpdate } from './book-now';
 import { PhonePerson } from './phone-person';
 import { CameraRun, type Picture } from './camera-run';
@@ -319,9 +319,25 @@ export function CaptureRun({
           } catch {}
         };
         if (!closePhone) remember('pending:' + person.id);
-        const created = closePhone || draft ? null : await createPerson(person);
+        let created = closePhone || draft ? null : await createPerson(person);
         if (token !== version.current) return;
         const id = created?.id ?? person.id;
+        if (created && eventId) {
+          // The server assigns a default event on create. Repeating this move is idempotent.
+          try {
+            await apiSend(
+              '/api/sessions/' + id + '/event',
+              'POST',
+              { event_id: eventId },
+              captureOptions(owner),
+            );
+          } catch (error) {
+            if (!(error instanceof NetworkError)) throw error;
+            // Keep the same id and event on the phone so sync can retry a lost acknowledgement.
+            created = null;
+          }
+          if (token !== version.current) return;
+        }
         let content: ReactNode;
         if (created && loader.current) {
           remember(id);
@@ -335,7 +351,7 @@ export function CaptureRun({
           try {
             sessionStorage.removeItem(key);
           } catch {}
-          content = <PhonePerson key={id} person={person} />;
+          content = <PhonePerson key={id} person={{ ...person, id }} />;
         }
         if (token !== version.current) return;
         current.current = id;

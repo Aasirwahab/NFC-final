@@ -76,7 +76,11 @@ export async function GET(request: Request) {
   // Assumes the `* * * * *` schedule in vercel.json: a slower one could miss minute 0/15/30/45.
   const schedulerTick = new Date(startedAt).getUTCMinutes() % SCHEDULE_EVERY_MINUTES === 0;
   const queue = async (
-    name: 'queue_event_digests' | 'queue_no_tap_followups' | 'queue_request_alerts',
+    name:
+      | 'queue_event_digests'
+      | 'queue_no_tap_followups'
+      | 'queue_request_alerts'
+      | 'autopilot_recover_stale',
   ) => {
     const { data, error } = await db.rpc(name);
     if (error) {
@@ -95,6 +99,8 @@ export async function GET(request: Request) {
     schedulerTick ? queue('queue_event_digests') : null,
     schedulerTick ? queue('queue_no_tap_followups') : null,
     emailConfigured() ? queue('queue_request_alerts') : null,
+    // A crash during the last attempt leaves no job to retry the finish write.
+    env.AUTOPILOT_ENABLED ? queue('autopilot_recover_stale') : null,
     // SQL cannot read TEAMS_ENABLED, so it is told, within a minute of a change.
     db.rpc('team_master', { p_on: Boolean(env.TEAMS_ENABLED) }).then(({ error }) => {
       if (error) console.error(JSON.stringify({ event: 'team_master_failed', code: error.code }));

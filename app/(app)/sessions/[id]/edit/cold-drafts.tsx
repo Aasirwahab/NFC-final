@@ -17,7 +17,7 @@ export function ColdDrafts({
     <details className={s.panel}>
       <summary>On this phone · {mine.length}</summary>
       {mine.map((d) =>
-        d.joinedTo ? (
+        d.joinedTo && d.lastError === 'photos_kept' ? (
           <a className={s.row} key={d.id} href={'/sessions/' + d.joinedTo + '/edit'}>
             <bdi>{leadLabel(d.fields)}</bdi>
             <small>{draftStatus(d)}</small>

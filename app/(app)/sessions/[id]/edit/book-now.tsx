@@ -90,7 +90,7 @@ export function BookNow({
           {
             ...details,
             prospect_email: address,
-            capture_email_shared: true,
+            // A calendar address is not an agreement to receive follow-up email.
             capture_run: true,
             offline: { expected_revision: details_revision, save_id: crypto.randomUUID() },
           },

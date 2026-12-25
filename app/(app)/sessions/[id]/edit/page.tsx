@@ -104,6 +104,7 @@ export default async function EditSessionPage({
   const session = await getSessionForRep(rep.userId, id);
   if (!session) notFound();
   const resumeCapture = !hasSavedLead(session);
+  const { captureEvent } = await searchParams;
   async function loadAction(next: string) {
     'use server';
     if (!isUuid(next)) notFound();
@@ -117,6 +118,7 @@ export default async function EditSessionPage({
       key={id + (resumeCapture ? '-capture' : '-saved')}
       owner={rep.userId}
       initial={id}
+      eventId={captureEvent === session.event_id ? session.event_id : undefined}
       loadAction={loadAction}
       resumeCapture={resumeCapture}
     >

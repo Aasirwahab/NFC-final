@@ -11,7 +11,7 @@
  *
  * Run after `next build`.
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { config as loadEnv } from 'dotenv';
 
@@ -51,9 +51,14 @@ const FORBIDDEN_NAMES = [
   'SEARCH_API_KEY',
   'APIFY_TOKEN',
   'ANYMAIL_FINDER_API_KEY',
+  'AUTOPILOT_SECRET_KEY',
+  'GOOGLE_MAIL_CLIENT_SECRET',
+  'MICROSOFT_MAIL_CLIENT_SECRET',
   'CRM_SECRET_KEY',
   'HUBSPOT_CLIENT_SECRET',
   'SEARCH_FALLBACK_API_KEY',
+  'SEARCH_FALLBACK2_API_KEY',
+  'EXA_API_KEY',
   'UPSTASH_REDIS_REST_URL',
   'STAFF_EMAILS',
   // Never read by the code, but a NEXT_PUBLIC_ name is inlined into the browser bundle by
@@ -66,36 +71,34 @@ const FORBIDDEN_VALUES = FORBIDDEN_NAMES.map((name) => [name, process.env[name]]
   ([, value]) => typeof value === 'string' && value.length >= 8,
 );
 
-function* walk(dir) {
-  let entries;
-  try {
-    entries = readdirSync(dir);
-  } catch {
+function* walk(path) {
+  if (!existsSync(path)) return;
+  if (!statSync(path).isDirectory()) {
+    yield path;
     return;
   }
-  for (const entry of entries) {
-    const full = join(dir, entry);
-    if (statSync(full).isDirectory()) yield* walk(full);
-    else yield full;
-  }
+  for (const entry of readdirSync(path)) yield* walk(join(path, entry));
 }
 
 const violations = [];
 let scanned = 0;
+let nextFiles = 0;
 
-for (const [dir, pattern, checkNames] of [
-  [STATIC_DIR, STATIC_PATTERN, true],
-  [PRERENDER_DIR, PRERENDER_PATTERN, true],
+// The esbuild shell and its service worker ship independently of Next chunks.
+for (const [dir, pattern] of [
+  [STATIC_DIR, STATIC_PATTERN],
+  [PRERENDER_DIR, PRERENDER_PATTERN],
+  ['public/dashboard/capture-static', /\.(js|css|html|map)$/],
+  ['public/capture-sw.js', STATIC_PATTERN],
 ]) {
   for (const file of walk(dir)) {
     if (!pattern.test(file)) continue;
+    if (dir === STATIC_DIR || dir === PRERENDER_DIR) nextFiles++;
     scanned++;
     const contents = readFileSync(file, 'utf8');
 
-    if (checkNames) {
-      for (const name of FORBIDDEN_NAMES) {
-        if (contents.includes(name)) violations.push(`${file}: contains the name "${name}"`);
-      }
+    for (const name of FORBIDDEN_NAMES) {
+      if (contents.includes(name)) violations.push(`${file}: contains the name "${name}"`);
     }
     for (const [name, value] of FORBIDDEN_VALUES) {
       if (contents.includes(value)) violations.push(`${file}: contains the VALUE of ${name}`);
@@ -103,7 +106,7 @@ for (const [dir, pattern, checkNames] of [
   }
 }
 
-if (scanned === 0) {
+if (nextFiles === 0) {
   console.error('Secret-leak check: no client bundle found. Run `next build` first.');
   process.exit(1);
 }

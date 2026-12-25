@@ -21,14 +21,23 @@ vi.mock('@/lib/db/service', () => ({
   serviceClient: () => ({
     from: (table: string) => {
       if (table === 'autopilot_sends') {
+        let start = 0;
+        let size = Infinity;
         const chain = {
           select: () => chain,
           eq: () => chain,
           or: () => chain,
           is: () => chain,
           order: () => chain,
-          limit: () => chain,
-          returns: async () => ({ data: testData.sends, error: null }),
+          gt: (_key: string, id: string) => {
+            start = testData.sends.findIndex((r) => (r as { id: string }).id === id) + 1;
+            return chain;
+          },
+          limit: (n: number) => {
+            size = n;
+            return chain;
+          },
+          returns: async () => ({ data: testData.sends.slice(start, start + size), error: null }),
         };
         return chain;
       }
@@ -79,6 +88,8 @@ import {
 const NOW = Date.parse('2027-01-11T20:00:00Z');
 const NINE = '2027-01-12T09:00:00Z';
 const row = (patch: object = {}) => ({
+  id: crypto.randomUUID(),
+  created_at: NINE,
   session_id: crypto.randomUUID(),
   kind: 'first',
   state: 'planned',
@@ -94,6 +105,20 @@ const row = (patch: object = {}) => ({
 const on = { enabled: true, paused: false };
 
 describe('sorting', () => {
+  it('keeps imminent sends visible behind a full page of newer holds', async () => {
+    const oldest = row({ created_at: '2027-01-01T00:00:00Z' });
+    testData.sends = [
+      ...Array.from({ length: 500 }, () => row({ state: 'held', reason: 'no_topic' })),
+      oldest,
+    ];
+    try {
+      const result = await listSends('rep', NOW);
+      expect(result.upcoming.map((item) => item.sessionId)).toEqual([oldest.session_id]);
+      expect(result.needs).toHaveLength(500);
+    } finally {
+      testData.sends = [];
+    }
+  });
   it('labels a nameless LinkedIn lead on hold for email', () => {
     const { needs } = sortSends(
       [

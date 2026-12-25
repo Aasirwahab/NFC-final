@@ -235,7 +235,7 @@ export function PhonePerson({
       if (stored) draftVersion.current = stored;
       else serverRevision.current = expected + 1;
       if (stored?.lastError === 'lead_changed') {
-        setConflict(await readSavedDetails(person.owner, person.id));
+        setConflict(await readSavedDetails(person.owner, stored.joinedTo ?? person.id));
         return;
       }
       if (resolveConflict) setConflict(null);
@@ -319,6 +319,10 @@ export function PhonePerson({
           fields,
         );
         keep(draftVersion.current?.photos ?? []);
+        if (local.joinedTo) {
+          run.complete(person.id, leadLabel(fields), draftVersion.current, true, local.joinedTo);
+          return;
+        }
       }
       serverRevision.current = details_revision;
       set(fields);
@@ -434,9 +438,16 @@ export function PhonePerson({
               void photo(file, true);
             }}
             onCode={(qr) => {
+              if (qr.kind === 'link') {
+                show(
+                  'Short links cannot be checked here. Tap Retake to scan a LinkedIn profile QR or type the full profile link.',
+                );
+                return;
+              }
               if (!readingPhoto.current) code(qr);
             }}
             onRetake={() => {
+              show('');
               const old = cameraPhoto.current;
               cameraPhoto.current = null;
               keep((list) => list.filter((p) => p.blob !== old));
@@ -614,7 +625,11 @@ export function PhonePerson({
               ) : null}
               {conflict ? (
                 <div className={s.panel}>
-                  <p role="alert">Changed on another device</p>
+                  <p role="alert">
+                    {local?.joinedTo
+                      ? 'Joined with another lead. Keep your edits or use the saved details?'
+                      : 'Changed on another device'}
+                  </p>
                   <div className={s.row}>
                     <button
                       className={s.pill}

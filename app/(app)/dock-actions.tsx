@@ -61,7 +61,9 @@ export function DockActions({
         filed.current = true;
       }
       if (onCreated) await onCreated();
-      router.push(`/sessions/${created.current}/edit`);
+      router.push(
+        `/sessions/${created.current}/edit${eventId ? '?captureEvent=' + encodeURIComponent(eventId) : ''}`,
+      );
     } catch (error) {
       if (
         error instanceof NetworkError &&

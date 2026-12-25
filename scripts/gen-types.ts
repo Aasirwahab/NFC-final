@@ -95,6 +95,7 @@ const FUNCTIONS = `    {
       crm_summary: { Args: { p_user_id: string; p_session_id?: string }; Returns: Json };
       crm_save_details: { Args: { p_user_id: string; p_session_id: string; p_title: string; p_next_step: string }; Returns: boolean };
       crm_retry: { Args: { p_user_id: string; p_session_id: string }; Returns: boolean };
+      autopilot_recover_stale: { Args: Record<PropertyKey, never>; Returns: number };
       autopilot_record_signal: {
         Args: { p_session_id: string; p_user_id: string; p_signal: 'replied' | 'bounced'; p_kind?: 'first' | 'nudge'; p_version?: number };
         Returns: boolean;

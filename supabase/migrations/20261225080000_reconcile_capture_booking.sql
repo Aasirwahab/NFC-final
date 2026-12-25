@@ -60,6 +60,12 @@ begin
    where provider = 'cal.com' and provider_event_id = p_uid
    for update;
 
+  -- Cal.com issues a new UID on reschedule. A replay of the old creation
+  -- cannot reopen a terminal UID. Keep processing links and erasure below.
+  if p_status = 'confirmed' and v_old_status in ('cancelled', 'rescheduled') then
+    p_status := v_old_status;
+  end if;
+
   if v_session is null and not v_missing_session and v_linked is null then
     v_session := v_pred;
   end if;
@@ -124,7 +130,7 @@ begin
        set status = 'rescheduled'
      where provider = 'cal.com'
        and provider_event_id = p_rescheduled_from
-       and status <> 'rescheduled';
+       and status = 'confirmed';
   end if;
 
   v_linked := coalesce(v_linked, v_session);

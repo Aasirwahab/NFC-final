@@ -1,6 +1,8 @@
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PhonePerson } from '@/app/(app)/sessions/[id]/edit/phone-person';
+import { CameraView } from '@/app/(app)/sessions/[id]/edit/camera';
+import { classifyQr } from '@/lib/capture/qr';
 import { ShareEmail } from '@/app/(app)/sessions/[id]/edit/share-email';
 import { offlineStore, type Draft } from '@/lib/offline/store';
 import { ApiError } from '@/lib/http/client';
@@ -58,6 +60,25 @@ beforeEach(() => {
   vi.stubGlobal('navigator', { onLine: true });
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it.each([true, false])(
+  'explains a short QR and accepts a full LinkedIn profile after Retake (online %s)',
+  async (online) => {
+    vi.stubGlobal('navigator', { onLine: online });
+    const camera = () => find(render(), (e) => e.type === CameraView)!;
+    const scan = (url: string) =>
+      (camera().props.onCode as (result: ReturnType<typeof classifyQr>) => void)(classifyQr(url));
+    scan('https://lnkd.in/example');
+    expect(find(render(), (e) => e.props.role === 'alert')?.props.children).toContain('Retake');
+    expect(m.save).not.toHaveBeenCalled();
+    (camera().props.onRetake as () => void)();
+    expect(find(render(), (e) => e.props.role === 'alert')).toBeUndefined();
+    const url = 'https://www.linkedin.com/in/ada-example';
+    m.save.mockResolvedValueOnce(null);
+    scan(url);
+    await vi.waitFor(() => expect(m.save.mock.calls[0]?.[0].fields.linkedin_url).toBe(url));
+  },
+);
 
 it('notifies the sync listener only after the new draft contains the duplicate', async () => {
   vi.stubGlobal('indexedDB', new OfflineIdb().factory);

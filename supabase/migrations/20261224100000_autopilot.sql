@@ -12,6 +12,7 @@
 -- drop function if exists public.autopilot_replan(uuid, text[]);
 -- drop function if exists public.autopilot_batch_review(uuid, uuid, integer, text, boolean);
 -- drop function if exists public.autopilot_rep_action(uuid, uuid, text, text, integer, text, text, text);
+-- drop function if exists public.autopilot_recover_stale();
 -- drop function if exists public.autopilot_finish(uuid, uuid, uuid, text, text);
 -- drop function if exists public.autopilot_claim_send(uuid, uuid, integer, integer, text, uuid, text, uuid, boolean, text);
 -- drop function if exists public.autopilot_save_plan(uuid, uuid, text, integer, integer, text, text,
@@ -329,13 +330,11 @@ as $fn$
       'prospect_company', s.prospect_company,
       'prospect_email', s.rep_email,
       'prospect_submitted_email', s.prospect_submitted_email,
-      'prospect_consent_at', s.prospect_consent_at,
-      'callback_requested', nullif(btrim(s.prospect_submitted_email), '') is not null and exists (
-        select 1 from public.session_events e
-         where e.session_id = s.id and e.type = 'contact_captured'
-           and e.meta->>'source' = 'prospect_page'
-           and e.meta->>'consent_version' = 'offer-reply-2026-12-24'
-           and e.occurred_at = s.prospect_consent_at),
+      'email_copy_only', coalesce(consent.version = 'offer-copy-2026-12-24', false),
+      'prospect_consent_at', case when consent.version is distinct from 'offer-copy-2026-12-24'
+                                  then s.prospect_consent_at end,
+      'callback_requested', nullif(btrim(s.prospect_submitted_email), '') is not null
+        and coalesce(consent.source = 'prospect_page' and consent.version = 'offer-reply-2026-12-24', false),
       'prospect_website', s.prospect_website,
       'problems', to_jsonb(s.problems),
       'has_typed_conversation', nullif(btrim(s.custom_problems), '') is not null,
@@ -397,6 +396,15 @@ as $fn$
                  where x.session_id = s.id and x.kind = 'first') end
   ) as data
   from s cross join addresses a
+  -- A phone-only save keeps the old email. It cannot change what that address was given for.
+  left join lateral (
+    select e.meta->>'source' as source, e.meta->>'consent_version' as version
+      from public.session_events e
+     where e.session_id = s.id and e.type = 'contact_captured'
+       and e.occurred_at <= s.prospect_consent_at
+       and e.meta->>'email_supplied' is distinct from 'false'
+     order by e.occurred_at desc, e.id desc limit 1
+  ) consent on true
   )
   select data || jsonb_build_object(
     'send_snapshot', encode(sha256(convert_to((data - 'send')::text, 'UTF8')), 'hex'))
@@ -550,11 +558,11 @@ begin
   -- Recheck address provenance as well as the value. Consent can change without a details edit.
   if v_hash is null or v_hash is distinct from v_send.to_hash then return 'changed'; end if;
   v_rep_email := public.autopilot_rep_email(v_session);
-  if lower(btrim(p_to_email)) is distinct from lower(v_rep_email)
-     and (v_session.prospect_consent_at is null
-          or lower(btrim(p_to_email)) is distinct from lower(btrim(v_session.prospect_submitted_email)))
-  then return 'changed'; end if;
   v_facts := public.autopilot_plan_facts(v_sid, p_user_id, v_send.kind);
+  if lower(btrim(p_to_email)) is distinct from lower(v_rep_email)
+     and (v_facts->'session'->>'prospect_consent_at' is null
+          or lower(btrim(p_to_email)) is distinct from lower(btrim(v_facts->'session'->>'prospect_submitted_email')))
+  then return 'changed'; end if;
   v_callback := coalesce(v_facts->'session'->>'callback_requested' = 'true', false);
   if v_callback then
     if lower(btrim(p_to_email)) is distinct from lower(btrim(v_session.prospect_submitted_email))
@@ -562,7 +570,7 @@ begin
     if v_send.kind = 'nudge' then return 'closed'; end if;
   end if;
   if not coalesce(
-      v_callback or (v_session.prospect_consent_at is not null
+      v_callback or (v_facts->'session'->>'prospect_consent_at' is not null
        and lower(btrim(p_to_email)) = lower(btrim(v_session.prospect_submitted_email))
        and lower(btrim(p_to_email)) = lower(btrim(v_session.prospect_email)))
       or (lower(btrim(p_to_email)) = lower(v_rep_email)
@@ -688,6 +696,8 @@ begin
   return 'claimed';
 end $fn$;
 
+create index autopilot_stale_sends on public.autopilot_sends(sending_at, id) where state = 'sending';
+
 -- What the mailbox said. Only a row in 'sending' can be finished, once.
 --   sent      it left. The lead counts as followed up; a first message queues the nudge's plan.
 --   not_sent  the mailbox certainly refused it for now: planned again, same version.
@@ -769,6 +779,26 @@ begin
     null; -- the job that claimed it tries again
   end if;
   return true;
+end $fn$;
+
+-- A final-attempt crash can dead-letter the job. The cron sweep has no send path:
+-- finish rechecks the attempt under the session locks and only records uncertainty.
+create function public.autopilot_recover_stale()
+returns integer language plpgsql security definer set search_path = public, pg_temp as $fn$
+declare
+  candidate record;
+  recovered integer := 0;
+begin
+  for candidate in
+    select id, user_id, attempt_id from public.autopilot_sends
+     where state = 'sending' and sending_at < now() - interval '10 minutes'
+     order by sending_at, id limit 50
+  loop
+    if public.autopilot_finish(candidate.id, candidate.user_id, candidate.attempt_id, 'unsure') then
+      recovered := recovered + 1;
+    end if;
+  end loop;
+  return recovered;
 end $fn$;
 
 -- ------------------------------------------------------------------ what the rep does
@@ -1344,6 +1374,7 @@ revoke execute on function
     text, text, boolean, boolean),
   public.autopilot_claim_send(uuid, uuid, integer, integer, text, uuid, text, uuid, boolean, text),
   public.autopilot_finish(uuid, uuid, uuid, text, text),
+  public.autopilot_recover_stale(),
   public.autopilot_rep_action(uuid, uuid, text, text, integer, text, text, text),
   public.autopilot_replan(uuid, text[]),
   public.autopilot_save_settings(uuid, boolean, integer, boolean),
@@ -1360,6 +1391,7 @@ grant execute on function
     text, text, boolean, boolean),
   public.autopilot_claim_send(uuid, uuid, integer, integer, text, uuid, text, uuid, boolean, text),
   public.autopilot_finish(uuid, uuid, uuid, text, text),
+  public.autopilot_recover_stale(),
   public.autopilot_rep_action(uuid, uuid, text, text, integer, text, text, text),
   public.autopilot_replan(uuid, text[]),
   public.autopilot_save_settings(uuid, boolean, integer, boolean),

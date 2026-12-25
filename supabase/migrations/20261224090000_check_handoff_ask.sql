@@ -24,8 +24,7 @@ begin
 
   select r.id, r.channel, r.contact_value into v_ask_id, v_ask_channel, v_ask_contact
     from public.prospect_requests r
-    join public.sessions s on s.id = r.session_id
-   where r.session_id = p_session_id and r.status = 'open' and s.card_id is not null
+   where r.session_id = p_session_id and r.status = 'open'
      for update of r; -- full removal deletes the ask without the session lock
   if (v_ask_id, v_ask_channel, v_ask_contact) is distinct from
      (p_ask_id, p_ask_channel, p_ask_contact) then

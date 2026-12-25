@@ -119,25 +119,40 @@ export async function runSync({
           await checkpoint();
           const receipt = await transport.save(saving, saving.pending);
           const serverRevision = typeof receipt === 'number' ? receipt : receipt.revision;
-          const joinedTo = typeof receipt === 'number' ? undefined : receipt.joinedId;
+          const joinedTo = typeof receipt === 'number' ? saving.joinedTo : receipt.joinedId;
           await checkpoint();
           const savedRevision = saving.pending.revision;
-          const latest = await update((current) => ({
-            ...current,
-            serverRevision,
-            joinedTo,
-            // Keep the operation until removal commits. A reload between ACK
-            // and removal can then replay it without submitting another edit.
-            pending: current.revision === savedRevision ? current.pending : undefined,
-            state:
-              current.revision === savedRevision && current.photos.length
-                ? 'needs_attention'
-                : 'waiting',
-            lastError:
-              current.revision === savedRevision && current.photos.length ? 'photos_kept' : null,
-            nextTry: 0,
-          }));
-          if (!latest) break;
+          const latest = await update((current) => {
+            // A successful join deleted the source. The returned revision is a replay
+            // receipt, not the destination's revision. Review newer edits against that lead.
+            if (joinedTo && current.revision !== savedRevision) {
+              return {
+                ...current,
+                joinedTo,
+                fields: { ...current.fields, join_capture: undefined },
+                pending: undefined,
+                state: 'needs_attention',
+                lastError: 'lead_changed',
+                nextTry: 0,
+              };
+            }
+            return {
+              ...current,
+              serverRevision,
+              joinedTo,
+              // Keep the operation until removal commits. A reload between ACK
+              // and removal can then replay it without submitting another edit.
+              pending: current.revision === savedRevision ? current.pending : undefined,
+              state:
+                current.revision === savedRevision && current.photos.length
+                  ? 'needs_attention'
+                  : 'waiting',
+              lastError:
+                current.revision === savedRevision && current.photos.length ? 'photos_kept' : null,
+              nextTry: 0,
+            };
+          });
+          if (!latest || latest.state === 'needs_attention') break;
           await checkpoint();
           if (latest.revision === savedRevision && latest.photos.length === 0) {
             if (joinedTo)
@@ -145,6 +160,7 @@ export async function runSync({
             else await store.acknowledge(owner, latest.id, savedRevision, serverRevision);
             if (await store.remove(owner, latest.id, savedRevision)) break;
           } else if (latest.revision === savedRevision) break;
+          if (joinedTo) break;
           // An edit can land after the acknowledgement metadata commits but
           // before the compare-and-remove transaction starts.
           await checkpoint();

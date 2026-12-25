@@ -186,7 +186,11 @@ returns jsonb language sql stable set search_path = public, pg_temp as $$
     select jsonb_agg(jsonb_build_object('id', m.id, 'date', m.met_at, 'event', e.name,
       'topics', m.topics) order by m.met_at, m.id) as items
     from (
-      select s.id, s.registered_at met_at, s.event_id, to_jsonb(s.problems) topics
+      select s.id, s.registered_at met_at, s.event_id,
+        to_jsonb(coalesce((
+          select j.original_topics from public.joined_lead_captures j
+           where j.session_id = s.id and j.original_topics is not null
+        ), s.problems)) topics
       union all
       select j.source_id, j.captured_at, j.event_id, j.details->'problems'
       from public.joined_lead_captures j where j.session_id = s.id
