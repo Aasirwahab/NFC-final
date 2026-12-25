@@ -1,6 +1,6 @@
 import { tapAlertEmail } from '@/lib/email/tap-alert';
 import type { Mailer } from '@/lib/email/mailer';
-import { PermanentJobError, type JobHandler } from '@/lib/jobs/types';
+import { PermanentJobError, type Job, type JobHandler } from '@/lib/jobs/types';
 
 /**
  * The `notify_tap` job: "Tom just opened your card" (Phase 5).
@@ -27,6 +27,7 @@ export type TapAlertData = {
 
 export type NotifyTapDeps = {
   load(sessionId: string): Promise<TapAlertData | null>;
+  claim?(job: Job): Promise<boolean>;
   send: Mailer;
   appUrl: string;
   log(event: string, details: Record<string, unknown>): void;
@@ -61,9 +62,10 @@ export function createNotifyTapHandler(deps: NotifyTapDeps): JobHandler {
 
     // Checkpointed, so a retry after a successful send does not run it again;
     // the idempotency key covers the gap between the send and the checkpoint.
-    const result = await context.step('send', 15_000, () =>
-      deps.send({ to: data.to!, ...email, idempotencyKey: `notify_tap:${sessionId}` }),
-    );
+    const result = await context.step('send', 15_000, async () => {
+      if (deps.claim && !(await deps.claim(context.job))) return 'skipped';
+      return deps.send({ to: data.to!, ...email, idempotencyKey: `notify_tap:${sessionId}` });
+    });
 
     deps.log('tap_alert', { sessionId, result });
   };

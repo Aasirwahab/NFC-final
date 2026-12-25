@@ -10,6 +10,7 @@ import {
   todayMode,
   todaySections,
   openedNotBooked,
+  cameBackToPage,
   todayQueue,
   type TodayLead,
 } from '@/lib/rep/today';
@@ -399,6 +400,7 @@ describe('Today queue', () => {
       reply: ids('reply'),
       due: ids('reply', 'due'),
       booking: [],
+      return: [],
       needs: ids('due', 'needs'),
       recovery: ids('reply', 'needs', 'recovery'),
       send: ids('needs', 'send'),
@@ -414,6 +416,7 @@ describe('Today queue', () => {
         reply: [],
         due: [],
         booking: [],
+        return: [],
         needs: [],
         recovery: [],
         send: [],
@@ -904,3 +907,53 @@ it.each([
     expect(next + todayList + people).not.toMatch(/>Add name<|>Add contact<|>No email</);
   },
 );
+
+it('ranks a return below booking, with a single reason per lead', () => {
+  const signalAt = new Date(now.getTime() - 3_600_000).toISOString();
+  const html = renderToStaticMarkup(
+    <Today
+      rightMoment
+      batch={[
+        {
+          sessionId: 'both',
+          version: 1,
+          key: 'batch-test',
+          kind: 'first',
+          name: 'Person both',
+          email: 'person@example.test',
+          subject: 'Follow-up draft',
+          text: 'Fictional draft.',
+        },
+      ]}
+      sessions={[
+        session('return', { pageReturnedAt: signalAt }),
+        session('both', { bookingOpenedAt: signalAt, pageReturnedAt: signalAt }),
+      ]}
+      events={[]}
+      timezone="UTC"
+      reviewBeforeLive={false}
+      now={now}
+    />,
+  );
+  expect(html).toMatch(/Opened booking, not booked[\s\S]*Came back to your page/);
+  expect(html.match(/Came back to your page/g)).toHaveLength(1);
+  expect(html).not.toContain('Ready to send');
+});
+
+it('clears a return on the same follow-up outcomes as a booking signal', () => {
+  const at = (age: number) => new Date(now.getTime() - age).toISOString();
+  const lead = { pageReturnedAt: at(day) };
+  const waiting = (override = {}, booked = false) =>
+    cameBackToPage({ ...lead, ...override }, booked, now.getTime());
+
+  expect(waiting()).toBe(true);
+  expect(waiting({ pageReturnedAt: at(14 * day) })).toBe(true);
+  expect(waiting({ pageReturnedAt: at(14 * day + 1) })).toBe(false);
+  expect(waiting({ followup_sent_at: at(2 * day) })).toBe(true);
+  expect(waiting({ followup_sent_at: at(day) })).toBe(false);
+  expect(waiting({ lastSentAt: at(0) })).toBe(false);
+  expect(waiting({}, true)).toBe(false);
+  for (const followup_outcome of ['dropped', 'replied', 'met_in_person']) {
+    expect(waiting({ followup_outcome })).toBe(false);
+  }
+});

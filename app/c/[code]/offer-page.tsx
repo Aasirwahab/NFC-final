@@ -186,7 +186,7 @@ export function OfferPage({
     </p>
   ) : null;
   return (
-    <CtaChainProvider>
+    <CtaChainProvider rightMoment={env.RIGHT_MOMENT_ENABLED}>
       <main className={css.app}>
         {later ? (
           <>

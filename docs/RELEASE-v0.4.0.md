@@ -131,3 +131,11 @@ For rollback, switch off CRM first. Revoke access in HubSpot before retiring
 the app. The SQL rollback removes the local CRM records and job history.
 Contacts and notes already sent stay in HubSpot. Changing the encryption key
 requires reps to reconnect.
+
+### Right moment
+
+| Migration                     | When                                                            | Checks                                                                                                                                                                                              |
+| ----------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `20261224190000_right_moment` | Apply once before deploying, with `RIGHT_MOMENT_ENABLED=false`. | Regenerate database types. Check the service-only functions, session erasure, appointment suppression and the rep-local email cap with synthetic leads. Review the privacy wording before enabling. |
+
+For rollback, turn off `RIGHT_MOMENT_ENABLED` first. The worker finishes queued booking alerts quietly. Restore the previous app before using the SQL rollback notes. The rollback removes the return history, notification settings and booking alert history. Confirm bookings in the calendar before messaging when their completion cannot be verified through the Cal.com webhook.

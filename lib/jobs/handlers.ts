@@ -17,7 +17,8 @@ import { createNotifyContactHandler } from '@/lib/notify/contact';
 import { productionNotifyContactDeps } from '@/lib/notify/contact-deps';
 import { createEventDigestHandler } from '@/lib/notify/digest';
 import { productionEventDigestDeps } from '@/lib/notify/digest-deps';
-import { productionNotifyTapDeps } from '@/lib/notify/deps';
+import { productionNotifyBookingDeps, productionNotifyTapDeps } from '@/lib/notify/deps';
+import { createNotifyBookingHandler } from '@/lib/notify/booking';
 import { createNotifyTapHandler } from '@/lib/notify/tap';
 import { crmReady } from '@/lib/crm/runtime';
 import type { Handlers } from './types';
@@ -51,6 +52,11 @@ if (!enrichEnabled) {
  */
 const notifyTap: Handlers[string] = (context) =>
   createNotifyTapHandler(productionNotifyTapDeps())(context);
+
+const notifyBooking: Handlers[string] = async (context) => {
+  if (env.RIGHT_MOMENT_ENABLED && emailConfigured())
+    await createNotifyBookingHandler(productionNotifyBookingDeps())(context);
+};
 
 /**
  * `event_digest` — the morning-after event email (2026-09-25 review). Always
@@ -148,6 +154,7 @@ export const handlers: Handlers = enrichEnabled
   ? {
       enrich: (context) => createEnrichHandler(productionEnrichDeps())(context),
       notify_tap: notifyTap,
+      notify_booking: notifyBooking,
       notify_contact: notifyContact,
       notify_card_lead: notifyCardLead,
       event_digest: eventDigest,
@@ -159,6 +166,7 @@ export const handlers: Handlers = enrichEnabled
     }
   : {
       notify_tap: notifyTap,
+      notify_booking: notifyBooking,
       notify_contact: notifyContact,
       notify_card_lead: notifyCardLead,
       event_digest: eventDigest,

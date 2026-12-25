@@ -191,6 +191,13 @@ export const serverEnvSchema = z
     FOLLOWUP_REFINE_DAILY_ACCOUNT: blankAsUnset(
       z.coerce.number().int().min(0).max(100000).default(300),
     ),
+    /** Human page returns and rep-only booking alerts. Needs migration 20261224190000. */
+    RIGHT_MOMENT_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
     /** Autopilot: follow-ups that go by themselves from the rep's own mailbox. Off = nothing changes. */
     AUTOPILOT_ENABLED: blankAsUnset(
       z

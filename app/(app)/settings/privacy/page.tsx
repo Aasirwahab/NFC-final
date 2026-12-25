@@ -6,6 +6,8 @@ import { requireRep } from '@/lib/db/server';
 import { SetupHeading } from '../setup-elements';
 import { SettingsRow } from '../settings-row';
 import { emailConfigured } from '@/lib/email/mailer';
+import { env } from '@/lib/env';
+import { BookingAlertSwitch } from './booking-alert-switch';
 import styles from '../../signal.module.css';
 import { PageSlide } from '../../page-slide';
 
@@ -37,6 +39,11 @@ export default async function PrivacyPage() {
           <section className={styles.tile}>
             <h2 className="font-semibold">Email alerts off</h2>
             <p className="text-ink-2">Check Today for replies and shared details.</p>
+          </section>
+        ) : null}
+        {env.RIGHT_MOMENT_ENABLED && profile ? (
+          <section className={styles.settingsCard} aria-label="Notifications">
+            <BookingAlertSwitch enabled={profile.notify_booking_enabled} />
           </section>
         ) : null}
         <section className={styles.settingsCard} aria-label="Account deletion">

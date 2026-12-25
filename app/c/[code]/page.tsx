@@ -25,6 +25,8 @@ import { OtherBrowser } from './other-browser';
 import { Unavailable } from './unavailable';
 import { CodeExpired } from './code-expired';
 import { RemovedCard } from './removed-card';
+import { env } from '@/lib/env';
+import { PageReturn } from './page-return';
 
 /**
  * The dual-audience route (spec §8).
@@ -224,10 +226,19 @@ export default async function CardPage({ params, searchParams }: PageProps<'/c/[
   const mightAsk = !resolved.held && !resolved.booked && !resolved.asked;
 
   return (
-    <ProspectView
-      resolved={resolved}
-      visitorZone={requestHeaders.get('x-vercel-ip-timezone')}
-      contactKnown={mightAsk && (await hasContact(sessionId))}
-    />
+    <>
+      {env.RIGHT_MOMENT_ENABLED && !resolved.held && !ownerDevice ? (
+        <PageReturn
+          key={sessionId}
+          code={code}
+          previouslyOpened={Boolean(resolved.session.first_viewed_at)}
+        />
+      ) : null}
+      <ProspectView
+        resolved={resolved}
+        visitorZone={requestHeaders.get('x-vercel-ip-timezone')}
+        contactKnown={mightAsk && (await hasContact(sessionId))}
+      />
+    </>
   );
 }

@@ -33,6 +33,7 @@ const TYPE_MAP: Record<string, string> = {
   json: 'Json',
   jsonb: 'Json',
   _text: 'string[]',
+  _timestamptz: 'string[]',
   _uuid: 'string[]',
 };
 
@@ -440,6 +441,14 @@ const FUNCTIONS = `    {
       void_session: {
         Args: { p_session_id: string; p_user_id: string };
         Returns: Database['public']['Tables']['sessions']['Row'];
+      };
+      record_right_moment: {
+        Args: { p_session_id: string; p_type: 'page_returned' | 'booking_opened' };
+        Returns: undefined;
+      };
+      claim_right_moment_alert: {
+        Args: { p_job_id: string; p_worker: string };
+        Returns: boolean;
       };
       record_prospect_view: {
         Args: { p_session_id: string; p_source?: 'nfc' | 'qr' };

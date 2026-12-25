@@ -465,9 +465,9 @@ export type PageGate =
   | { kind: 'no_details'; session: ProspectSession; screenQr: boolean }
   | { kind: 'held' | 'ready'; session: ProspectSession };
 
-export async function pageGate(code: string): Promise<PageGate> {
+export async function pageGate(code: string, requireBooking = false): Promise<PageGate> {
   try {
-    return await readGate(code);
+    return await readGate(code, requireBooking);
   } catch (error) {
     // A failed read is never a miss and never "ready": callers must not charge the
     // miss limiter, fall back to a default, or act on a half-read page.
@@ -477,7 +477,7 @@ export async function pageGate(code: string): Promise<PageGate> {
   }
 }
 
-async function readGate(code: string): Promise<PageGate> {
+async function readGate(code: string, requireBooking: boolean): Promise<PageGate> {
   const db = serviceClient();
 
   const card = readOne(
@@ -513,9 +513,18 @@ async function readGate(code: string): Promise<PageGate> {
 
   const profile = readOne(
     'gate profile read',
-    await db.from('profiles').select('review_before_live').eq('id', session.user_id).maybeSingle(),
+    await db
+      .from('profiles')
+      .select(requireBooking ? 'review_before_live, booking_url' : 'review_before_live')
+      .eq('id', session.user_id)
+      .maybeSingle<
+        Pick<Row<'profiles'>, 'review_before_live'> & Partial<Pick<Row<'profiles'>, 'booking_url'>>
+      >(),
   );
   if (!profile) return { kind: 'unavailable' };
+  if (requireBooking && !parseBookingUrl(profile.booking_url)) {
+    return { kind: 'unavailable' };
+  }
 
   return !genericLeadPage && pageAvailability(session, profile.review_before_live) === 'held'
     ? { kind: 'held', session }

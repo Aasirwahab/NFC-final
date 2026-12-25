@@ -61,7 +61,7 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
     autopilotRead,
     autopilotPlans,
   ] = await Promise.all([
-    listSessions(rep.userId, { board: true }),
+    listSessions(rep.userId, { board: true, pageReturns: env.RIGHT_MOMENT_ENABLED }),
     listFollowups(rep.userId, panelEventId, env.FOLLOWUP_COMPOSER_ENABLED),
     panel('requests', () => listProspectRequests(rep.userId, undefined, panelEventId)),
     panel('card_leads', () => listCardLeads(rep.userId)),
@@ -147,6 +147,7 @@ export default async function DashboardPage({ searchParams }: PageProps<'/dashbo
           due={due}
           followups={followups}
           batch={batch}
+          rightMoment={env.RIGHT_MOMENT_ENABLED}
           autopilot={
             env.AUTOPILOT_ENABLED ? (
               <AutopilotToday read={autopilotRead} timeZone={timezone} now={now} />

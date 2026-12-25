@@ -88,6 +88,12 @@ export default function PrivacyPage() {
             Card opens, booking and LinkedIn link taps, and anything you typed into the chat or
             booking form.
           </li>
+          {env.RIGHT_MOMENT_ENABLED ? (
+            <li>
+              The person who shared your page can see when it is opened again and when booking is
+              opened.
+            </li>
+          ) : null}
           <li>
             The person you met can see feedback you submit. If you choose to share time on the page,
             they can see when it was visible for 30 seconds and two minutes. Turn sharing off to
