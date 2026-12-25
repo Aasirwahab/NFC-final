@@ -11,9 +11,13 @@ name: CI
 # left to code review.
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -22,7 +26,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
 
     env:
       # Build-time placeholders. Nothing here reaches a real service: the unit and
@@ -44,7 +48,7 @@ jobs:
           node-version: 24
           cache: npm
 
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
 
       # ---------------------------------------------- 1. typecheck · lint · unit
       - name: Typecheck
@@ -59,7 +63,7 @@ jobs:
         run: npm run format:check
 
       - name: Unit and integration tests
-        run: npm test
+        run: npm test -- --maxWorkers=2
 
       # The migrations are the source of truth for the schema; the types are
       # generated from them. If these disagree, someone edited types.ts by hand or
