@@ -11,7 +11,13 @@ import { apiSend } from '@/lib/http/client';
  * "Shared details": what visitors left on the portfolio of the rep's cards (T-030).
  * Calm and phone-first: one row per person, tap an address to reply, delete when done.
  */
-export function SharedDetailsList({ initial }: { initial: SharedDetails[] }) {
+export function SharedDetailsList({
+  initial,
+  className = styles.sharedLeads,
+}: {
+  initial: SharedDetails[];
+  className?: string;
+}) {
   const [rows, setRows] = useState(initial);
   const [error, setError] = useState('');
   const router = useRouter();
@@ -30,7 +36,7 @@ export function SharedDetailsList({ initial }: { initial: SharedDetails[] }) {
 
   if (rows.length === 0) return null;
   return (
-    <section id="shared-details" className={styles.sharedLeads} aria-label="Shared details">
+    <section id="shared-details" className={className} aria-label="Shared details">
       <h2 className="text-ink text-base font-semibold">Shared details · {rows.length}</h2>
       <p className="text-ink-3 mt-1 text-[13px] leading-snug">
         Left by people who opened one of your cards. Only you see these.
@@ -44,9 +50,12 @@ export function SharedDetailsList({ initial }: { initial: SharedDetails[] }) {
         {rows.map((row) => (
           <li key={row.id} className={styles.sharedLead}>
             <p className="text-ink text-[15px] font-semibold">
-              {row.name}
+              <bdi>{row.name}</bdi>
               {row.company ? (
-                <span className="text-ink-2 font-normal"> · {row.company}</span>
+                <span className="text-ink-2 font-normal">
+                  {' '}
+                  · <bdi>{row.company}</bdi>
+                </span>
               ) : null}
             </p>
             <p className="mt-1 text-sm">

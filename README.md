@@ -3,6 +3,9 @@
 INSIGNAR helps a rep turn a conversation into a personalized follow-up page.
 A prospect can open the page from a card or link and take the next step.
 
+**Taking over, or new here? Read [docs/HANDOVER.md](docs/HANDOVER.md) first.** It says what is built,
+what is switched off and what is not proven.
+
 **Start with [CONTRIBUTING.md](CONTRIBUTING.md)** for setup, work ownership,
 verification, handoff and release approvals. AI assistants should also read
 [AGENTS.md](AGENTS.md). Use the current PR, commit and deployment evidence for

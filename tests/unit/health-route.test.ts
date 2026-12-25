@@ -11,11 +11,30 @@ const state = vi.hoisted(() => ({
   deadIds: [] as string[],
   claim: vi.fn(),
   ping: vi.fn(),
+  searchRows: vi.fn(),
+  vendor: vi.fn(),
 }));
-vi.mock('@/lib/security/once', () => ({ claimOnce: state.claim, pingRedis: state.ping }));
+vi.mock('@/lib/security/once', () => ({
+  claimOnce: state.claim,
+  pingRedis: state.ping,
+  withRedis: state.searchRows,
+}));
+vi.mock('@/lib/http/fixed-api', () => ({ callFixedApi: state.vendor }));
 
 vi.mock('@/lib/alert', () => ({ alert: state.alert }));
-vi.mock('@/lib/env', () => ({ env: { CHAT_ENABLED: true, MODEL_CHAT: 'some/model' } }));
+const searchEnv = vi.hoisted(() => ({ SEARCH_PROVIDER: undefined as 'serper' | undefined }));
+vi.mock('@/lib/env', () => ({
+  env: {
+    CHAT_ENABLED: true,
+    MODEL_CHAT: 'some/model',
+    get SEARCH_PROVIDER() {
+      return searchEnv.SEARCH_PROVIDER;
+    },
+    SEARCH_API_KEY: 'fictional-key',
+    SEARCH_FALLBACK_PROVIDER: 'serpapi',
+    SEARCH_FALLBACK_API_KEY: undefined,
+  },
+}));
 const handlerState = vi.hoisted(() => ({
   handlers: { enrich: () => {}, followup: () => {} } as Record<string, () => void>,
 }));
@@ -91,7 +110,31 @@ describe('GET /api/health (T-020)', () => {
     state.deadIds = [];
     state.claim.mockReset().mockResolvedValue(true);
     state.ping.mockReset().mockResolvedValue({ status: 'ok' });
+    state.searchRows.mockReset();
+    state.vendor.mockReset();
+    searchEnv.SEARCH_PROVIDER = undefined;
   });
+
+  it.each(['unknown', 'ok', 'down'] as const)(
+    'reports stored search %s without vendor calls',
+    async (status) => {
+      searchEnv.SEARCH_PROVIDER = 'serper';
+      state.searchRows.mockResolvedValue(
+        status === 'unknown'
+          ? [null]
+          : status === 'ok'
+            ? [{ lastSuccess: Date.now() }]
+            : [{ lastFailure: Date.now(), reason: 'http_401' }],
+      );
+      const response = await GET();
+      const body = await response.json();
+      expect(response.status).toBe(200);
+      expect(body.status).toBe(status === 'down' ? 'degraded' : 'ok');
+      expect(body.checks.search).toBe(status);
+      if (status === 'down') expect(body.reasons).toContain('serper: http_401');
+      expect(state.vendor).not.toHaveBeenCalled();
+    },
+  );
 
   it('leaves out jobs cancelled on purpose, but keeps a null last_error', async () => {
     state.dead = 0;

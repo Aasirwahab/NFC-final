@@ -1,7 +1,6 @@
 'use client';
 
 import { useRef, useState, type KeyboardEvent } from 'react';
-import Link from 'next/link';
 import {
   ArrowLeft,
   Check,
@@ -261,13 +260,12 @@ export function WorkflowDemo() {
               <div className={styles.recipientContent}>
                 <h3>About your onboarding handoffs</h3>
                 <p>{sampleNote[0]}</p>
-                <Link
+                <a
                   className={styles.darkButton}
                   href={`/sample-follow-up?step=${stage.toLowerCase()}`}
-                  prefetch={false}
                 >
                   Explore this step
-                </Link>
+                </a>
               </div>
             </div>
           </aside>

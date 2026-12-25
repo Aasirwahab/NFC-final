@@ -41,8 +41,8 @@ export function toComposerChannel(channel: RequestChannel | null): ComposerChann
 
 /**
  * Contacts, validated. The contact the prospect gave for the channel they asked for wins.
- * LinkedIn is the lead's CONFIRMED person profile only (`confirmedLinkedin`): never a stored URL
- * nobody confirmed, one from a request, or a search for their name, which can land on a namesake.
+ * LinkedIn is the profile from `confirmedLinkedin` only: the link the rep saved, never one from a
+ * request or a search for their name, which can land on a namesake.
  */
 export function composerContacts(
   session: {

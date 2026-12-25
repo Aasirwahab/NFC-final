@@ -4,13 +4,13 @@ vi.mock('server-only', () => ({}));
 vi.mock('@/lib/security/rate-limit', () => ({ checkDailyBudget: vi.fn() }));
 vi.mock('@/lib/env', () => ({ env: {} }));
 
-const URL_A = 'https://www.linkedin.com/in/zaidh-zameer';
+const URL_A = 'https://www.linkedin.com/in/fictional-example';
 const state = vi.hoisted(() => ({
   profile: null as Record<string, unknown> | null,
   session: null as Record<string, unknown> | null,
   update: vi.fn(),
   filters: [] as Array<[string, unknown]>,
-  rows: [{ id: 's1' }] as Array<{ id: string }>,
+  rows: [{ id: 's1' }] as Array<Record<string, unknown>>,
 }));
 
 vi.mock('@/lib/db/service', () => ({
@@ -29,7 +29,10 @@ vi.mock('@/lib/db/service', () => ({
           const w: Record<string, unknown> = {
             eq: (c: string, v: unknown) => (state.filters.push([c, v]), w),
             is: (c: string, v: unknown) => (state.filters.push([c, v]), w),
-            select: async () => ({ error: null, data: state.rows }),
+            select: () =>
+              table === 'lead_profile'
+                ? { maybeSingle: async () => ({ error: null, data: { session_id: 's1' } }) }
+                : Promise.resolve({ error: null, data: state.rows }),
           };
           return w;
         },
@@ -45,14 +48,29 @@ beforeEach(() => {
   state.update.mockReset();
   state.filters = [];
   state.rows = [{ id: 's1' }];
-  state.profile = { profile_name: 'Zaidh Zameer', status: 'done', url: URL_A };
-  state.session = { prospect_name: 'Zaid Zameer', linkedin_url: URL_A };
+  state.profile = { profile_name: 'Marah Example', status: 'done', url: URL_A };
+  state.session = { prospect_name: 'Mara Example', linkedin_url: URL_A };
 });
 
 describe('confirmLeadProfileName', () => {
   it('sets the lead name to the profile spelling for a close match', async () => {
-    expect(await confirmLeadProfileName('u1', 's1')).toEqual({ confirmed: 'Zaidh Zameer' });
-    expect(state.update).toHaveBeenCalledWith({ prospect_name: 'Zaidh Zameer' });
+    expect(await confirmLeadProfileName('u1', 's1')).toEqual({ confirmed: 'Marah Example' });
+    expect(state.update).toHaveBeenCalledWith({ prospect_name: 'Marah Example' });
+  });
+
+  it('binds finder confirmation to the confirmed company', async () => {
+    state.session = {
+      ...state.session,
+      prospect_company: 'Example Co',
+      prospect_website: 'https://example.test',
+    };
+    state.rows = [{ ...state.session, id: 's1', prospect_name: 'Marah Example' }];
+    const confirmed = vi.fn();
+    await confirmLeadProfileName('u1', 's1', confirmed);
+    expect(state.update).toHaveBeenLastCalledWith({
+      finder_confirmation: ['Marah Example', 'Example Co', 'https://example.test', URL_A],
+    });
+    expect(confirmed).toHaveBeenCalledOnce();
   });
 
   it('writes only while the name is unchanged and the lead is live', async () => {
@@ -61,7 +79,7 @@ describe('confirmLeadProfileName', () => {
       expect.arrayContaining([
         ['id', 's1'],
         ['user_id', 'u1'],
-        ['prospect_name', 'Zaid Zameer'],
+        ['prospect_name', 'Mara Example'],
         ['status', 'active'],
         ['erasure_requested_at', null],
       ]),
@@ -81,12 +99,12 @@ describe('confirmLeadProfileName', () => {
 
   it('strips control, zero-width and bidi characters and collapses whitespace', async () => {
     state.profile = {
-      profile_name: '  Zaidh\u200B\u202E  \u0007Zameer\n ',
+      profile_name: '  Marah\u200B\u202E  \u0007Example\n ',
       status: 'done',
       url: URL_A,
     };
-    expect(await confirmLeadProfileName('u1', 's1')).toEqual({ confirmed: 'Zaidh Zameer' });
-    expect(state.update).toHaveBeenCalledWith({ prospect_name: 'Zaidh Zameer' });
+    expect(await confirmLeadProfileName('u1', 's1')).toEqual({ confirmed: 'Marah Example' });
+    expect(state.update).toHaveBeenCalledWith({ prospect_name: 'Marah Example' });
   });
 
   it('refuses a name that is empty once cleaned', async () => {
@@ -104,9 +122,9 @@ describe('confirmLeadProfileName', () => {
     ],
     [
       'already exact',
-      () => (state.session = { prospect_name: 'Zaidh Zameer', linkedin_url: URL_A }),
+      () => (state.session = { prospect_name: 'Marah Example', linkedin_url: URL_A }),
     ],
-    ['link changed', () => (state.session = { prospect_name: 'Zaid Zameer', linkedin_url: null })],
+    ['link changed', () => (state.session = { prospect_name: 'Mara Example', linkedin_url: null })],
   ])('changes nothing: %s', async (_label, arrange) => {
     arrange();
     expect(await confirmLeadProfileName('u1', 's1')).toBe('not_found');

@@ -1,4 +1,7 @@
 'use client';
+import { Mic } from 'lucide-react';
+import { CLOSED } from '@/lib/capture/phone-owner';
+import s from './session.module.css';
 import { useEffect, useRef, useState } from 'react';
 
 type Dictation = {
@@ -44,8 +47,10 @@ export function VoiceRecap({
       }
     }
     document.addEventListener('visibilitychange', hidden);
+    window.addEventListener(CLOSED, cancel);
     return () => {
       document.removeEventListener('visibilitychange', hidden);
+      window.removeEventListener(CLOSED, cancel);
       cancel();
     };
   }, []);
@@ -56,7 +61,7 @@ export function VoiceRecap({
     };
     const Speech = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
     if (!Speech) {
-      setMessage('Voice input is unavailable here. Type a recap or use your keyboard microphone.');
+      setMessage('Voice unavailable. Type or use the keyboard mic.');
       return;
     }
     if (active.current) return;
@@ -106,62 +111,70 @@ export function VoiceRecap({
         }
       }}
     >
-      <summary className="cursor-pointer py-3">Dictate a recap</summary>
-      <p>
-        After the conversation, speak alone. What did they ask for? What did you offer? What did you
-        agree?
-      </p>
-      <p className="my-2">
-        Your browser may send audio to its speech service. INSIGNAR does not save audio. Review the
-        words before adding them to the discussion that shapes their page.
-      </p>
-      {live ? (
-        <button className="min-h-11 underline" type="button" onClick={() => active.current?.stop()}>
-          Listening… Stop
-        </button>
-      ) : !draft ? (
-        <button className="min-h-11 underline" type="button" onClick={start}>
-          Start dictation
-        </button>
-      ) : null}
-      {message && <p role="status">{message}</p>}
-      <textarea
-        disabled={live}
-        aria-label="Review your recap"
-        placeholder="Type or review your recap"
-        className="block w-full rounded-lg border p-2"
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-      />
-      {draft && !live ? (
-        <>
+      <summary aria-label="Record a recap" className={s.mic}>
+        <Mic size={20} aria-hidden="true" />
+      </summary>
+      <div className={s.dictate}>
+        <p>
+          After the conversation, speak alone. What did they ask for? What did you offer? What did
+          you agree?
+        </p>
+        <p className="my-2">
+          Your browser may send audio to its speech service. INSIGNAR does not save audio. Review
+          the words before adding them to the discussion that shapes their page.
+        </p>
+        {live ? (
           <button
-            className="mr-4 min-h-11 underline"
-            type="button"
-            disabled={!draft.trim() || result.length > 1000}
-            onClick={() => {
-              append(result);
-              setDraft('');
-              setMessage('Added to discussion. Review and save the lead.');
-            }}
-          >
-            Add to discussion
-          </button>
-          <button
-            type="button"
             className="min-h-11 underline"
-            onClick={() => {
-              setDraft('');
-              setMessage('');
-            }}
+            type="button"
+            onClick={() => active.current?.stop()}
           >
-            Discard
+            Listening… Stop
           </button>
-          {result.length > 1000 && (
-            <p role="alert">Shorten by {result.length - 1000} characters before adding.</p>
-          )}
-        </>
-      ) : null}
+        ) : !draft ? (
+          <button className="min-h-11 underline" type="button" onClick={start}>
+            Start dictation
+          </button>
+        ) : null}
+        {message && <p role="status">{message}</p>}
+        <textarea
+          disabled={live}
+          aria-label="Review your recap"
+          placeholder="Type or review your recap"
+          className="block w-full rounded-lg border p-2"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        {draft && !live ? (
+          <>
+            <button
+              className="mr-4 min-h-11 underline"
+              type="button"
+              disabled={!draft.trim() || result.length > 1000}
+              onClick={() => {
+                append(result);
+                setDraft('');
+                setMessage('Added to discussion. Review and save the lead.');
+              }}
+            >
+              Add to discussion
+            </button>
+            <button
+              type="button"
+              className="min-h-11 underline"
+              onClick={() => {
+                setDraft('');
+                setMessage('');
+              }}
+            >
+              Discard
+            </button>
+            {result.length > 1000 && (
+              <p role="alert">Shorten by {result.length - 1000} characters before adding.</p>
+            )}
+          </>
+        ) : null}
+      </div>
     </details>
   );
 }

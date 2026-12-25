@@ -14,7 +14,7 @@ const candidates = Array.from({ length: 4 }, (_, i) => ({
   score: null,
 }));
 
-function setup(search?: EnrichDeps['websiteSearch']) {
+function setup(search?: EnrichDeps['websiteSearch'], website: string | null = null) {
   const cache = new Map<string, unknown>();
   const set = vi.fn(async (key: string, value: unknown, ttl: number) => {
     void ttl;
@@ -39,7 +39,7 @@ function setup(search?: EnrichDeps['websiteSearch']) {
         prospect_name: 'Pat Smith',
         prospect_company: 'Acme Bakery',
         prospect_email: null,
-        prospect_website: null,
+        prospect_website: website,
         niche: null,
         problems: ['admin'],
         custom_problems: null,
@@ -122,4 +122,34 @@ describe('web research suggestions', () => {
     expect(t.fetchPage).toHaveBeenCalled();
     expect(t.set).toHaveBeenCalledWith('resolve:acme-bakery', { domain: null }, 86400);
   });
+});
+
+it('uses separate research cache entries for each thinking setting', async () => {
+  const t = setup(undefined, 'https://example.com/');
+  t.fetchPage.mockImplementation(async (url) => ({
+    url,
+    ok: true,
+    body: '<html><body><p>' + 'Sample business information. '.repeat(25) + '</p></body></html>',
+  }));
+  const model = mockResearchModel();
+  t.deps.pitchModel.version = 'mock:thinking=off';
+  const run = createEnrichHandler(t.deps);
+  for (const thinking of ['default', 'low', 'high', 'low'] as const) {
+    t.deps.researchModel = {
+      id: 'test/research',
+      model,
+      thinking,
+      version: thinking === 'default' ? 'test/research' : `test/research:thinking=${thinking}`,
+    };
+    await run(t.ctx);
+  }
+  expect(model.doGenerateCalls).toHaveLength(3);
+  expect(t.set.mock.calls.map(([key]) => key)).toContain('research:example.com:test/research');
+  expect(t.store.mock.calls.map(([result]) => result.research?.model)).toEqual([
+    'test/research',
+    'test/research:thinking=low',
+    'test/research:thinking=high',
+    'test/research:thinking=low',
+  ]);
+  expect(t.store.mock.calls[0]?.[0].model).toBe('mock:thinking=off');
 });

@@ -220,6 +220,69 @@ describe('follow-up composer schema', () => {
     expect(await record(db, id, rep.userId, 'marked_sent', version)).toBeNull();
   });
 
+  it.each(['physical', 'digital'])(
+    'records only if the %s ask still matches under the session lock',
+    async (source) => {
+      const { codes, eventId, userId } = await seedFixture(db, { cards: 1 });
+      const sessionId =
+        source === 'physical' ? await lead(db, userId, eventId, codes[0]!) : crypto.randomUUID();
+      if (source === 'digital') {
+        await db.query('select public.create_rep_lead($1,$2)', [sessionId, userId]);
+        await db.query(
+          'select public.save_session_details($1,$2,\'{"prospect_name":"Ana"}\'::jsonb,false)',
+          [sessionId, userId],
+        );
+        expect(
+          (await db.query('select public.ensure_lead_page($1,$2) as code', [sessionId, userId]))
+            .rows,
+        ).toEqual([{ code: expect.any(String) }]);
+      }
+      const version = await save(db, sessionId, userId, 'email', 'Hello');
+      const contact = 'attendee@example.test';
+      const addAsk = async () => {
+        const id = crypto.randomUUID();
+        await db.query(
+          `insert into public.prospect_requests
+          (id, session_id, kind, channel, contact_value, consent_version, requester_token_hash)
+         values ($1, $2, 'details', 'email', $3, 'test', $4)`,
+          [id, sessionId, contact, 'a'.repeat(64)],
+        );
+        return id;
+      };
+      const log = (id: string | null, email = contact, owner = userId) =>
+        db.query('select public.followup_record_handoff($1, $2, $3, $4, $5, $6) as id', [
+          sessionId,
+          owner,
+          version,
+          id,
+          id ? 'email' : null,
+          id ? email : null,
+        ]);
+      const expected = await addAsk();
+      expect((await log(expected, contact, other.userId)).rows).toEqual([{ id: null }]);
+      await expect(log(null)).rejects.toThrow('ask_changed');
+      await expect(log(expected, 'previous@example.test')).rejects.toThrow('ask_changed');
+      await db.query("update public.prospect_requests set status = 'withdrawn' where id = $1", [
+        expected,
+      ]);
+      await expect(log(expected)).rejects.toThrow('ask_changed');
+      const replacement = await addAsk();
+      await expect(log(expected)).rejects.toThrow('ask_changed');
+      expect(
+        (await db.query('select id from public.followup_events where session_id = $1', [sessionId]))
+          .rows,
+      ).toEqual([]);
+      await db.exec('set role authenticated');
+      await expect(log(replacement)).rejects.toThrow('permission denied');
+      await db.exec('set role service_role');
+      try {
+        expect((await log(replacement)).rows).toEqual([{ id: expect.any(String) }]);
+      } finally {
+        await db.exec('reset role');
+      }
+    },
+  );
+
   it('rechecks right before a hand-off: replied, opted out, booked and erased leads are refused', async () => {
     const open = (id: string) =>
       db

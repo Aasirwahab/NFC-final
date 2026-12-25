@@ -10,7 +10,7 @@ import { createModelSemaphore, redisResearchCache } from './redis';
 import { personFactsFor } from './person/store';
 import { searchClient } from '@/lib/search/server';
 import { findCompanySite } from '@/lib/lookup/company';
-import { jevClient } from '@/lib/jev/server';
+import { decisionClient } from '@/lib/decisions/server';
 import { spendDailyBudget } from '@/lib/security/budget';
 
 /**
@@ -34,7 +34,7 @@ export function productionEnrichDeps(): EnrichDeps {
     async commit({ sessionId, research, pitch, model, prompt, revision }) {
       const { data, error } = await db.rpc('complete_enrichment', {
         p_session_id: sessionId,
-        p_research: research as unknown as Json,
+        p_research: { ...research, plan_details_revision: revision } as unknown as Json,
         p_pitch: pitch,
         p_model: model,
         p_revision: revision,
@@ -47,7 +47,7 @@ export function productionEnrichDeps(): EnrichDeps {
     async reject({ sessionId, research, reason, revision }) {
       const { data, error } = await db.rpc('reject_enrichment', {
         p_session_id: sessionId,
-        p_research: research as unknown as Json,
+        p_research: { ...research, plan_details_revision: revision } as unknown as Json,
         p_reason: reason,
         p_revision: revision,
       });
@@ -61,7 +61,13 @@ export function productionEnrichDeps(): EnrichDeps {
           const search = searchClient();
           if (!search || (await spendDailyBudget(userId, 'lookups'))) return null;
           return (
-            await findCompanySite({ search, jev: jevClient(), name, includeSourceUrl: true })
+            await findCompanySite({
+              search,
+              decision: decisionClient(),
+              likelyMin: env.DECISION_LIKELY_MIN,
+              name,
+              includeSourceUrl: true,
+            })
           ).candidates.slice(0, 3);
         }
       : undefined,
@@ -69,7 +75,9 @@ export function productionEnrichDeps(): EnrichDeps {
     semaphore: createModelSemaphore(),
     researchModel: modelFor('research'),
     pitchModel: modelFor('pitch'),
-    planModel: env.PLAN_PITCH_ENABLED ? modelFor('chat') : undefined,
+    // v14 has no plan step; the same model slot (MODEL_PLAN) reads its note a second time.
+    planModel: env.PLAN_PITCH_ENABLED || env.PITCH_V14_ENABLED ? modelFor('plan') : undefined,
+    pitchV14: env.PITCH_V14_ENABLED,
     pitchV13: env.PITCH_V13_ENABLED,
     pitchSweetSpot: env.PITCH_SWEET_SPOT_ENABLED,
     v13Cap: {

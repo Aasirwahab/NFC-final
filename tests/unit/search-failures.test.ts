@@ -115,8 +115,8 @@ describe('withFallback and failures', () => {
     await expect(withFallback(down, down)!('q')).rejects.toBeInstanceOf(SearchUnavailableError);
   });
 
-  it('says "nothing found" when one vendor answered empty and the other was down', async () => {
-    expect(await withFallback(down, empty)!('q')).toEqual([]);
+  it('marks an empty answer partial when the other vendor was down', async () => {
+    expect(await withFallback(down, empty)!('q')).toMatchObject({ partial: true });
   });
 
   it('does not hide an unexpected error', async () => {
@@ -137,7 +137,7 @@ describe('LinkedIn lookup with one failing query', () => {
     throw new SearchUnavailableError();
   };
   const run = (search: SearchFn) =>
-    findLinkedInProfile({ search, jev: null, name: 'Sam Patel', company: 'Brightpath Web' });
+    findLinkedInProfile({ search, decision: null, name: 'Sam Patel', company: 'Brightpath Web' });
 
   it('uses the scoped query when the plain one fails', async () => {
     const search: SearchFn = async (q) => (q.startsWith('site:') ? [profile] : down(q));
@@ -145,10 +145,10 @@ describe('LinkedIn lookup with one failing query', () => {
     expect(lookup.candidates).toHaveLength(1);
   });
 
-  it('says "nothing found" when the plain query answered empty and the scoped one failed', async () => {
+  it('marks lookup partial when the plain query answered empty and the scoped one failed', async () => {
     const search: SearchFn = async (q) => (q.startsWith('site:') ? down(q) : []);
     const lookup = await run(search);
-    expect(lookup.candidates).toEqual([]);
+    expect(lookup).toMatchObject({ candidates: [], status: 'partial' });
   });
 
   it('is unavailable only when both queries failed', async () => {

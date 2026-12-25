@@ -33,6 +33,7 @@ const TYPE_MAP: Record<string, string> = {
   json: 'Json',
   jsonb: 'Json',
   _text: 'string[]',
+  _timestamptz: 'string[]',
   _uuid: 'string[]',
 };
 
@@ -62,9 +63,101 @@ type Relationship = {
  * handful of declarations it replaces.
  */
 const FUNCTIONS = `    {
-      create_rep_lead: {
-        Args: { p_session_id: string; p_rep_id: string };
+      team_staff_create: { Args: { p_name: string; p_email: string }; Returns: string };
+      team_staff_switch: { Args: { p_team: string; p_on: boolean }; Returns: boolean };
+      team_email_allowed: { Args: { p_email: string; p_invited: boolean }; Returns: boolean };
+      team_mine: { Args: { p_user: string }; Returns: Json };
+      team_invite: { Args: { p_actor: string; p_email: string; p_role: string; p_hash: string }; Returns: string };
+      team_invite_cancel: { Args: { p_actor: string; p_invite: string }; Returns: boolean };
+      team_invite_preview: { Args: { p_hash: string; p_email: string }; Returns: Json };
+      team_join: { Args: { p_user: string; p_hash: string }; Returns: string };
+      team_remove: { Args: { p_actor: string; p_user: string }; Returns: boolean };
+      team_share_event: { Args: { p_user: string; p_event: string; p_earlier: boolean }; Returns: string };
+      team_event_state: { Args: { p_user: string; p_event: string }; Returns: Json };
+      team_events_for: { Args: { p_actor: string }; Returns: Json };
+      team_report: { Args: { p_actor: string; p_team_event: string }; Returns: Json };
+      team_stand_cost: { Args: { p_actor: string; p_team_event: string; p_cost: number | null; p_currency: string }; Returns: undefined };
+      team_report_share: { Args: { p_actor: string; p_team_event: string; p_hash: string; p_topics: string[] }; Returns: string };
+      team_master: { Args: { p_on: boolean }; Returns: undefined };
+      team_purge_invites: { Args: Record<never, never>; Returns: number };
+      team_report_unshare: { Args: { p_actor: string; p_team_event: string }; Returns: undefined };
+      team_report_open: { Args: { p_hash: string }; Returns: Json };
+      save_needs_summary: {
+        Args: { p_session_id: string; p_user_id: string; p_revision: number; p_version: string | null; p_line: string; p_text: string | null };
         Returns: string;
+      };
+      crm_consume_state: { Args: { p_user_id: string; p_nonce: string }; Returns: boolean };
+      crm_connect: { Args: { p_user_id: string; p_nonce: string; p_account_id: string; p_cipher: string }; Returns: boolean };
+      crm_disconnect: { Args: { p_user_id: string; p_generation: string }; Returns: Database['public']['Tables']['crm_connections']['Row'] | null };
+      crm_stage: { Args: { p_user_id?: string; p_generation?: string }; Returns: number };
+      crm_fence: { Args: { p_job_id: string; p_worker: string; p_generation: string }; Returns: Json };
+      crm_progress: { Args: { p_job_id: string; p_worker: string; p_generation: string; p_version: string | null; p_change: Json }; Returns: boolean };
+      crm_summary: { Args: { p_user_id: string; p_session_id?: string }; Returns: Json };
+      crm_save_details: { Args: { p_user_id: string; p_session_id: string; p_title: string; p_next_step: string }; Returns: boolean };
+      crm_retry: { Args: { p_user_id: string; p_session_id: string }; Returns: boolean };
+      autopilot_recover_stale: { Args: Record<PropertyKey, never>; Returns: number };
+      autopilot_record_signal: {
+        Args: { p_session_id: string; p_user_id: string; p_signal: 'replied' | 'bounced'; p_kind?: 'first' | 'nudge'; p_version?: number };
+        Returns: boolean;
+      };
+      autopilot_correct_address: {
+        Args: { p_session_id: string; p_user_id: string; p_kind: string; p_version: number; p_old: string; p_new: string };
+        Returns: string;
+      };
+      autopilot_plan_facts: {
+        Args: { p_session_id: string; p_user_id: string; p_kind: string };
+        Returns: Json;
+      };
+      autopilot_rep_action: {
+        Args: { p_session_id: string; p_user_id: string; p_kind: string; p_action: string; p_version?: number | null; p_subject?: string | null; p_body?: string | null; p_snapshot?: string | null };
+        Returns: string;
+      };
+      autopilot_opt_out: {
+        Args: { p_user_id: string; p_address_hash: string; p_address_only?: boolean };
+        Returns: boolean;
+      };
+      setup_link: { Args: {p_user_id:string;p_hash:string;p_seed:Json}; Returns: undefined };
+      setup_agent: { Args: {p_hash:string;p_patch:Json}; Returns: Json };
+      approve_setup: { Args: {p_user_id:string;p_data:Json}; Returns: undefined };
+      save_rep_offers: {
+        Args: { p_user_id: string; p_cards: Json; p_default: string | null; p_topics: string[] | null; p_remove?: string };
+        Returns: undefined;
+      };
+      save_captured_details: {
+        Args: { p_session_id: string; p_user_id: string; p_details: Json; p_enqueue: boolean; p_expected_revision: number; p_save_id: string; p_join?: string };
+        Returns: Json;
+      };
+      enqueue_email_finder: {
+        Args: { p_session_id: string; p_user_id: string; p_revision: number; p_name: string; p_website: string; p_name_key: string; p_domain: string; p_require_profile?: boolean };
+        Returns: boolean;
+      };
+      email_finder_suppressed: {
+        Args: { p_user_id: string; p_name_key: string; p_domain: string };
+        Returns: boolean;
+      };
+      reserve_email_finder: {
+        Args: { p_session_id: string; p_user_id: string; p_job_id: string; p_attempt: number };
+        Returns: string | null;
+      };
+      finish_email_finder: {
+        Args: { p_session_id: string; p_user_id: string; p_job_id: string; p_attempt: number; p_email: string | null; p_checked_at: string | null };
+        Returns: boolean;
+      };
+      review_found_email: {
+        Args: { p_session_id: string; p_user_id: string; p_job_id: string; p_use: boolean };
+        Returns: boolean;
+      };
+      create_rep_lead: {
+        Args: { p_session_id: string; p_rep_id: string; p_captured_at?: string };
+        Returns: string;
+      };
+      ensure_lead_page: {
+        Args: { p_session_id: string; p_user_id: string };
+        Returns: string | null;
+      };
+      lead_followup_offer: {
+        Args: { p_session_id: string; p_user_id: string };
+        Returns: Json;
       };
       connect_lead_card: {
         Args: { p_session_id: string; p_user_id: string; p_code: string };
@@ -113,8 +206,29 @@ const FUNCTIONS = `    {
         };
         Returns: boolean;
       };
+      save_reviewed_session_details: {
+        Args: { p_session_id: string; p_user_id: string; p_details: Json; p_enqueue: boolean; p_expected_revision?: number; p_offline_save_id?: string; p_online_edit?: boolean };
+        Returns: Database['public']['Tables']['sessions']['Row'];
+      };
       save_session_details: {
-        Args: { p_session_id: string; p_user_id: string; p_details: Json; p_enqueue?: boolean };
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_details: Json;
+        } & (
+          | {
+              p_enqueue?: boolean;
+              p_expected_revision?: never;
+              p_offline_save_id?: never;
+              p_online_edit?: never;
+            }
+          | {
+              p_enqueue: boolean;
+              p_expected_revision: number;
+              p_offline_save_id: string;
+              p_online_edit?: boolean;
+            }
+        );
         Returns: Database['public']['Tables']['sessions']['Row'];
       };
       queue_no_tap_followups: {
@@ -175,6 +289,17 @@ const FUNCTIONS = `    {
         Args: { p_session_id: string; p_user_id: string };
         Returns: string | null;
       };
+      followup_record_handoff: {
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_version_id: string;
+          p_ask_id: string | null;
+          p_ask_channel: string | null;
+          p_ask_contact: string | null;
+        };
+        Returns: string | null;
+      };
       followup_set_reminder: {
         Args: {
           p_session_id: string;
@@ -188,6 +313,59 @@ const FUNCTIONS = `    {
       followup_cancel_reminder: {
         Args: { p_session_id: string; p_user_id: string };
         Returns: boolean;
+      };
+      finish_card_copy: {
+        Args: {p_code: string; p_user_id: string; p_id: string | null; p_email: string; p_sent: boolean};
+        Returns: boolean;
+      };
+      save_page_contact: {
+        Args: {
+          p_code: string; p_user_id: string; p_session_id: string | null;
+          p_answer_token_hash: string; p_visit_token_hash: string | null;
+          p_requester_token_hash: string | null; p_screen: boolean;
+          p_contact_value: string; p_consent_version: string; p_notify: boolean;
+          p_kind: string | null; p_channel: string; p_best_time: string | null; p_separate: Json;
+        };
+        Returns: {status: string; id?: string | null; consent_at?: string; kind?: string; channel?: string; best_time?: string | null};
+      };
+      prospect_contact_claim: {
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_answer_token_hash: string | null;
+          p_visit_token_hash: string | null;
+          p_request_token_hash: string | null;
+          p_screen: boolean;
+        };
+        Returns: string;
+      };
+      save_prospect_contact: {
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_answer_token_hash: string | null;
+          p_visit_token_hash: string | null;
+          p_request_token_hash: string | null;
+          p_screen: boolean;
+          p_email: string | null;
+          p_phone: string | null;
+          p_answers: Json;
+          p_consent_version: string;
+          p_source: string;
+          p_details_revision: number | null;
+        };
+        Returns: string;
+      };
+      add_prospect_answers: {
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_answer_token_hash: string;
+          p_screen: boolean;
+          p_answers: Json;
+          p_channel: string | null;
+        };
+        Returns: string;
       };
       set_preferred_channel: {
         Args: { p_session_id: string; p_user_id: string; p_channel: string | null };
@@ -287,6 +465,14 @@ const FUNCTIONS = `    {
       void_session: {
         Args: { p_session_id: string; p_user_id: string };
         Returns: Database['public']['Tables']['sessions']['Row'];
+      };
+      record_right_moment: {
+        Args: { p_session_id: string; p_type: 'page_returned' | 'booking_opened' };
+        Returns: undefined;
+      };
+      claim_right_moment_alert: {
+        Args: { p_job_id: string; p_worker: string };
+        Returns: boolean;
       };
       record_prospect_view: {
         Args: { p_session_id: string; p_source?: 'nfc' | 'qr' };
@@ -425,6 +611,7 @@ const FUNCTIONS = `    {
           p_email: string | null;
           p_name: string | null;
           p_rescheduled_from: string | null;
+          p_host_email?: string;
         };
         Returns: string;
       };

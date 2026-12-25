@@ -1,22 +1,22 @@
+import { PhoneShell } from './phone-shell';
 import type { Viewport } from 'next';
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { Barlow_Condensed, Geist, Geist_Mono } from 'next/font/google';
+import { Space_Grotesk, Space_Mono } from 'next/font/google';
 import { TimezoneSync } from '@/components/timezone-sync';
-import { isStaffEmail } from '@/lib/auth/staff-check';
+import { listPlaybookProblems } from '@/lib/db/rep';
 import { getRep, requireRep } from '@/lib/db/server';
-import { env } from '@/lib/env';
 import { readRepTheme } from './settings/setup-elements';
 import { RepNav } from './rep-nav';
+import { Touch } from './touch';
 import { RepThemeShell } from './rep-theme-shell';
 import styles from './signal.module.css';
+import './transitions.css';
 
-const geist = Geist({ subsets: ['latin'], variable: '--signal-geist', display: 'swap' });
-const mono = Geist_Mono({ subsets: ['latin'], variable: '--signal-mono', display: 'swap' });
-const numbers = Barlow_Condensed({
+const grotesk = Space_Grotesk({ subsets: ['latin'], variable: '--signal-geist', display: 'swap' });
+const mono = Space_Mono({
   subsets: ['latin'],
-  weight: '800',
-  variable: '--signal-numbers',
+  weight: ['400', '700'],
+  variable: '--signal-mono',
   display: 'swap',
 });
 
@@ -24,37 +24,38 @@ export async function generateViewport(): Promise<Viewport> {
   const theme = await readRepTheme();
 
   return {
+    width: 'device-width',
+    initialScale: 1,
+    viewportFit: 'cover',
+    interactiveWidget: 'resizes-content',
     themeColor:
       theme === 'auto'
         ? [
-            { media: '(prefers-color-scheme: dark)', color: '#0b0b0c' },
-            { media: '(prefers-color-scheme: light)', color: '#ffffff' },
+            { media: '(prefers-color-scheme: dark)', color: '#0e0f11' },
+            { media: '(prefers-color-scheme: light)', color: '#f3f3f1' },
           ]
         : theme === 'light'
-          ? '#ffffff'
-          : '#0b0b0c',
+          ? '#f3f3f1'
+          : '#0e0f11',
   };
 }
 
 export default async function AppLayout({ children }: LayoutProps<'/'>) {
   if (!(await getRep())) redirect('/sign-in');
   const rep = await requireRep();
-  const isStaff = isStaffEmail(rep.confirmedEmail, env.STAFF_EMAILS);
-  const theme = await readRepTheme();
+  const [theme, topics] = await Promise.all([readRepTheme(), listPlaybookProblems(rep.userId)]);
 
   return (
     <RepThemeShell
       initialTheme={theme}
-      className={`${styles.shell} ${geist.variable} ${mono.variable} ${numbers.variable}`}
+      className={`${styles.shell} ${grotesk.variable} ${mono.variable}`}
     >
-      <TimezoneSync />
-      {isStaff ? (
-        <header data-app-chrome className={styles.staffHeader}>
-          <Link href="/ops">Operator console</Link>
-        </header>
-      ) : null}
-      <main className={styles.main}>{children}</main>
-      <RepNav />
+      <PhoneShell key={rep.userId} owner={rep.userId} topics={topics}>
+        <TimezoneSync />
+        <main className={styles.main}>{children}</main>
+        <RepNav />
+        <Touch />
+      </PhoneShell>
     </RepThemeShell>
   );
 }

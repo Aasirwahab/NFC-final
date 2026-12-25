@@ -1,5 +1,16 @@
+import { tabHref } from '@/lib/domain/lead-tabs';
 import Link from 'next/link';
-import { Lock, Mail, MessageCircle, MessageSquare, Phone, User } from 'lucide-react';
+import {
+  Bell,
+  Search,
+  Pencil,
+  Lock,
+  Mail,
+  MessageCircle,
+  MessageSquare,
+  Phone,
+  User,
+} from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { RequestChannel } from '@/lib/domain/prospect-requests-view';
 import type { ReactNode } from 'react';
@@ -20,6 +31,7 @@ import {
   type LeadState,
 } from '@/lib/rep/board';
 import { bestTimeLabels } from '@/lib/domain/prospect-requests-view';
+import { phoneHref } from '@/lib/landing/contact-links';
 import { askedCallLines } from '@/lib/rep/call-ask';
 import styles from './signal.module.css';
 
@@ -28,7 +40,7 @@ const graphemes = new Intl.Segmenter();
 export function Avatar({ initials, className }: { initials: string; className?: string }) {
   return (
     <span className={`${styles.avatar} ${className ?? ''}`} aria-hidden="true">
-      {initials || <User size={18} />}
+      {initials || <User size={20} />}
     </span>
   );
 }
@@ -55,8 +67,6 @@ export type LeadContext = {
   reviewBeforeLive: boolean;
   phoneOff: boolean;
   now: Date;
-  /** Today's compact cards for Reply now and Needs you; People keeps the full card. */
-  compact?: boolean;
 };
 
 /** One board session as the rows the lists need: its group, sort keys, search text and card. */
@@ -73,20 +83,17 @@ export function buildLead(session: BoardSession, ctx: LeadContext) {
   const askedAt = Date.parse(ask?.created_at ?? '');
   const askTimestamp = Number.isFinite(askedAt) ? askedAt : undefined;
   const bookedAt = state.booked ? boardBookingStart(session.bookings, nowMs) : Infinity;
-  const card: ReactNode = (
-    <LeadCard
-      session={session}
-      name={name}
-      state={state}
-      now={ctx.now}
-      event={event}
-      ask={ask}
-      phoneOff={ctx.phoneOff}
-      askTime={askTimestamp === undefined ? undefined : ctx.formatTimestamp(askTimestamp)}
-      variant={ctx.compact ? (ask ? 'reply' : group === 'needs-you' ? 'needs' : 'full') : 'full'}
-      bookingTime={Number.isFinite(bookedAt) ? ctx.formatTimestamp(bookedAt) : undefined}
-    />
-  );
+  const cardProps = {
+    session,
+    name,
+    state,
+    now: ctx.now,
+    event,
+    ask,
+    phoneOff: ctx.phoneOff,
+    askTime: askTimestamp === undefined ? undefined : ctx.formatTimestamp(askTimestamp),
+    bookingTime: Number.isFinite(bookedAt) ? ctx.formatTimestamp(bookedAt) : undefined,
+  };
   return {
     id: session.id,
     eventId: session.event_id,
@@ -115,7 +122,7 @@ export function buildLead(session: BoardSession, ctx: LeadContext) {
     ]
       .filter(Boolean)
       .join(' '),
-    card,
+    cardProps,
   };
 }
 
@@ -136,6 +143,10 @@ function LinkedInMark({ size = 18 }: { size?: number }) {
   );
 }
 
+export function needsLeadAction(status: string) {
+  return status === 'Review note' || status === 'Check draft' ? 'Review' : 'Add notes';
+}
+
 export function LeadCard({
   session,
   name,
@@ -147,6 +158,8 @@ export function LeadCard({
   phoneOff,
   bookingTime,
   variant = 'full',
+  hero,
+  extra,
 }: {
   session: BoardSession;
   name: string;
@@ -158,6 +171,13 @@ export function LeadCard({
   phoneOff?: boolean;
   bookingTime?: string;
   variant?: 'full' | 'reply' | 'needs';
+  extra?: ReactNode;
+  hero?: {
+    reason: ReactNode;
+    name?: string;
+    action?: { href: string; label: string; accessibleLabel?: string };
+    extra?: ReactNode;
+  };
 }) {
   const initials = initialsOf(session.prospect_name);
   const subtitle = leadSubtitle(session, now, event);
@@ -183,7 +203,7 @@ export function LeadCard({
         {'· '}
         {askTime ? (
           <time dateTime={ask.created_at}>
-            {variant === 'reply' ? askTime.replace(/^Today /, '') : askTime}
+            {variant === 'reply' || hero ? askTime.replace(/^Today /, '') : askTime}
           </time>
         ) : (
           'Unknown time'
@@ -204,13 +224,91 @@ export function LeadCard({
         ))
       : null;
   const AskIcon = ask ? askIcons[ask.channel] : null;
+  const askAction = ask
+    ? { href: open, label: askActionLabel(ask.channel, first || 'them') }
+    : null;
+  const needsAction = { href: open, label: needsLeadAction(status) };
   const askButton =
-    ask && AskIcon ? (
-      <Link className={`${styles.reply} mt-3 w-full`} href={open}>
-        <AskIcon size={18} />
-        {askActionLabel(ask.channel, first || 'them')}
+    askAction && AskIcon ? (
+      <Link className={styles.reply} href={askAction.href}>
+        <AskIcon size={20} aria-hidden="true" />
+        <bdi>{askAction.label}</bdi>
       </Link>
     ) : null;
+
+  if (hero) {
+    const action = hero.action ?? askAction ?? needsAction;
+    const call = phoneOff
+      ? null
+      : (phoneHref(session.prospect_phone) ?? phoneHref(session.prospect_submitted_phone));
+    const company = session.prospect_company?.trim();
+    const heroName = hero.name ?? name;
+    const problem =
+      session.problems.find((value) => value.trim())?.trim() || session.custom_problems?.trim();
+    const ActionIcon =
+      AskIcon ??
+      (action.href.includes('&reminder=')
+        ? Bell
+        : action.label === 'Search LinkedIn'
+          ? Search
+          : Pencil);
+    return (
+      <article className={styles.nextUp} aria-labelledby="today-next-up">
+        <h2 id="today-next-up" className={styles.label}>
+          <span className={styles.queueDot} aria-hidden="true" /> Next up
+        </h2>
+        <Link className={styles.nextUpPerson} href={open}>
+          <h3>
+            <bdi>{heroName}</bdi>
+          </h3>
+          {company || subtitle ? (
+            <p className={styles.nextUpCompany}>
+              <bdi>{company || subtitle}</bdi>
+            </p>
+          ) : null}
+        </Link>
+        <p className={styles.nextUpReason}>
+          {ask
+            ? ask.channel === 'call'
+              ? 'Asked for a call'
+              : `Asked for ${{ email: 'an email', text: 'a text', whatsapp: 'WhatsApp', linkedin: 'LinkedIn' }[ask.channel]}`
+            : hero.reason}
+        </p>
+        {state.booked ? (
+          <p className={styles.label}>Meeting · {bookingTime ?? 'Time not set'}</p>
+        ) : null}
+        <div className={styles.nextUpActions}>
+          <Link
+            className={styles.nextUpPrimary}
+            href={action.href}
+            aria-label={hero.action?.accessibleLabel}
+          >
+            <ActionIcon size={20} aria-hidden="true" />
+            <bdi>{action.label}</bdi>
+          </Link>
+          {call ? (
+            <a href={call} className={styles.nextUpCall} aria-label={`Call ${name}`}>
+              <Phone size={20} aria-hidden="true" />
+            </a>
+          ) : null}
+        </div>
+        {ask || (problem && problem !== subtitle) ? (
+          <details className={styles.nextUpDetails}>
+            <summary>Details</summary>
+            {askLine}
+            {callLines}
+            {problem && problem !== subtitle ? (
+              <p>
+                <bdi>{problem}</bdi>
+              </p>
+            ) : null}
+            {ask ? noteLine : null}
+          </details>
+        ) : null}
+        {hero.extra}
+      </article>
+    );
+  }
 
   const title = (
     <>
@@ -229,42 +327,61 @@ export function LeadCard({
 
   if (variant === 'reply') {
     return (
-      <article className={`${styles.tile} ${styles.lead}`}>
-        <div className={`${styles.leadTop} ${styles.oneLine}`}>
-          <Avatar initials={initials} />
-          <div className="min-w-0">
-            {title}
+      <article className={`${styles.tile} ${styles.lead} ${styles.replyRow}`}>
+        <div className={styles.todayIdentity}>
+          <Link href={open}>
+            <strong>
+              <bdi>{name}</bdi>
+            </strong>
+            {session.prospect_company?.trim() ? (
+              <span>
+                <bdi>{session.prospect_company.trim()}</bdi>
+              </span>
+            ) : null}
+          </Link>
+        </div>
+        <Link
+          className={styles.todayRowAction}
+          href={askAction?.href ?? tabHref(session.id, 'follow')}
+          aria-label={askAction?.label}
+        >
+          Reply
+        </Link>
+        {ask ? (
+          <details className={styles.todayRowDetails}>
+            <summary>Details</summary>
             {askLine}
             {callLines}
-            {status === 'Booked' && bookingTime ? (
+            {state.booked && bookingTime ? (
               <p className={styles.label}>Meeting · {bookingTime}</p>
             ) : null}
-          </div>
-        </div>
-        {noteLine}
-        {askButton}
+            {noteLine}
+          </details>
+        ) : null}
+        {extra ? <div className={styles.todayRowExtras}>{extra}</div> : null}
       </article>
     );
   }
 
   if (variant === 'needs') {
-    const review = status === 'Review note' || status === 'Check draft';
     return (
-      <article className={`${styles.tile} ${styles.lead}`}>
-        <div className={styles.needsTop}>
-          <Avatar initials={initials} />
-          <div className="min-w-0">{title}</div>
-          <Link className={`${styles.reply} ${styles.replySmall}`} href={open}>
-            {review ? 'Review' : 'Add notes'}
+      <article className={styles.todayRow}>
+        <div className={styles.todayIdentity}>
+          <Link href={open}>
+            <strong>
+              <bdi>{name}</bdi>
+            </strong>
+            {session.prospect_company?.trim() ? (
+              <span>
+                <bdi>{session.prospect_company.trim()}</bdi>
+              </span>
+            ) : null}
           </Link>
         </div>
-        <p className={`${styles.label} ${styles.needsLine}`}>
-          <span className={styles.stripDot} aria-hidden="true" />
-          <span>
-            {status === 'Check draft' ? 'Check draft · ' : ''}
-            {age}
-          </span>
-        </p>
+        <Link className={styles.todayRowAction} href={needsAction.href}>
+          {needsAction.label}
+        </Link>
+        {extra ? <div className={styles.todayRowExtras}>{extra}</div> : null}
       </article>
     );
   }
@@ -313,7 +430,7 @@ export function LeadCard({
           ))}
         </ul>
       ) : null}
-      {askButton}
+      {askButton ? <div className="mt-3">{askButton}</div> : null}
       <LeadContactActions
         name={name}
         phone={session.prospect_phone}

@@ -13,6 +13,8 @@ export function directReplyAction(
 }
 
 export const BOOK_MEETING_LABEL = 'Book a meeting';
+/** For a visitor who opened the calendar before and did not book. */
+export const BOOK_AGAIN_LABEL = 'Pick a time';
 
 export type PrimaryCta = 'book' | 'reply' | 'save';
 

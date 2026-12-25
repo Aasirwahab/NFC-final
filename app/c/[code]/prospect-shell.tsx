@@ -2,6 +2,7 @@
 
 import { createContext, useEffect, useRef, useState } from 'react';
 import styles from '@/app/ui-slice.module.css';
+import { reveal } from '@/lib/landing/focus-action';
 import { CtaChainProvider } from './cta-chain';
 
 export const ChatOpenContext = createContext(false);
@@ -10,8 +11,10 @@ export const ChatOpenContext = createContext(false);
 export function ProspectShell({
   className,
   children,
+  rightMoment,
 }: {
   className: string;
+  rightMoment?: boolean;
   children: React.ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -61,9 +64,21 @@ export function ProspectShell({
     };
   }, []);
 
+  // A link to something in a closed row opens the row first; the browser then scrolls to it.
+  useEffect(() => {
+    const page = root.current;
+    function openRow(event: MouseEvent) {
+      const link = (event.target as Element).closest<HTMLAnchorElement>('a[href^="#"]');
+      const target = link && document.getElementById(link.hash.slice(1));
+      if (target) reveal(target);
+    }
+    page?.addEventListener('click', openRow);
+    return () => page?.removeEventListener('click', openRow);
+  }, []);
+
   return (
     <ChatOpenContext.Provider value={chatOpen}>
-      <CtaChainProvider>
+      <CtaChainProvider rightMoment={rightMoment}>
         <div ref={root} className={className} data-chat-open={chatOpen}>
           {children}
         </div>

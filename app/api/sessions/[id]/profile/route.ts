@@ -1,3 +1,6 @@
+import { after } from 'next/server';
+import { emailFinderOn, enqueueEmailFinder } from '@/lib/enrich/email/store';
+import { kickWorkers } from '@/lib/jobs/kick';
 import { fail, json, withRep } from '@/lib/api';
 import {
   confirmLeadProfileName,
@@ -17,7 +20,18 @@ export const POST = withRep(async (rep, request, context: { params: Promise<{ id
   const { id } = await context.params;
   if (!personEnrichOn() || !isUuid(id)) return fail('not_found', 404);
   if (!sameOrigin(request)) return fail('forbidden', 403);
-  const outcome = await confirmLeadProfileName(rep.userId, id);
+  const queueFinder: NonNullable<Parameters<typeof confirmLeadProfileName>[2]> = (confirmed) => {
+    after(async () => {
+      try {
+        if (await enqueueEmailFinder(rep.userId, confirmed, true)) await kickWorkers();
+      } catch {
+        console.error(JSON.stringify({ event: 'email_finder_enqueue_failed', sessionId: id }));
+      }
+    });
+  };
+  const outcome = emailFinderOn()
+    ? await confirmLeadProfileName(rep.userId, id, queueFinder)
+    : await confirmLeadProfileName(rep.userId, id);
   if (outcome === 'not_found') return fail('not_found', 404);
   if (outcome === 'changed') {
     return fail('lead_changed', 409, { message: 'This lead changed, refresh and try again' });

@@ -19,6 +19,9 @@ export function OtherBrowser() {
         <Link href="/privacy" className="underline underline-offset-2">
           Privacy
         </Link>
+        <a href="/privacy#remove-details" className="underline underline-offset-2">
+          Remove my details
+        </a>
       </footer>
     </div>
   );

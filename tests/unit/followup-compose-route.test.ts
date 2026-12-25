@@ -6,11 +6,13 @@ const m = vi.hoisted(() => ({
   readVersion: vi.fn(),
   saveVersion: vi.fn(),
   recordEvent: vi.fn(),
+  recordHandoff: vi.fn(),
   setReminder: vi.fn(),
   undoReplied: vi.fn(),
   generateText: vi.fn(),
   handoffOpen: vi.fn(),
-  facts: vi.fn(),
+  requests: vi.fn(),
+  doubted: vi.fn(),
   spend: vi.fn(),
 }));
 vi.mock('@/lib/env', () => ({ env: m.env }));
@@ -18,7 +20,7 @@ vi.mock('@/lib/db/server', () => ({
   getRep: async () => ({ userId: 'u', confirmedEmail: 'a@b.test' }),
 }));
 vi.mock('@/lib/auth/approval', () => ({ repMayUseApp: async () => true }));
-vi.mock('@/lib/db/requests', () => ({ listProspectRequests: async () => [] }));
+vi.mock('@/lib/db/requests', () => ({ listProspectRequests: m.requests }));
 vi.mock('@/lib/db/service', () => ({ serviceClient: () => ({}) }));
 vi.mock('@/lib/db/rep', () => ({
   getSessionForRep: m.session,
@@ -30,12 +32,13 @@ vi.mock('@/lib/followup/store', () => ({
   readVersion: m.readVersion,
   saveVersion: m.saveVersion,
   recordEvent: m.recordEvent,
+  recordHandoff: m.recordHandoff,
   setReminder: m.setReminder,
   undoReplied: m.undoReplied,
   handoffOpen: m.handoffOpen,
   cancelReminder: vi.fn(),
 }));
-vi.mock('@/lib/enrich/person/store', () => ({ loadLeadFacts: m.facts }));
+vi.mock('@/lib/enrich/person/store', () => ({ linkedinDoubted: m.doubted }));
 vi.mock('@/lib/followup/spend', () => ({ spendRefine: m.spend }));
 vi.mock('@/lib/ai/models', () => ({ chatUsesMock: () => false, modelFor: () => ({ model: {} }) }));
 vi.mock('ai', () => ({ generateText: m.generateText }));
@@ -75,8 +78,10 @@ beforeEach(() => {
   m.session.mockResolvedValue(lead);
   m.saveVersion.mockResolvedValue(version);
   m.recordEvent.mockResolvedValue('ev');
+  m.recordHandoff.mockResolvedValue('ev');
   m.handoffOpen.mockResolvedValue('open');
-  m.facts.mockResolvedValue(null);
+  m.requests.mockResolvedValue([]);
+  m.doubted.mockResolvedValue(false);
   m.spend.mockResolvedValue(null);
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -179,55 +184,100 @@ describe('hand-off recheck', () => {
       subject: null,
     });
 
+  const ask = {
+    id: '33333333-3333-4333-8333-333333333333',
+    channel: 'email',
+    contact: lead.prospect_email,
+  };
+  const replaced = { ...ask, id: '44444444-4444-4444-8444-444444444444' };
+  const handoff = (action: string) => ({
+    action,
+    ...(action === 'event' ? { kind: 'handed_off' } : {}),
+    versionId: version,
+  });
+
+  describe.each(['handoff', 'event'])('%s ask guard', (action) => {
+    it.each([
+      { change: 'withdrawn', current: null, expectedAsk: ask },
+      { change: 'replaced at the same address', current: replaced, expectedAsk: ask },
+      {
+        change: 'changed contact',
+        current: { ...ask, contact: 'new@example.com' },
+        expectedAsk: ask,
+      },
+      { change: 'new ask', current: ask, expectedAsk: null },
+    ])('rejects a $change', async ({ current, expectedAsk }) => {
+      stored('email');
+      m.requests.mockResolvedValue(current ? [current] : []);
+      const response = await call({ ...handoff(action), expectedAsk });
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ error: 'ask_changed' });
+      expect(m.recordHandoff).not.toHaveBeenCalled();
+    });
+
+    it('requires an explicit snapshot and accepts a matching ask', async () => {
+      stored('email');
+      m.requests.mockResolvedValue([ask]);
+      expect((await call(handoff(action))).status).toBe(400);
+      expect((await call({ ...handoff(action), expectedAsk: ask })).status).toBe(200);
+      if (action === 'event') expect(m.recordHandoff).toHaveBeenCalledWith(id, 'u', version, ask);
+    });
+  });
+
   it.each(['handoff', 'event'])(
     'refuses an opted-out, replied or booked lead: %s',
     async (action) => {
       stored('email');
       m.handoffOpen.mockResolvedValue('closed');
-      const body =
-        action === 'handoff'
-          ? { action, versionId: version }
-          : { action, kind: 'handed_off', versionId: version };
+      const body = { ...handoff(action), expectedAsk: null };
       expect((await call(body)).status).toBe(409);
-      expect(m.recordEvent).not.toHaveBeenCalled();
+      expect(m.recordHandoff).not.toHaveBeenCalled();
     },
   );
 
-  it('turns a lead closed between the check and the write into a 409', async () => {
+  it.each([
+    { result: 'closed', code: 'followup_closed' },
+    { result: 'ask_changed', code: 'ask_changed' },
+  ])('reports $code if the change happened just before logging', async ({ result, code }) => {
     stored('email');
-    m.recordEvent.mockResolvedValueOnce('closed');
-    expect((await call({ action: 'event', kind: 'handed_off', versionId: version })).status).toBe(
-      409,
-    );
+    m.recordHandoff.mockResolvedValueOnce(result);
+    const response = await call({ ...handoff('event'), expectedAsk: null });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: code });
   });
 
-  it('hands LinkedIn off only to the confirmed profile, read fresh', async () => {
+  it('hands LinkedIn off to the link the rep saved, unless a lookup shows another name', async () => {
     stored('linkedin');
-    // Nothing confirmed (an unconfirmed stored URL is not enough): refused and not logged.
-    for (const body of [
-      { action: 'handoff', versionId: version },
-      { action: 'event', kind: 'handed_off', versionId: version },
-    ]) {
-      const response = await call(body);
-      expect(response.status).toBe(422);
-      expect(await response.json()).toMatchObject({ error: 'linkedin_unconfirmed' });
-    }
-    expect(m.recordEvent).not.toHaveBeenCalled();
-    // A close, unconfirmed match is not usable for the pitch, so not for hand-off.
-    m.facts.mockResolvedValue({ usedForPitch: false, url: 'https://www.linkedin.com/in/namesake' });
-    expect((await call({ action: 'handoff', versionId: version })).status).toBe(422);
+    const refused = async () => {
+      for (const action of ['handoff', 'event']) {
+        const response = await call({ ...handoff(action), expectedAsk: null });
+        expect(response.status).toBe(422);
+        expect(await response.json()).toMatchObject({ error: 'linkedin_unconfirmed' });
+      }
+      expect(m.recordHandoff).not.toHaveBeenCalled();
+    };
+    await refused(); // no link saved
+    m.session.mockResolvedValue({ ...lead, linkedin_url: 'https://example.com/in/sam-lee' });
+    await refused(); // not LinkedIn
+    // Scanned from their phone, no name typed and no paid lookup.
+    const scanned = {
+      ...lead,
+      prospect_name: null,
+      linkedin_url: 'https://uk.linkedin.com/in/sam-lee?x=1',
+    };
+    m.session.mockResolvedValue(scanned);
+    m.doubted.mockResolvedValue(true);
+    await refused();
 
-    m.facts.mockResolvedValue({ usedForPitch: true, url: 'https://www.linkedin.com/in/sam-lee' });
-    const ok = await call({ action: 'handoff', versionId: version });
+    m.doubted.mockResolvedValue(false);
+    const ok = await call({ ...handoff('handoff'), expectedAsk: null });
     expect(await ok.json()).toMatchObject({
       ok: true,
       contacts: { linkedin: 'https://www.linkedin.com/in/sam-lee' },
     });
-    expect(m.recordEvent).not.toHaveBeenCalled(); // the check alone logs nothing
-    expect((await call({ action: 'event', kind: 'handed_off', versionId: version })).status).toBe(
-      200,
-    );
-    expect(m.recordEvent).toHaveBeenCalledWith(id, 'u', 'handed_off', version, null);
+    expect(m.recordHandoff).not.toHaveBeenCalled(); // the check alone logs nothing
+    expect((await call({ ...handoff('event'), expectedAsk: null })).status).toBe(200);
+    expect(m.recordHandoff).toHaveBeenCalledWith(id, 'u', version, null);
   });
 
   it.each(['email', 'whatsapp', 'sms'])(
@@ -239,7 +289,7 @@ describe('hand-off recheck', () => {
         prospect_email: 'new@example.com',
         prospect_phone: '+447700900555',
       });
-      const response = await call({ action: 'event', kind: 'handed_off', versionId: version });
+      const response = await call({ ...handoff('event'), expectedAsk: null });
       expect(response.status).toBe(200);
       const { contacts } = await response.json();
       expect(contacts[channel]).toBe(
@@ -254,10 +304,10 @@ describe('hand-off recheck', () => {
 
   it('does not check LinkedIn for other channels, and 404s a version that is not this lead’s', async () => {
     stored('whatsapp');
-    expect((await call({ action: 'handoff', versionId: version })).status).toBe(200);
-    expect(m.facts).not.toHaveBeenCalled();
+    expect((await call({ ...handoff('handoff'), expectedAsk: null })).status).toBe(200);
+    expect(m.doubted).not.toHaveBeenCalled();
     m.readVersion.mockResolvedValue(null);
-    expect((await call({ action: 'handoff', versionId: version })).status).toBe(404);
+    expect((await call({ ...handoff('handoff'), expectedAsk: null })).status).toBe(404);
   });
 });
 

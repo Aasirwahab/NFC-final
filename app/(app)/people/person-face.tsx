@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { PeopleLead } from '@/lib/rep/people';
 import { isTrustedPhoto, initialsOf } from '../sessions/[id]/edit/lead-photo';
+import { tintOf } from '../tint';
 import signal from '../signal.module.css';
 import styles from './crm-table.module.css';
 
@@ -21,6 +22,7 @@ export function PersonFace({
       aria-hidden="true"
       className={compact ? styles.compactFace : signal.avatar}
       style={{ position: 'relative', overflow: 'hidden' }}
+      data-tint={tintOf(lead.name)}
     >
       {url && failed !== url && isTrustedPhoto(url) ? (
         // eslint-disable-next-line @next/next/no-img-element -- avoid proxying and caching signed photos

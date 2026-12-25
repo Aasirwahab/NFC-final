@@ -3,7 +3,7 @@ import { cookies, headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { VIEW_DEDUPE_SECONDS, viewDedupeKey } from '@/lib/domain/bots';
 import { REP_DEVICE_COOKIE, shouldRecordTap, viewSource } from '@/lib/domain/audience';
-import { isValidCode, normaliseCode } from '@/lib/domain/codes';
+import { isLandingCode, isValidCode, normaliseCode } from '@/lib/domain/codes';
 import { resolveCode } from '@/lib/db/landing';
 import { getRep } from '@/lib/db/server';
 import { getProfile } from '@/lib/db/rep';
@@ -11,6 +11,7 @@ import { serviceClient } from '@/lib/db/service';
 import { checkRateLimit, clientIp } from '@/lib/security/rate-limit';
 import { claimOnce } from '@/lib/security/once';
 import { kickWorkers } from '@/lib/jobs/kick';
+import { hasContact } from '@/lib/landing/capture';
 import { canonicalCardPath } from '@/lib/landing/canonical';
 import { recordOwnerCardTap } from '@/lib/landing/owner-tap';
 import { getStaff } from '@/lib/auth/staff';
@@ -18,12 +19,14 @@ import { decideStaffTap } from '@/lib/ops/staff-tap';
 import { verifyCardTap } from '@/lib/ops/verify';
 import { OwnerCard } from './owner-card';
 import { ProspectView } from './prospect-view';
-import { RepView } from './rep-view';
+import { RepView } from './rep-entry';
 import { Programmed, StaffTapBanner } from './programmed';
 import { OtherBrowser } from './other-browser';
 import { Unavailable } from './unavailable';
 import { CodeExpired } from './code-expired';
 import { RemovedCard } from './removed-card';
+import { env } from '@/lib/env';
+import { PageReturn } from './page-return';
 
 /**
  * The dual-audience route (spec §8).
@@ -62,7 +65,7 @@ export default async function CardPage({ params, searchParams }: PageProps<'/c/[
 
   // A malformed code never reaches the database. It is still counted against the
   // miss limiter, because walking the code space produces exactly this shape.
-  if (!isValidCode(code)) {
+  if (!isLandingCode(code)) {
     await checkRateLimit('landingMiss', ip);
     notFound();
   }
@@ -85,7 +88,7 @@ export default async function CardPage({ params, searchParams }: PageProps<'/c/[
   // files no lead and records no view. Anyone else falls straight through.
   if (rep) {
     const staff = await getStaff();
-    if (staff) {
+    if (staff && isValidCode(code)) {
       const tap = await verifyCardTap(code, staff.email);
       if (tap !== 'not_applicable') {
         // Is the staff member also the card's owner? Then a repeat tap is the rep
@@ -100,7 +103,7 @@ export default async function CardPage({ params, searchParams }: PageProps<'/c/[
             return (
               <>
                 <StaffTapBanner code={code} again={tap === 'already_verified'} />
-                <OwnerCard resolved={preview} />
+                <OwnerCard resolved={preview} preview />
               </>
             );
           }
@@ -135,6 +138,7 @@ export default async function CardPage({ params, searchParams }: PageProps<'/c/[
   if (resolved.audience === 'rep') {
     // A rep self-tap is explicitly NOT a tap (§10.4). Nothing below runs.
     // `audience: 'rep'` is only returned for a signed-in owner, so repId is set.
+    if (resolved.leadPage && resolved.session) redirect(`/sessions/${resolved.session.id}/preview`);
     const ownerId = repId!;
 
     const profile = await getProfile(ownerId);
@@ -166,7 +170,12 @@ export default async function CardPage({ params, searchParams }: PageProps<'/c/[
         }),
       );
     }
-    return <OwnerCard resolved={resolved} />;
+    return (
+      <OwnerCard
+        resolved={resolved}
+        contactKnown={resolved.sessionId ? await hasContact(resolved.sessionId) : false}
+      />
+    );
   }
 
   // ---------------------------------------------------------- a real tap
@@ -213,5 +222,23 @@ export default async function CardPage({ params, searchParams }: PageProps<'/c/[
     }
   });
 
-  return <ProspectView resolved={resolved} />;
+  // Only the pages that could ask need to know. The answer is a yes or no, never the contact.
+  const mightAsk = !resolved.held && !resolved.booked && !resolved.asked;
+
+  return (
+    <>
+      {env.RIGHT_MOMENT_ENABLED && !resolved.held && !ownerDevice ? (
+        <PageReturn
+          key={sessionId}
+          code={code}
+          previouslyOpened={Boolean(resolved.session.first_viewed_at)}
+        />
+      ) : null}
+      <ProspectView
+        resolved={resolved}
+        visitorZone={requestHeaders.get('x-vercel-ip-timezone')}
+        contactKnown={mightAsk && (await hasContact(sessionId))}
+      />
+    </>
+  );
 }

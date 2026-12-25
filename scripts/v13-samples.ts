@@ -14,7 +14,7 @@ import { wrapLanguageModel, type LanguageModel } from 'ai';
 import { createEnrichHandler, type EnrichDeps, type ModelHandle } from '@/lib/enrich/pipeline';
 import type { Job } from '@/lib/jobs/types';
 
-type Scenario = {
+export type Scenario = {
   id: string;
   kind: string;
   description: string;
@@ -42,7 +42,7 @@ const page = (title: string, body: string) =>
   body +
   '</body></html>';
 
-const SCENARIOS: Scenario[] = [
+export const SCENARIOS: Scenario[] = [
   {
     id: 's01',
     kind: 'problem to fix',
@@ -288,7 +288,7 @@ const SCENARIOS: Scenario[] = [
   })),
 ];
 
-const REP = {
+export const REP = {
   full_name: 'Priya Anand',
   title: 'Founder',
   bio: 'Priya is a software founder who builds practical tools for small businesses and seeks candid product feedback.',
@@ -352,18 +352,24 @@ function track(model: LanguageModel, usage: Usage, texts?: string[]): LanguageMo
   }) as LanguageModel;
 }
 
-type Ids = { pitch: string; chat: string; research: string };
+export type Ids = { pitch: string; chat: string; research: string };
 
-async function runOne(
+export async function runOne(
   s: Scenario,
   sweetSpot: boolean,
   cache: Map<string, unknown>,
   apiKey: string,
   ids: Ids,
+  /** scripts/pitch-v14-test.ts: the new note, a rep with another style, and the model settings. */
+  extra: {
+    v14?: boolean;
+    rep?: Partial<Record<keyof typeof REP | 'pitch_sample', unknown>>;
+    body?: object;
+  } = {},
 ) {
   const provider = createOpenRouter({
     apiKey,
-    extraBody: { provider: { zdr: true, data_collection: 'deny' } },
+    extraBody: { provider: { zdr: true, data_collection: 'deny' }, ...extra.body },
   });
   const u = { research: newUsage(), plan: newUsage(), pitch: newUsage() };
   const drafts: string[] = [];
@@ -388,7 +394,7 @@ async function runOne(
       memorable_info: s.memorable_info ?? null,
       pitch_guidance: null,
     },
-    rep: REP,
+    rep: { ...REP, ...extra.rep },
     business: BUSINESS,
     knowledge: KNOWLEDGE,
     event: s.event ? { name: s.event } : null,
@@ -438,6 +444,7 @@ async function runOne(
     researchModel: mk(ids.research, u.research),
     pitchModel: mk(ids.pitch, u.pitch, drafts),
     planModel: mk(ids.chat, u.plan),
+    pitchV14: extra.v14,
     pitchV13: false,
     pitchSweetSpot: sweetSpot,
     log: (event, details) => logs.push({ event, details }),
@@ -531,4 +538,4 @@ async function main() {
   results.sort((a, b) => a.scenario.id.localeCompare(b.scenario.id));
   writeFileSync(out, JSON.stringify({ models: ids, results }, null, 1));
 }
-void main();
+if (process.argv[1]?.includes('v13-samples')) void main();

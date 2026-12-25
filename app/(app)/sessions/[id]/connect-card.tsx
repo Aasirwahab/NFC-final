@@ -1,5 +1,6 @@
 'use client';
 
+import { Plus } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -9,13 +10,16 @@ import {
   connectLeadCard,
   startCardConnection,
 } from '@/lib/capture/connect-card';
+import { useRun } from './edit/run';
 import signal from '../../signal.module.css';
 
 export function ConnectCard({
   id,
   title,
   label = 'Connect a card',
+  plus,
 }: {
+  plus?: boolean;
   id: string;
   title: string;
   label?: string;
@@ -24,6 +28,7 @@ export function ConnectCard({
   const intentStarted = useRef(false);
   const heading = useId();
   const field = useId();
+  const run = useRun();
   const router = useRouter();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -42,7 +47,8 @@ export function ConnectCard({
     try {
       await connectLeadCard(id, code);
       dialog.current?.close();
-      router.refresh();
+      if (run) run.refresh();
+      else router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not connect the card. Try again.');
     } finally {
@@ -54,13 +60,21 @@ export function ConnectCard({
     <>
       <Button
         variant="secondary"
+        className="shrink-0 whitespace-nowrap"
         onClick={() => {
           startCardConnection(id, title);
           intentStarted.current = true;
           dialog.current?.showModal();
         }}
       >
-        {label}
+        {plus ? (
+          <>
+            <Plus size={16} aria-hidden="true" />
+            {label}
+          </>
+        ) : (
+          label
+        )}
       </Button>
       <dialog
         ref={dialog}

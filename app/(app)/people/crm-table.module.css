@@ -20,8 +20,8 @@
 .cardFields dt,
 .table thead th {
   color: var(--signal-muted);
-  font: 500 0.8125rem/1.35 var(--font-mono);
-  letter-spacing: 0.035em;
+  font: 700 0.6875rem/1.35 var(--font-mono);
+  letter-spacing: 0.09em;
   text-transform: uppercase;
 }
 
@@ -36,9 +36,9 @@
 .mobileSort select {
   min-height: 44px;
   padding-inline: 14px;
-  border: 1px solid var(--signal-hair);
-  border-radius: 999px;
-  background: transparent;
+  border: 1px solid var(--signal-field);
+  border-radius: var(--signal-control-radius);
+  background: var(--signal-tile);
   color: var(--signal-ink);
   font-size: 1rem;
   touch-action: manipulation;
@@ -88,6 +88,7 @@
   align-items: center;
   gap: 0.45rem;
   max-width: 100%;
+  min-height: 44px;
   color: var(--signal-ink);
   font-weight: 600;
   text-decoration: none;
@@ -271,7 +272,6 @@
 @media (prefers-reduced-motion: no-preference) {
   .toggle,
   .table tbody tr {
-    transition: background-color 120ms ease;
   }
 }
 

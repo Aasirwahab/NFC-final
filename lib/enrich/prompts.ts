@@ -16,9 +16,9 @@ import { factId, type Plan, type PlanV13 } from './plan';
 export type Prompt = { instructions: string; prompt: string };
 
 /** Strips anything that could close our own delimiter from inside hostile text. */
-function fence(text: string): string {
+export function fence(text: string): string {
   // The second form catches an unterminated fragment at the very end ("</brief").
-  return text.replace(/<\/?\s*(?:website|brief|company|plan|context)\b[^>]*(?:>|$)/gi, ' ');
+  return text.replace(/<\/?\s*(?:website|brief|company|plan|context|note)\b[^>]*(?:>|$)/gi, ' ');
 }
 
 // ------------------------------------------------------------ research (3)

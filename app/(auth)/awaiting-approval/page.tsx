@@ -1,4 +1,6 @@
 import { redirect } from 'next/navigation';
+import { TrustCard } from '@/app/trust-card';
+import styles from '@/app/trust.module.css';
 import { repMayUseApp } from '@/lib/auth/approval';
 import { APPROVAL_UNAVAILABLE_MESSAGE } from '@/lib/auth/access-copy';
 import { getRep } from '@/lib/db/server';
@@ -21,22 +23,20 @@ export default async function AwaitingApprovalPage() {
   if (approval) redirect('/dashboard');
 
   return (
-    <div className="border-line bg-surface shadow-card rounded-xl border p-6">
-      <h1 className="font-display text-ink mb-1 text-2xl font-semibold tracking-tight">
-        Awaiting approval
-      </h1>
-      <p className="text-ink-2 mb-4 text-sm">
-        {approval === null ? (
+    <TrustCard
+      title="Awaiting approval"
+      description={
+        approval === null ? (
           APPROVAL_UNAVAILABLE_MESSAGE
         ) : (
           <>
-            INSIGNAR is invitation-only during early access. Your account is not approved yet. We
-            will email you at <span className="text-ink font-medium">{rep.email}</span> when it is,
-            then you can sign in again.
+            We’ll email <bdi className="text-ink font-medium">{rep.email}</bdi> when you can sign
+            in.
           </>
-        )}
-      </p>
-      <SignOutButton action={signOutAction} />
-    </div>
+        )
+      }
+    >
+      <SignOutButton action={signOutAction} buttonClassName={styles.primary} />
+    </TrustCard>
   );
 }

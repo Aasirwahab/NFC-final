@@ -163,6 +163,7 @@ describe('the photo never reaches a public surface', () => {
     expect(importers).toEqual([
       'app/(app)/people/page.tsx',
       'app/(app)/sessions/[id]/edit/about-them.tsx',
+      'app/(app)/sessions/[id]/edit/page.tsx',
       'app/api/sessions/[id]/profile/retry/route.ts',
       'app/api/sessions/[id]/profile/route.ts',
       'app/api/sessions/[id]/route.ts',
@@ -182,10 +183,9 @@ describe('the photo never reaches a public surface', () => {
       .filter((f) => /\blead_profile\b|loadLeadFacts/.test(readFileSync(f, 'utf8')))
       .map(rel)
       .filter((f) => !f.startsWith('lib/db/types') && !f.startsWith('lib/enrich/person/'));
-    // The follow-up composer reads only the confirmed profile's URL, for the rep's own hand-off.
     expect(readers).toEqual([
       'app/(app)/sessions/[id]/edit/about-them.tsx',
-      'lib/followup/context.ts',
+      'app/(app)/sessions/[id]/edit/page.tsx',
     ]);
   });
 

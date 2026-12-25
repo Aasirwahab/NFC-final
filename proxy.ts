@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { usesSingleApiAuth } from '@/lib/auth/single-auth-routes';
 import { REP_DEVICE_COOKIE } from '@/lib/domain/audience';
 import { isMalformedSessionPath } from '@/lib/domain/ids';
 
@@ -45,27 +46,46 @@ const AUTH_PREFIXES = ['/sign-in', '/sign-up'];
  * Public marketing pages never read the session, so they skip the auth round trip
  * (it cost signed-in visitors ~0.3–0.5 s on every load of a static page).
  */
-const PUBLIC_PAGES = ['/insignar', '/facts', '/vs', '/privacy', '/how-it-works'];
+const PUBLIC_PAGES = ['/insignar', '/facts', '/vs', '/privacy', '/how-it-works', '/help', '/terms'];
 
 const isPublicPage = (pathname: string) =>
   pathname === '/' ||
   PUBLIC_PAGES.some((page) => pathname === page || pathname.startsWith(`${page}/`));
 
 /** Routes that authenticate themselves (health, cron and worker secrets, the Cal.com webhook signature): no session lookup. */
-const SELF_AUTH_API = ['/api/health', '/api/cron/', '/api/jobs/', '/api/webhooks/cal'];
+const SELF_AUTH_API = [
+  '/api/setup-agent/',
+  '/api/health',
+  '/api/cron/',
+  '/api/jobs/',
+  '/api/webhooks/cal',
+];
 
 export async function proxy(request: NextRequest) {
   const { pathname: path } = request.nextUrl;
   if (
+    // The worker verifies anonymous build files by digest. No cookies or login redirect.
+    path === '/capture-sw.js' ||
+    /^\/dashboard\/capture-static\/capture-(?:offline\.html|[A-Z0-9]{8}\.(?:js|css))$/.test(path) ||
     isPublicPage(path) ||
     SELF_AUTH_API.some((p) => (p.endsWith('/') ? path.startsWith(p) : path === p))
   ) {
     return NextResponse.next();
   }
 
+  const teams = process.env.TEAMS_ENABLED === 'true';
+  // With teams off these two are addresses like any other nobody uses.
+  if (!teams && /^\/(?:join|report)(?:\/|$)/.test(path)) {
+    return NextResponse.rewrite(new URL('/page-not-found', request.url), { status: 404 });
+  }
+
   // A bad session id is a 404 from the first byte (see isMalformedSessionPath).
   if (isMalformedSessionPath(path)) {
     return NextResponse.rewrite(new URL('/page-not-found', request.url), { status: 404 });
+  }
+
+  if (usesSingleApiAuth(path, request.method, process.env.API_SINGLE_AUTH === 'true')) {
+    return NextResponse.next();
   }
 
   let response = NextResponse.next({ request });
@@ -103,7 +123,11 @@ export async function proxy(request: NextRequest) {
 
   const { pathname } = request.nextUrl;
 
-  if (!user && PROTECTED_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
+  if (
+    !user &&
+    (pathname.startsWith('/join/') ||
+      PROTECTED_PREFIXES.some((prefix) => pathname.startsWith(prefix)))
+  ) {
     const url = request.nextUrl.clone();
     url.pathname = SIGN_IN;
     // Keep the query too: the staff write callback carries the sticker's serial number.

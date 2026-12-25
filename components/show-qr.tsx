@@ -27,8 +27,10 @@ export function OfflineDesk({ onAddByHand }: { onAddByHand: () => void }) {
 export function ShowQr({
   label = 'Phone Card',
   variant = 'primary',
+  iconClassName,
 }: {
   label?: string;
+  iconClassName?: string;
   variant?: 'primary' | 'secondary';
 } = {}) {
   const router = useRouter();
@@ -178,10 +180,22 @@ export function ShowQr({
 
   return (
     <>
-      <Button type="button" variant={variant} className="shrink-0" onClick={() => void issue()}>
-        <QrCode size={18} aria-hidden="true" />
-        {label}
-      </Button>
+      {iconClassName ? (
+        <button
+          type="button"
+          className={iconClassName}
+          aria-label={label}
+          aria-haspopup="dialog"
+          onClick={() => void issue()}
+        >
+          <QrCode size={20} aria-hidden="true" />
+        </button>
+      ) : (
+        <Button type="button" variant={variant} className="shrink-0" onClick={() => void issue()}>
+          <QrCode size={20} aria-hidden="true" />
+          {label}
+        </Button>
+      )}
       <dialog
         ref={dialog}
         aria-labelledby={titleId}

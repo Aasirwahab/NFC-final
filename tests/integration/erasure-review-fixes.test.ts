@@ -585,6 +585,11 @@ describe('write guards', () => {
       'cards_guard_screen_issuance',
       'cards_guard_single_use',
       'cards_record_screen_issuance',
+      'clear_finder_profile_confirmation', // profile invalidation removes its dependent finder row
+      'clear_stale_found_email', // AFTER trigger under the caller's session write
+      'clear_capture_email_consent', // BEFORE trigger updates only NEW under the session write
+      'crm_forget', // AFTER trigger scrubs dependent CRM rows and jobs under the caller's write
+      'mark_permanent_session_removal', // AFTER trigger writes only an ID marker under the session row change
       'jobs_sync_enrichment', // trigger: mirrors a job's status into enrichment_status, no prospect data
       'queue_event_digests',
       'queue_weekly_digests',
@@ -594,6 +599,19 @@ describe('write guards', () => {
       // whose caller already holds the locks.
       'followup_cancel_reminders_on_close',
       'followup_cancel_reminders_on_booking',
+      // Autopilot's triggers, the same way: they only stop, note or re-plan its own rows.
+      'autopilot_on_session_change',
+      'autopilot_on_booking',
+      'autopilot_on_request',
+      'autopilot_on_finder_change', // enqueues ID-only plans during finder changes
+      'autopilot_queue_sender_check', // enqueues a mailbox check using the rep and connection IDs
+      // Writes only team_leads, an id list no other writer waits on while holding a team row. It cannot
+      // take the locks itself (the session row is already being written); the test below proves that
+      // everything able to fire it took them first.
+      'sessions_team_capture',
+      // Reads the team, changes only NEW, writes and locks no row at all.
+      'autopilot_sends_team_left',
+      'users_team_invites', // trigger on auth.users: deletes waiting team invites, no prospect data
     ]);
     const { rows } = await db.query<{ proname: string; def: string }>(
       `select p.proname, pg_get_functiondef(p.oid) as def
@@ -601,7 +619,7 @@ describe('write guards', () => {
         where n.nspname = 'public' and p.prokind = 'f'
           and p.proname !~ '^(try_)?lock_'
           and (p.prorettype = 'trigger'::regtype
-               or pg_get_functiondef(p.oid) ~* '(insert into|update|delete from)\\s+public\\.(sessions|cards|bookings|chat_messages|followup_drafts|card_leads|chat_unanswered|prospect_requests|prospect_removals)\\y')`,
+               or pg_get_functiondef(p.oid) ~* '(insert into|update|delete from)\\s+public\\.(sessions|cards|bookings|chat_messages|followup_drafts|card_leads|chat_unanswered|prospect_requests|prospect_removals|lead_email_finder|joined_lead_captures)\\y')`,
     );
     const checked: string[] = [];
     for (const { proname, def } of rows) {
@@ -616,6 +634,32 @@ describe('write guards', () => {
       checked.push(proname);
     }
     expect(checked.length).toBeGreaterThan(25);
+  });
+
+  it('everything that can fire the team capture trigger holds the lead lock first', async () => {
+    const { rows } = await db.query<{ proname: string; def: string }>(
+      `select p.proname, pg_get_functiondef(p.oid) as def
+         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.prokind = 'f'
+          and pg_get_functiondef(p.oid) ~* '(insert into\\s+public\\.sessions\\y|update\\s+public\\.sessions[^;]*\\yset[^;]*\\yevent_id\\s*=)'
+        order by 1`,
+    );
+    expect(rows.map((row) => row.proname)).toEqual([
+      'create_card_free_lead',
+      'move_session_to_event',
+      'register_card',
+    ]);
+    for (const { proname, def } of rows) {
+      const body = def.slice(def.search(/\bbegin\b/i));
+      const write = body.search(/insert into\s+public\.sessions|update\s+public\.sessions/i);
+      const lock = body.search(/lock_session(_tree)?\(/);
+      expect([proname, lock > -1 && lock < write]).toEqual([proname, true]);
+    }
+    // And nobody files a lead around those three.
+    const { rows: triggers } = await db.query<{ def: string }>(
+      `select pg_get_triggerdef(oid) as def from pg_trigger where tgname = 'sessions_team_capture'`,
+    );
+    expect(triggers[0]!.def).toContain('AFTER INSERT OR UPDATE OF event_id');
   });
 
   it('a failed enrichment stores no research for a session pending removal', async () => {

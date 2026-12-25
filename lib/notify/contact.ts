@@ -79,9 +79,8 @@ export function createNotifyContactHandler(deps: NotifyContactDeps): JobHandler 
         if (handled.has(key)) continue;
         handled.add(key);
 
-        // A request is alerted once per request (its consent time), however soon after
-        // another; a contact-form save only if the last form alert is over 10 minutes old.
-        if (kind === 'request') {
+        // Requests and failed deliveries require action even after a recent form alert.
+        if (kind === 'request' || data.copyFailed) {
           if (await deps.alreadyAlerted(sessionId, kind, data.consentAt)) continue;
         } else {
           const lastAlert = await deps.lastAlertAt(sessionId, kind);

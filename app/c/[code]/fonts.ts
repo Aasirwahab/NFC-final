@@ -1,11 +1,17 @@
-import { Caveat, Doto, Space_Mono } from 'next/font/google';
+import { Caveat, Doto, Space_Grotesk, Space_Mono } from 'next/font/google';
 
 /*
- * The prospect page's three display faces, loaded for /c/[code] only (never in the root
+ * The prospect page's faces, loaded for /c/[code] only (never in the root
  * layout, so the rep app pays nothing for them). Doto is for the big greeting and short
  * numerals, Space Mono for small uppercase captions, Caveat for the rep's sign-off.
- * Body text stays the existing sans.
+ * Space Grotesk is the text face, as in the rep app.
  */
+const grotesk = Space_Grotesk({
+  variable: '--font-grotesk',
+  subsets: ['latin'],
+  display: 'swap',
+});
+
 const doto = Doto({
   variable: '--font-doto',
   subsets: ['latin'],
@@ -27,5 +33,5 @@ const caveat = Caveat({
   display: 'swap',
 });
 
-/** The class that carries all three font variables; the rep preview uses it too. */
-export const prospectFonts = `${doto.variable} ${spaceMono.variable} ${caveat.variable}`;
+/** The class that carries all the font variables; the rep preview uses it too. */
+export const prospectFonts = `${grotesk.variable} ${doto.variable} ${spaceMono.variable} ${caveat.variable}`;

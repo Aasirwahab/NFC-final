@@ -17,8 +17,8 @@ const DIGITS = [
 ];
 
 /** The count as dot-matrix digits (at least two, "08"), readable as plain text. */
-export function DotNumber({ value }: { value: number }) {
-  const digits = String(Math.max(0, Math.trunc(value))).padStart(2, '0');
+export function DotNumber({ value, minimumDigits = 2 }: { value: number; minimumDigits?: number }) {
+  const digits = String(Math.max(0, Math.trunc(value))).padStart(minimumDigits, '0');
   return (
     <svg
       className={styles.dotNumber}

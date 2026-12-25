@@ -13,8 +13,15 @@ const m = vi.hoisted(() => ({
   releaseLease: vi.fn(),
   publish: vi.fn(),
   kick: vi.fn(),
+  after: vi.fn(),
+  runEventSearch: vi.fn(),
 }));
 
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: m.after,
+}));
+vi.mock('@/lib/search/event', () => ({ runEventSearch: m.runEventSearch }));
 vi.mock('@/lib/env', () => ({ env: { CRON_SECRET: 's'.repeat(32), RETENTION_MONTHS: 12 } }));
 vi.mock('@/lib/email/mailer', () => ({ emailConfigured: () => m.email }));
 vi.mock('@/lib/alert', () => ({ alert: m.alert }));
@@ -60,6 +67,17 @@ beforeEach(() => {
 });
 
 describe('cron retention purge lease', () => {
+  it('clears old team invites with the purge, and tells the database the teams switch', async () => {
+    m.lease.mockResolvedValue('token');
+    await call();
+    expect(m.rpc).toHaveBeenCalledWith('team_master', { p_on: false });
+    expect(m.rpc.mock.calls.filter(([name]) => name === 'team_purge_invites')).toHaveLength(1);
+    m.rpc.mockClear();
+    m.held.mockResolvedValue(true);
+    await call();
+    expect(m.rpc.mock.calls.map(([name]) => name)).not.toContain('team_purge_invites');
+  });
+
   const purges = () => m.rpc.mock.calls.filter(([name]) => name === 'purge_expired_sessions');
   const batches = (sizes: (number | Error | 'error')[]) =>
     m.rpc.mockImplementation(async (name: string) => {
@@ -309,4 +327,13 @@ describe('cron schedulers', () => {
     expect(body).toMatchObject({ digestsQueued: 0, followupsQueued: 2 });
     vi.useRealTimers();
   });
+});
+
+it('keeps the normal cron answer when the scheduled search fails', async () => {
+  m.runEventSearch.mockRejectedValue(new Error('fictional outage'));
+  expect((await call()).status).toBe(200);
+  expect(m.kick).toHaveBeenCalledOnce();
+  expect(m.runEventSearch).not.toHaveBeenCalled();
+  await m.after.mock.calls[0]![0]();
+  expect(m.runEventSearch).toHaveBeenCalledOnce();
 });

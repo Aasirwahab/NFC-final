@@ -2,13 +2,14 @@
 
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Camera } from 'lucide-react';
+import styles from '../signal.module.css';
+import { RepFace } from '../rep-face';
 import { apiSend, apiUpload } from '@/lib/http/client';
 
 const OUTPUT_PX = 720;
 
 /** Crop to the centre square, shrink, and re-encode as JPEG. Also drops EXIF. */
-async function toSquareJpeg(file: File): Promise<Blob> {
+export async function toSquareJpeg(file: File): Promise<Blob> {
   const url = URL.createObjectURL(file);
   try {
     const image = new Image();
@@ -49,14 +50,6 @@ export function PhotoUpload({ name, photoUrl }: { name: string; photoUrl: string
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const initials =
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]!.toUpperCase())
-      .join('') || '·';
-
   async function onChoose(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -97,58 +90,45 @@ export function PhotoUpload({ name, photoUrl }: { name: string; photoUrl: string
   }
 
   return (
-    <div id="public-photo" tabIndex={-1} className="flex scroll-mt-24 flex-wrap items-center gap-4">
+    <div id="public-photo" tabIndex={-1} className={styles.profilePhoto}>
+      <RepFace
+        name={name}
+        photoUrl={photoUrl}
+        fallback={
+          <span aria-hidden="true" className={styles.repFace} data-tint={0}>
+            ·
+          </span>
+        }
+      />
+      <span>
+        Your photo<small>On pages your cards open.</small>
+      </span>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => input.current?.click()}
+        className={styles.roundPill}
+      >
+        {busy ? 'Working…' : photoUrl ? 'Change' : 'Add photo'}
+      </button>
       {photoUrl ? (
-        // A plain <img>: the file is one we stored, square and small.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={photoUrl}
-          alt=""
-          width={72}
-          height={72}
-          className="h-[72px] w-[72px] shrink-0 rounded-full object-cover"
-        />
-      ) : (
-        <span
-          aria-hidden="true"
-          className="bg-accent-soft text-accent font-display flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-full text-xl font-semibold"
-        >
-          {initials}
-        </span>
-      )}
-
-      <div className="min-w-0">
-        <p className="text-ink text-[13px] font-semibold">Your photo</p>
-        <p className="text-ink-3 mt-0.5 text-[13px] leading-snug">
-          A face makes the page read as a person rather than a brochure.
-        </p>
-        <div className="mt-2 flex flex-wrap items-center gap-3">
+        <details className={styles.settingsHelp}>
+          <summary>More</summary>
           <button
             type="button"
             disabled={busy}
-            onClick={() => input.current?.click()}
-            className="border-line bg-surface text-ink [@media(hover:hover)_and_(pointer:fine)]:hover:border-ink-3 inline-flex h-11 items-center gap-2 rounded-lg border px-3 text-sm font-medium disabled:opacity-60"
+            className={styles.roundPill}
+            onClick={() => void remove()}
           >
-            <Camera className="h-4 w-4" aria-hidden="true" />
-            {busy ? 'Working…' : photoUrl ? 'Change photo' : 'Add photo'}
+            Remove photo
           </button>
-          {photoUrl ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void remove()}
-              className="text-ink-3 [@media(hover:hover)_and_(pointer:fine)]:hover:text-ink-2 text-[13px] underline underline-offset-2"
-            >
-              Remove
-            </button>
-          ) : null}
-        </div>
-        {error ? (
-          <p className="text-crit mt-2 text-[13px]" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </div>
+        </details>
+      ) : null}
+      {error ? (
+        <p className="text-crit text-[13px]" role="alert">
+          {error}
+        </p>
+      ) : null}
 
       <input
         ref={input}

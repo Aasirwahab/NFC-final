@@ -1,0 +1,1181 @@
+.root {
+  --ink: var(--signal-ink);
+  --tile: var(--signal-tile);
+  --line: var(--signal-hair);
+  --red: var(--signal-live);
+  --capture-progress: light-dark(#f8d8b7, #4b2e1d);
+  font: 15px/1.35 var(--font-sans);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.root [hidden] {
+  display: none !important;
+}
+.root :is(button, summary) {
+  cursor: pointer;
+}
+.root :is(button, summary, a) {
+  min-height: 44px;
+  min-width: 44px;
+}
+.root :is(input:not([type='radio'], [type='checkbox'], [type='file']), textarea, select) {
+  font: 400 16px/1.35 var(--font-sans);
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border-radius: 16px;
+  background: var(--tile);
+  border: 1px solid var(--line);
+  padding: 9px 11px;
+  color: var(--ink);
+}
+.root :is(input, textarea)::placeholder {
+  color: var(--signal-muted);
+  opacity: 1;
+}
+.root h1 {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.22;
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+.root h1 i {
+  font: 900 28px/1 monospace;
+  background: radial-gradient(currentColor 1.45px, transparent 1.7px) 0 0/3px 3px;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.stack,
+.lead,
+.panel,
+.body,
+.capture,
+.footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.lead,
+.capture {
+  max-width: 430px;
+  margin: auto;
+  padding: 8px 12px calc(env(safe-area-inset-bottom) + 8px);
+}
+:global(main):has(> .root) {
+  padding: 0;
+  width: 100%;
+}
+.lead {
+  gap: 10px;
+  padding-bottom: calc(32px + env(safe-area-inset-bottom));
+}
+.capture {
+  position: fixed;
+  inset: env(safe-area-inset-top) 0 var(--save-bar-inset, 0px);
+  padding-bottom: calc(8px + var(--save-bar-safe, env(safe-area-inset-bottom)));
+  overflow: auto;
+}
+.body {
+  flex: 1;
+  min-height: 100px;
+  overflow: auto;
+  scrollbar-width: none;
+}
+.body > * {
+  flex-shrink: 0;
+}
+.top,
+.row,
+.channels,
+.steps,
+.identity,
+.stats {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+.top {
+  justify-content: space-between;
+  font-size: 13px;
+}
+.row,
+.channels,
+.stats {
+  align-items: stretch;
+}
+.row > *,
+.channels > *,
+.stats > * {
+  flex: 1;
+  min-width: 0;
+}
+.row:has(> [data-manual-booking]) {
+  flex-wrap: wrap;
+}
+.row > [data-manual-booking] {
+  flex: 1 0 100%;
+}
+.row > [data-manual-booking] > div {
+  display: flex;
+}
+.pill,
+.primary,
+.next,
+.suggestions button,
+.channels button,
+.top > span > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 12px;
+  min-height: 44px;
+  border-radius: 28px;
+  background: var(--tile);
+  color: var(--ink);
+  font-weight: 700;
+  border: 1px solid var(--line);
+  line-height: 1.25;
+}
+.row .pill {
+  padding: 0 4px;
+}
+.primary,
+.channels button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--tile);
+  border: 0;
+}
+.footer .primary,
+.next {
+  min-height: 56px;
+  font-size: 18px;
+}
+.next {
+  border: 2px solid var(--ink);
+  font-size: 16px;
+}
+.camera {
+  position: relative;
+  flex: 1;
+  min-height: 164px;
+  background: #0e0f11;
+  border-radius: 26px;
+  overflow: hidden;
+  color: white;
+  text-align: center;
+  padding: 14px 10px;
+}
+.camera[data-small='true'] {
+  min-height: 96px;
+  flex: none;
+  height: 96px;
+}
+.camera video,
+.camera canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.camera strong,
+.camera span {
+  position: relative;
+  display: block;
+  text-shadow: 0 1px 5px black;
+  font-size: 18px;
+}
+.camera span {
+  font-size: 13px;
+  margin-top: 6px;
+}
+.camera button {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  background: white;
+  color: #0e0f11;
+}
+.camera[data-small='true'] button {
+  left: auto;
+  right: 8px;
+  transform: none;
+}
+.camera .shutter {
+  height: 68px;
+  width: 68px;
+  border-radius: 50%;
+  border: 4px solid white;
+  background: #d71921;
+  box-shadow: inset 0 0 0 4px #0e0f11;
+}
+.say,
+.mine,
+.pick,
+.empty {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  background: var(--tile);
+  border: 2px solid var(--ink);
+  border-radius: 30px;
+  padding: 3px 3px 3px 8px;
+}
+.root .say textarea,
+.root .mine textarea {
+  border: 0;
+  background: transparent;
+  resize: none;
+  field-sizing: content;
+  max-height: 140px;
+}
+.root .mic {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  list-style: none;
+  color: white;
+  background: #d71921;
+  border-radius: 50%;
+  font-size: 19px;
+}
+.mic::-webkit-details-marker {
+  display: none;
+}
+.recording,
+.speechActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.recording {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.recordingDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d71921;
+}
+.root .recording button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  color: #d71921;
+}
+.recordingBanner {
+  position: sticky;
+  top: env(safe-area-inset-top);
+  z-index: 3;
+  border: 2px solid #d71921;
+  border-radius: 18px;
+  background: var(--tile);
+  padding-inline: 12px;
+}
+.recordingBanner button {
+  margin-left: auto;
+}
+.speechFeedback {
+  display: contents;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.speechFeedback > [aria-live]:empty {
+  position: absolute;
+}
+.speechFeedback :is(button, summary) {
+  min-height: 44px;
+  cursor: pointer;
+}
+.speechFeedback button {
+  text-decoration: underline;
+}
+.transcript {
+  white-space: pre-wrap;
+}
+.dictate {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  z-index: 2;
+  background: var(--tile);
+  padding: 12px;
+  max-height: 45dvh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.mine {
+  border-radius: 16px;
+  background: var(--signal-raised);
+  padding-block: 0;
+}
+.empty {
+  background: none;
+  border: 2px dotted var(--signal-field);
+  border-radius: 16px;
+  min-height: 44px;
+  color: var(--signal-muted);
+}
+.pick {
+  border-radius: 16px;
+  border: 1px solid var(--line);
+}
+.pick span {
+  flex: 1;
+}
+.pick small {
+  display: block;
+  font-size: 12px;
+}
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.suggestions button {
+  border: 2px dashed var(--signal-field);
+  background: transparent;
+}
+.link {
+  text-decoration: underline;
+  font-weight: 600;
+  color: var(--signal-muted);
+}
+.root .sheet {
+  position: fixed;
+  inset: auto 0 var(--save-bar-inset, 0px);
+  margin: auto;
+  width: 100%;
+  max-width: 430px;
+  max-height: calc(94dvh - var(--save-bar-inset, 0px));
+  border-radius: 26px 26px 0 0;
+  background: var(--tile);
+  color: var(--ink);
+  padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
+  overflow: auto;
+}
+.sheet::backdrop {
+  background: #0007;
+}
+.sheet .primary {
+  min-height: 44px;
+}
+.root .bookNow {
+  inset: auto 0 0;
+  max-height: 100dvh;
+  overscroll-behavior: contain;
+}
+.root .bookNow[data-calendar] {
+  height: 100dvh;
+  max-height: 100dvh;
+  max-width: 640px;
+  padding-top: env(safe-area-inset-top);
+}
+.bookNow > .stack {
+  min-height: 100%;
+}
+/* The sheet draws its own handle; this only makes it draggable. */
+.bookHandle {
+  height: 40px;
+  margin: -30px 0 -10px;
+  touch-action: none;
+}
+.bookCalendar {
+  flex: 1;
+  min-width: 0;
+  min-height: max(20rem, calc(100dvh - 10rem));
+}
+.bookCalendar :is(div, cal-inline, iframe) {
+  min-height: inherit;
+}
+.bookCalendar iframe {
+  display: block;
+  width: 100%;
+}
+.identity {
+  gap: 12px;
+}
+.identity > :first-child {
+  width: 56px;
+  height: 56px;
+}
+.identity > div {
+  min-width: 0;
+}
+.identity p {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 4px;
+}
+.panel,
+.fold,
+.progress {
+  padding: 14px;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: var(--tile);
+}
+.panel > summary,
+.fold {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  list-style: none;
+}
+.panel > summary::after,
+.fold::after {
+  content: '+';
+}
+.panel[open] > summary::after {
+  content: '−';
+}
+.fold {
+  min-height: 66px !important;
+}
+.progress {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.progress li {
+  padding-top: 4px;
+  border-top: 5px dotted var(--signal-field);
+}
+.progress li[data-filled='true'] {
+  border-top: 5px solid var(--red);
+}
+.progress span {
+  display: block;
+  letter-spacing: 0;
+}
+.channels button {
+  padding: 0 2px;
+  flex: 1 1 auto;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.stats span {
+  text-align: center;
+  background: var(--signal-ground);
+  border-radius: 14px;
+  padding: 8px;
+}
+.stats b {
+  display: block;
+  font-size: 24px;
+}
+@media (max-width: 370px) {
+  .root h1 {
+    font-size: 20px;
+  }
+  .row .pill,
+  .channels button {
+    font-size: 12px;
+  }
+  .top .pill {
+    padding-inline: 6px;
+  }
+  .progress {
+    padding: 9px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .root * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+.root .body h1 {
+  font-size: clamp(18px, 5.6vw, 24px);
+  gap: 8px;
+}
+.root h1 i {
+  flex: none;
+  white-space: nowrap;
+}
+.root .steps button {
+  font: 700 11px/1.35 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+.root .footer button {
+  min-height: 56px;
+}
+.root .say textarea,
+.root .mine textarea {
+  border: none !important;
+  background: transparent !important;
+}
+.root .body input,
+.root .panel textarea {
+  border: 1px solid var(--line) !important;
+}
+.root .identity > :first-child {
+  display: grid;
+  place-items: center;
+  background: var(--signal-raised);
+  border-radius: 50%;
+  flex: none;
+  font-weight: 700;
+}
+.root .panel [aria-label='Follow up'] :is(button, a):not(dialog *) {
+  border-radius: 28px;
+}
+.root .panel [aria-label='Follow up'] [class*='primary'] {
+  min-height: 52px;
+}
+.root .panel [aria-label='Follow up'] textarea {
+  margin-top: 6px;
+}
+.root .panel .stack > div:has(> button[aria-haspopup]) > button {
+  border: 1px solid var(--line);
+  font-size: 15px;
+  justify-content: center;
+}
+.root .sheet .primary {
+  flex: none;
+}
+.root .lead .top nav {
+  max-width: 100%;
+  width: 100%;
+}
+.root .footer small {
+  font-size: 12px;
+}
+.root .camera strong {
+  width: fit-content;
+  margin: 34px auto 0;
+  padding: 6px 14px;
+  background: #0008;
+  border-radius: 999px;
+  font-size: 15px;
+}
+.root .camera[data-small='true'] button {
+  min-height: 44px;
+}
+.root .body > div:empty {
+  display: none;
+}
+.root .dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: var(--red);
+}
+.root .capture .body h1 {
+  font-size: clamp(18px, 6.2vw, 24px);
+  letter-spacing: -0.025em;
+}
+.root .identity h1 {
+  font-size: 24px;
+}
+.root .capture .steps button {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.root .camera button.shutter {
+  min-height: 68px;
+}
+.root .panel > summary,
+.root .fold {
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+.root .camera span {
+  background: #0009;
+}
+.root .body > .row {
+  flex: none;
+}
+.root .panel [aria-label='Booking'] > div {
+  flex-wrap: wrap;
+}
+.root .panel [aria-label='Booking'] button {
+  white-space: normal;
+  min-width: min(100%, 104px);
+}
+.root .panel [aria-label='Booking'] {
+  min-width: 0;
+}
+.root .sheet .stack > button {
+  flex-shrink: 0;
+}
+.root .sheet .stack {
+  gap: 8px;
+}
+.root .camera canvas {
+  object-fit: contain;
+}
+.root .panel :is(input, textarea) {
+  max-width: 100%;
+}
+
+.root .top nav a {
+  flex: none;
+  white-space: nowrap;
+}
+.root .top nav a:first-child {
+  margin-right: auto;
+  padding-inline: 12px;
+}
+.root .top > span > button {
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 44px;
+  height: 44px;
+  padding-inline: 12px;
+}
+.clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.pageHead {
+  display: flex;
+  min-height: 20px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pageHead .link {
+  margin-block: -12px;
+}
+.root :is(input, textarea, select):focus {
+  outline: 2px solid var(--ink) !important;
+  outline-offset: -2px !important;
+  box-shadow: none !important;
+}
+.root :is(.say, .mine) textarea:focus {
+  outline: 0 !important;
+}
+.matches {
+  margin-top: 4px;
+  border-radius: 16px;
+  background: var(--tile);
+  border: 1px solid var(--line);
+  padding-inline: 10px 0;
+}
+.matches li,
+.matches button,
+.matches a,
+.notice,
+.notice a {
+  display: flex;
+  align-items: center;
+}
+.matches li + li {
+  border-top: 1px solid var(--line);
+}
+.root .matches button {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+  gap: 4px;
+  height: 51px;
+  font-size: 13px;
+}
+.matches button > span {
+  flex: 1;
+  min-width: 0;
+}
+.matches strong,
+.matches span span,
+.notice span {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.matches span span,
+.matches small {
+  color: var(--signal-muted);
+  font-size: 12px;
+}
+.matches small {
+  font-weight: 600;
+  font-size: 11px;
+}
+.matches a,
+.matches li:last-child button,
+.notice {
+  justify-content: center;
+}
+.root .matches li:last-child button {
+  height: 44px;
+  text-decoration: underline;
+}
+.notice {
+  gap: 6px;
+  padding-inline: 10px;
+  background: #f8d8b7;
+  background: var(--capture-progress);
+  color: var(--ink);
+  border-radius: 24px;
+  font-size: 14px;
+}
+.root .notice button,
+.notice a {
+  font-weight: 700;
+  min-height: 44px;
+  color: inherit;
+}
+
+@media (max-width: 370px) {
+  .root .camera strong {
+    font-size: 15px;
+  }
+}
+
+/* ---- Shared language ---- */
+
+.root .back {
+  display: inline-flex;
+  height: 44px;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 16px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--tile);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.grow {
+  margin-inline-end: auto;
+}
+
+.root .lead,
+.root .capture {
+  padding: 8px 14px calc(env(safe-area-inset-bottom) + 8px);
+}
+
+.root .lead {
+  padding-bottom: calc(32px + env(safe-area-inset-bottom));
+}
+
+.root .top {
+  min-height: 56px;
+  flex: none;
+}
+
+.root .top nav {
+  flex: 1;
+}
+
+/* Small mono capitals for headings, states and the step names. */
+.root .label,
+.root .steps button,
+.root .capture .steps button {
+  font: 700 11px/1.35 var(--font-mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.root .label {
+  color: var(--signal-muted);
+}
+
+.root .steps button {
+  color: var(--ink);
+}
+
+.root .panel > summary,
+.root .fold {
+  font: 600 15px/1.4 var(--font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.root h1 i {
+  font-size: 28px;
+}
+
+/* One primary; secondary is white with a hairline. */
+.root
+  :is(.pill, .suggestions button, .channels button[aria-pressed='false'], .top > span > button) {
+  gap: 6px;
+  border: 1px solid var(--line);
+  background: var(--tile);
+  font-weight: 700;
+}
+
+.root .next {
+  gap: 4px;
+  border: 2px solid var(--ink);
+  background: var(--tile);
+}
+
+.root .suggestions.suggestions button {
+  border: 2px dashed #8b8e93;
+  background: transparent;
+}
+
+.root .suggestions.suggestions button[aria-pressed='true'] {
+  border: 2px solid var(--signal-warm, #e8500a);
+}
+
+.root .primary {
+  font-weight: 700;
+}
+
+.root .camera button.pill {
+  background: white;
+  color: #0e0f11;
+}
+
+/* Who and Topics: the progress bar crosses the dots. */
+.root .steps {
+  flex: none;
+  gap: 4px;
+}
+
+.root .steps button {
+  position: relative;
+  min-height: 44px;
+  flex: 1;
+  padding: 11px 0 0;
+  border: 0;
+  border-radius: 0;
+  text-align: start;
+  align-self: stretch;
+}
+
+.root .steps button::before,
+.root .steps button::after {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 5px;
+  content: '';
+}
+
+.root .steps button::before {
+  background: radial-gradient(circle, var(--signal-field) 2px, transparent 2.5px) 0 0 / 8px 5px;
+}
+
+.root .steps button::after {
+  background: var(--signal-warm, #e8500a);
+  scale: 0 1;
+  transform-origin: 100% 0;
+  transition: scale var(--move) var(--ease);
+}
+
+.root .steps button + button::after {
+  transform-origin: 0 0;
+}
+
+.root .steps button[aria-current='step']::after {
+  scale: 1 1;
+}
+
+.root .capture[data-moved] .body {
+  transition:
+    opacity var(--move) var(--ease),
+    translate var(--move) var(--ease);
+}
+
+@starting-style {
+  .root .capture[data-moved] .body {
+    opacity: 0;
+    translate: -24px 0;
+  }
+
+  .root .capture[data-moved] .body + .body {
+    translate: 24px 0;
+  }
+}
+
+/* Fields: one calm style, related ones grouped by proximity. */
+.root :is(input:not([type='radio'], [type='checkbox'], [type='file']), textarea, select) {
+  border-color: var(--signal-field);
+  border-radius: 14px;
+  background-color: var(--signal-tile);
+}
+
+.root .body input,
+.root .panel textarea {
+  border: 1px solid var(--signal-field) !important;
+}
+
+.root .stack > :global(*) {
+  min-width: 0;
+}
+
+.root .say,
+.root .mine {
+  border: 2px solid var(--ink);
+}
+
+.root .mine {
+  background: var(--signal-raised);
+}
+
+.root .say:focus-within,
+.root .mine:focus-within {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
+.root .say textarea,
+.root .mine textarea {
+  background: transparent !important;
+}
+
+/* What the camera or a card filled in settles into place, one after another. */
+.root .capture .stack[class] :is(input, h2) {
+  transition:
+    opacity 180ms var(--ease),
+    translate 180ms var(--ease);
+}
+
+@starting-style {
+  .root .capture .stack[class] :is(input, h2) {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+.root .capture .stack[class] > :nth-child(2) input {
+  transition-delay: 40ms;
+}
+
+.root .capture .stack[class] input ~ input,
+.root .capture .stack[class] > :nth-child(n + 3) input {
+  transition-delay: 80ms;
+}
+
+.root .panel,
+.root .fold,
+.root .progress {
+  border-radius: 20px;
+}
+
+.root .panel > summary,
+.root .fold {
+  min-height: 52px !important;
+  padding: 0 16px;
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.root .panel {
+  padding: 16px;
+}
+
+.root details.panel {
+  padding-block: 0;
+}
+
+.root details.panel > summary {
+  padding-inline: 0;
+}
+
+.root details.panel[open] {
+  padding-bottom: 16px;
+}
+
+.root .panel > summary::after,
+.root .fold::after {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  background: var(--signal-muted);
+  mask: var(--chevron) center / contain no-repeat;
+  content: '';
+  transition: rotate var(--state) var(--ease);
+}
+
+.root .panel[open] > summary::after {
+  content: '';
+  rotate: 180deg;
+}
+
+/* Viewfinder corners: loose while waiting, tight while reading, solid once read. */
+.camera .frame {
+  --corner: linear-gradient(currentcolor 0 0);
+
+  position: absolute;
+  inset: 12px;
+  z-index: 1;
+  background:
+    var(--corner) top left / 26px 3px,
+    var(--corner) top left / 3px 26px,
+    var(--corner) top right / 26px 3px,
+    var(--corner) top right / 3px 26px,
+    var(--corner) bottom left / 26px 3px,
+    var(--corner) bottom left / 3px 26px,
+    var(--corner) bottom right / 26px 3px,
+    var(--corner) bottom right / 3px 26px;
+  background-repeat: no-repeat;
+  opacity: 0.8;
+  pointer-events: none;
+  transition:
+    scale var(--move) var(--ease),
+    opacity var(--state) var(--ease);
+}
+
+.camera .frame[data-state] {
+  scale: 0.94 0.95;
+  opacity: 1;
+}
+
+.camera .frame[data-state='read'] {
+  border: 3px solid var(--signal-warm);
+  border-radius: 14px;
+  background: none;
+}
+
+.camera:has(> .frame[data-state='reading'])::after {
+  position: absolute;
+  z-index: 1;
+  inset: auto 24px 92px;
+  height: 6px;
+  background: radial-gradient(circle, white 2.5px, transparent 3px) 0 0 / 14px 6px;
+  mask: linear-gradient(90deg, transparent, #000, transparent) no-repeat;
+  mask-size: 40% 100%;
+  content: '';
+  animation: sweep 1.6s linear infinite;
+}
+
+@keyframes sweep {
+  from {
+    mask-position: -67% 0;
+  }
+
+  to {
+    mask-position: 167% 0;
+  }
+}
+
+.meter {
+  width: 72px;
+  height: 30px;
+  flex: none;
+  fill: currentcolor;
+  display: none;
+}
+
+.meter[data-on] {
+  display: block;
+}
+
+.meter circle {
+  opacity: 0.18;
+}
+
+.meter circle[data-lit] {
+  fill: var(--signal-warm);
+  opacity: 1;
+}
+
+.saveLabel {
+  display: inline-grid;
+  place-items: center;
+}
+
+.saveLabel > * {
+  grid-area: 1 / 1;
+}
+
+.saveLabel svg {
+  width: 32px;
+  height: 24px;
+  fill: var(--signal-warm);
+  opacity: 0;
+  animation: tickIn 600ms var(--ease);
+}
+
+.saveLabel svg ~ *,
+.saveLabel > span:has(+ svg) {
+  animation: labelBack 600ms var(--ease);
+}
+
+@keyframes tickIn {
+  0% {
+    opacity: 0;
+    scale: 0.7;
+  }
+
+  20%,
+  80% {
+    opacity: 1;
+    scale: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes labelBack {
+  0%,
+  80% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root .saveLabel svg {
+    animation: tickIn 600ms !important;
+    scale: 1;
+  }
+
+  .root .saveLabel > span:has(+ svg) {
+    animation: labelBack 600ms !important;
+  }
+}
+
+.root .progress li[data-filled='true'] {
+  border-top: 5px solid var(--signal-warm);
+}
+
+.shareEmail {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: calc(24px + env(safe-area-inset-top)) 4px env(safe-area-inset-bottom);
+  overflow: auto;
+  border: 0;
+  background: var(--tile);
+  color: var(--ink);
+}
+
+.shareEmail::backdrop {
+  background: var(--tile);
+}
+
+.shareEmail .lead {
+  gap: 12px;
+}
+
+.runCount {
+  background: var(--capture-progress);
+  border-radius: 16px;
+  padding: 8px 12px;
+}

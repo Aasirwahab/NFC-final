@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
-// ReachBy's useState calls in order: override, sent, notes, doneFor, busy, error, warn, seenKey.
+// The first five ReachBy useState calls: override, sent, notes, doneFor, blockedLink.
 // A test seeds the ones it needs by position; the rest use real state.
 const seeds = vi.hoisted(() => ({ byCall: {} as Record<number, unknown>, calls: 0 }));
 vi.mock('react', async (importOriginal) => {
@@ -66,7 +66,7 @@ it('met in person with nothing asked shows nothing to send', () => {
 it('met in person does not hide an open ask: the action for the asked channel stays', () => {
   const html = dock({ metInPerson: true, request: ask, initial: 'whatsapp' });
   expect(html).not.toContain('Nothing to send.</p>');
-  // An open ask renders a button (rechecked on tap), not a bare link to a cached destination.
+  // The open ask from the server renders a button for the hand-off.
   expect(html).toMatch(/<button[^>]*>Open WhatsApp<\/button>/);
   expect(html).not.toContain('href="https://wa.me');
 });
@@ -109,7 +109,7 @@ it('arms Mark as sent only for the ask and channel the action was taken for', ()
   expect(seeded({ 4: { key: 'r1|email', kind: 'opened' } }, props)).not.toContain('Mark as sent');
 });
 
-it('offers a retry that revalidates after a hand-off, and says Copied only after a real copy', () => {
+it('offers a retry after a hand-off, and says Copied only after a real copy', () => {
   const props = { request: ask, initial: 'whatsapp' as const };
   expect(seeded({ 4: { key: 'r1|whatsapp', kind: 'opened' } }, props)).toContain(
     'Did it open? Try again.',
@@ -118,8 +118,8 @@ it('offers a retry that revalidates after a hand-off, and says Copied only after
     request: { ...ask, channel: 'linkedin' as const },
     initial: 'linkedin' as const,
   };
-  // With an ask the retry is a button (no live href to long-press), fresh or not.
-  const opened = seeded({ 4: { key: 'r1|linkedin', kind: 'opened' }, 5: 'r1|linkedin' }, linkedin);
+  // The retry opens in the tap.
+  const opened = seeded({ 4: { key: 'r1|linkedin', kind: 'opened' } }, linkedin);
   expect(opened).toMatch(/<button[^>]*>Did it open\? Try again\.<\/button>/);
   expect(opened).not.toContain('Draft copied.');
   expect(opened).not.toMatch(/Opened\./);

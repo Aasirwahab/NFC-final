@@ -1,0 +1,482 @@
+[
+  {
+    "id": "website-01",
+    "category": "website",
+    "state": "Target company: Fintrel Loom. vexa-site-1.example: Exact company and product line in its About page. qorin-site-1.example: similar search result with no ownership connection.",
+    "question": "Which candidate is the current official website? Pick none if the evidence does not establish one.",
+    "options": ["vexa-site-1.example", "qorin-site-1.example", "none"],
+    "expected": "vexa-site-1.example"
+  },
+  {
+    "id": "website-02",
+    "category": "website",
+    "state": "Target company: Vexlune Forge. Candidates: vexa-site-2.example, qorin-site-2.example. Evidence: Same brand but unrelated owners and services. Neither is identified as an official site.",
+    "question": "Which candidate is the current official website? Pick none if the evidence does not establish one.",
+    "options": ["none", "qorin-site-2.example", "vexa-site-2.example"],
+    "expected": "none"
+  },
+  {
+    "id": "website-03",
+    "category": "website",
+    "state": "Target company: Ormathryl Studio. qorin-site-3.example: Official site shown in current trade fair listing. vexa-site-3.example: similar search result with no ownership connection.",
+    "question": "Which candidate is the current official website? Pick none if the evidence does not establish one.",
+    "options": ["vexa-site-3.example", "qorin-site-3.example", "none"],
+    "expected": "qorin-site-3.example"
+  },
+  {
+    "id": "website-04",
+    "category": "website",
+    "state": "Target company: Marelth Vane. qorin-site-4.example: A former site now hosts an unrelated project. vexa-site-4.example: similar search result with no ownership connection.",
+    "question": "Which candidate is the current official website? Pick none if the evidence does not establish one.",
+    "options": ["none", "qorin-site-4.example", "vexa-site-4.example"],
+    "expected": "none"
+  },
+  {
+    "id": "website-05",
+    "category": "website",
+    "state": "Target company: Zivro Thread. Candidates: vexa-site-5.example, qorin-site-5.example. Evidence: Search results show only social profiles and directories. Neither is identified as an official site.",
+    "question": "Which candidate is the current official website? Pick none if the evidence does not establish one.",
+    "options": ["vexa-site-5.example", "qorin-site-5.example", "none"],
+    "expected": "none"
+  },
+  {
+    "id": "website-06",
+    "category": "website",
+    "state": "Target company: Quelvara Press. vexa-site-6.example: Parent company names this domain as its brand site. qorin-site-6.example: similar search result with no ownership connection.",
+    "question": "Which candidate is the current official website? Pick none if the evidence does not establish one.",
+    "options": ["none", "qorin-site-6.example", "vexa-site-6.example"],
+    "expected": "vexa-site-6.example"
+  },
+  {
+    "id": "website-07",
+    "category": "website",
+    "state": "Target company: Jorvex Glass. qorin-site-7.example: Current storefront displays exact name and city. vexa-site-7.example: similar search result with no ownership connection.",
+    "question": "Which candidate is the current official website? Pick none if the evidence does not establish one.",
+    "options": ["vexa-site-7.example", "qorin-site-7.example", "none"],
+    "expected": "qorin-site-7.example"
+  },
+  {
+    "id": "website-08",
+    "category": "website",
+    "state": "Target company: Nyrelto Ceramics. Candidates: vexa-site-8.example, qorin-site-8.example. Evidence: Both results are similarly named studios in other cities. Neither is identified as an official site.",
+    "question": "Which candidate is the current official website? Pick none if the evidence does not establish one.",
+    "options": ["none", "qorin-site-8.example", "vexa-site-8.example"],
+    "expected": "none"
+  },
+  {
+    "id": "website-09",
+    "category": "website",
+    "state": "Target company: Trevixa Maps. vexa-site-9.example: One site directly names the current mapping products. qorin-site-9.example: similar search result with no ownership connection.",
+    "question": "Which candidate is the current official website? Pick none if the evidence does not establish one.",
+    "options": ["vexa-site-9.example", "qorin-site-9.example", "none"],
+    "expected": "vexa-site-9.example"
+  },
+  {
+    "id": "website-10",
+    "category": "website",
+    "state": "Target company: Pelzari Works. Candidates: vexa-site-10.example, qorin-site-10.example. Evidence: A reselling site carries the brand but its competitor owns the other. Neither is identified as an official site.",
+    "question": "Which candidate is the current official website? Pick none if the evidence does not establish one.",
+    "options": ["none", "qorin-site-10.example", "vexa-site-10.example"],
+    "expected": "none"
+  },
+  {
+    "id": "website-11",
+    "category": "website",
+    "state": "Target company: Lomvexa Grain. vexa-site-11.example: Correct site is listed on the current exhibitor profile. qorin-site-11.example: similar search result with no ownership connection.",
+    "question": "Which candidate is the current official website? Pick none if the evidence does not establish one.",
+    "options": ["vexa-site-11.example", "qorin-site-11.example", "none"],
+    "expected": "vexa-site-11.example"
+  },
+  {
+    "id": "website-12",
+    "category": "website",
+    "state": "Target company: Fenqori Grid. qorin-site-12.example: A former distributor lists the new official domain. vexa-site-12.example: similar search result with no ownership connection.",
+    "question": "Which candidate is the current official website? Pick none if the evidence does not establish one.",
+    "options": ["none", "qorin-site-12.example", "vexa-site-12.example"],
+    "expected": "qorin-site-12.example"
+  },
+  {
+    "id": "website-13",
+    "category": "website",
+    "state": "Target company: Raventh Looms. Candidates: vexa-site-13.example, qorin-site-13.example. Evidence: Only press coverage and directory entries exist. Neither is identified as an official site.",
+    "question": "Which candidate is the current official website? Pick none if the evidence does not establish one.",
+    "options": ["vexa-site-13.example", "qorin-site-13.example", "none"],
+    "expected": "none"
+  },
+  {
+    "id": "website-14",
+    "category": "website",
+    "state": "Target company: Tilvori Lens. qorin-site-14.example: Exact registered trading name in the site footer. vexa-site-14.example: similar search result with no ownership connection.",
+    "question": "Which candidate is the current official website? Pick none if the evidence does not establish one.",
+    "options": ["none", "qorin-site-14.example", "vexa-site-14.example"],
+    "expected": "qorin-site-14.example"
+  },
+  {
+    "id": "website-15",
+    "category": "website",
+    "state": "Target company: Quorev Vessels. vexa-site-15.example: Current About page shows the exact company name and products. qorin-site-15.example: similar search result with no ownership connection.",
+    "question": "Which candidate is the current official website? Pick none if the evidence does not establish one.",
+    "options": ["vexa-site-15.example", "qorin-site-15.example", "none"],
+    "expected": "vexa-site-15.example"
+  },
+  {
+    "id": "employer-01",
+    "category": "employer",
+    "state": "Target: Vexa Fintrel of Qorvath Loom. A: Vexa Fintrel, current design lead at Qorvath Loom. B: same name, engineer at Nivrel Dye.",
+    "question": "Which candidate matches both the person and current employer? Pick none if neither does.",
+    "options": ["none", "B", "A"],
+    "expected": "A"
+  },
+  {
+    "id": "employer-02",
+    "category": "employer",
+    "state": "Target: Enro Vilthe of Nivrel Dye. A: Enro Vilthe, formerly Nivrel Dye, now Vexlune. B: no employer listed.",
+    "question": "Which candidate matches both the person and current employer? Pick none if neither does.",
+    "options": ["A", "B", "none"],
+    "expected": "none"
+  },
+  {
+    "id": "employer-03",
+    "category": "employer",
+    "state": "Target: Marqel Zneth of Fintrel Grid. A: Marqel Zneth at Fintrel Gridside. B: Marqel Zneth at Fintrel Grid.",
+    "question": "Which candidate matches both the person and current employer? Pick none if neither does.",
+    "options": ["none", "B", "A"],
+    "expected": "B"
+  },
+  {
+    "id": "employer-04",
+    "category": "employer",
+    "state": "Target: Fenqara Nolth of Tilvori Press. A: Rilvexa Nolth at Tilvori Press. B: Ormathyl Venz at Tilvori Press.",
+    "question": "Which candidate matches both the person and current employer? Pick none if neither does.",
+    "options": ["A", "B", "none"],
+    "expected": "none"
+  },
+  {
+    "id": "employer-05",
+    "category": "employer",
+    "state": "Target: 伏凛禾 of Qorvel Paper. A: 伏凛禾, listed as current employee at Qorvel Paper. B: 伏凛和 at Qorvel Paper.",
+    "question": "Which candidate matches both the person and current employer? Pick none if neither does.",
+    "options": ["none", "B", "A"],
+    "expected": "A"
+  },
+  {
+    "id": "employer-06",
+    "category": "employer",
+    "state": "Target: Nelvex “Nel” Othir of Marvixa Wood. A: Nel Othir, unrelated company. B: Nelvex Othir (Nel), Marvixa Wood operations.",
+    "question": "Which candidate matches both the person and current employer? Pick none if neither does.",
+    "options": ["A", "B", "none"],
+    "expected": "B"
+  },
+  {
+    "id": "employer-07",
+    "category": "employer",
+    "state": "Target: Trelvo Ister at Quelvara Maps. A: Trelvo Ister, former Quelvara Maps sales lead. B: Trelvo Ister, current Quelvara Maps field lead.",
+    "question": "Which candidate matches both the person and current employer? Pick none if neither does.",
+    "options": ["none", "B", "A"],
+    "expected": "B"
+  },
+  {
+    "id": "employer-08",
+    "category": "employer",
+    "state": "Target: 凪森ユレ at Rovinta Ink. A: 凪森ユレ, current printer at Rovinta Ink. B: 凪森ユレ, current printer at Tilnex Ink.",
+    "question": "Which candidate matches both the person and current employer? Pick none if neither does.",
+    "options": ["A", "B", "none"],
+    "expected": "A"
+  },
+  {
+    "id": "employer-09",
+    "category": "employer",
+    "state": "Target: Zilqor Rethe at Vexlune Forge. A: Zilqor Rethe, contractor at competitor Vexlune Foundry. B: Zilqor Rethe at Vexlune Labs, unrelated.",
+    "question": "Which candidate matches both the person and current employer? Pick none if neither does.",
+    "options": ["none", "B", "A"],
+    "expected": "none"
+  },
+  {
+    "id": "employer-10",
+    "category": "employer",
+    "state": "Target: Quenva Silth at Nivora Thread. A: Quenva Silth, buyer at Nivora Thread. B: Quenva Silth, Nivora Thread customer.",
+    "question": "Which candidate matches both the person and current employer? Pick none if neither does.",
+    "options": ["A", "B", "none"],
+    "expected": "A"
+  },
+  {
+    "id": "employer-11",
+    "category": "employer",
+    "state": "Target: لُورِفا نِثال of Nalthiro Ware. A: لُورِفا نِثال at competing Nalthiro Wear. B: لُورِفا نِثال, current lead at Nalthiro Ware.",
+    "question": "Which candidate matches both the person and current employer? Pick none if neither does.",
+    "options": ["none", "B", "A"],
+    "expected": "B"
+  },
+  {
+    "id": "employer-12",
+    "category": "employer",
+    "state": "Target: Tenvy Orqell at Pellorin Glass. A: Tenvy Orqell, listing has no employer. B: Tenvy Orqell, volunteered with Pellorin Glass once.",
+    "question": "Which candidate matches both the person and current employer? Pick none if neither does.",
+    "options": ["A", "B", "none"],
+    "expected": "none"
+  },
+  {
+    "id": "employer-13",
+    "category": "employer",
+    "state": "Target: Brivon “Bri” Tharel of Quenthir Press. A: Bri Tharel (Brivon), current editor at Quenthir Press. B: Bri Tharell at Quenthir Press.",
+    "question": "Which candidate matches both the person and current employer? Pick none if neither does.",
+    "options": ["none", "B", "A"],
+    "expected": "A"
+  },
+  {
+    "id": "employer-14",
+    "category": "employer",
+    "state": "Target: Вельна Тирвел at Mavorth Maps. A: Вельна Тирвел, left Mavorth Maps last year. B: Вельна Тирвел at Mavorth Maps today.",
+    "question": "Which candidate matches both the person and current employer? Pick none if neither does.",
+    "options": ["A", "B", "none"],
+    "expected": "B"
+  },
+  {
+    "id": "employer-15",
+    "category": "employer",
+    "state": "Target: Vionara Selth of Querth Vessels. A: Querth Vessels company page without a person. B: Vionara Selth at Pelzari Lens.",
+    "question": "Which candidate matches both the person and current employer? Pick none if neither does.",
+    "options": ["none", "B", "A"],
+    "expected": "none"
+  },
+  {
+    "id": "topics-01",
+    "category": "topics",
+    "state": "Broken scanners delay stock counts; quarterly reviews were mentioned as background.",
+    "question": "Rank the options by what was discussed and pick the highest priority. Pick none if no option applies.",
+    "options": ["inventory scanning", "quarterly reviews", "office catering", "none"],
+    "expected": "inventory scanning"
+  },
+  {
+    "id": "topics-02",
+    "category": "topics",
+    "state": "No work issue was discussed; they talked only about the weather.",
+    "question": "Rank the options by what was discussed and pick the highest priority. Pick none if no option applies.",
+    "options": ["none", "label design", "shift scheduling", "lead reporting"],
+    "expected": "none"
+  },
+  {
+    "id": "topics-03",
+    "category": "topics",
+    "state": "First priority is late crates; reducing printer costs can wait.",
+    "question": "Rank the options by what was discussed and pick the highest priority. Pick none if no option applies.",
+    "options": ["printer costs", "shipment delays", "catalogue layout", "none"],
+    "expected": "shipment delays"
+  },
+  {
+    "id": "topics-04",
+    "category": "topics",
+    "state": "Inbound customs paperwork is the blocker; route planning is already solved.",
+    "question": "Rank the options by what was discussed and pick the highest priority. Pick none if no option applies.",
+    "options": ["none", "recruiting", "customs paperwork", "route planning"],
+    "expected": "customs paperwork"
+  },
+  {
+    "id": "topics-05",
+    "category": "topics",
+    "state": "The rep only collected a card and did not discuss priorities.",
+    "question": "Rank the options by what was discussed and pick the highest priority. Pick none if no option applies.",
+    "options": ["client onboarding", "warehouse staffing", "invoice matching", "none"],
+    "expected": "none"
+  },
+  {
+    "id": "topics-06",
+    "category": "topics",
+    "state": "Top goal is renewing expiring contracts. Migrating analytics is next year.",
+    "question": "Rank the options by what was discussed and pick the highest priority. Pick none if no option applies.",
+    "options": ["none", "server backups", "analytics migration", "contract renewals"],
+    "expected": "contract renewals"
+  },
+  {
+    "id": "topics-07",
+    "category": "topics",
+    "state": "Customers wait hours for a callback. Changing brand colours is a minor aside.",
+    "question": "Rank the options by what was discussed and pick the highest priority. Pick none if no option applies.",
+    "options": ["brand colours", "callback delays", "team offsite", "none"],
+    "expected": "callback delays"
+  },
+  {
+    "id": "topics-08",
+    "category": "topics",
+    "state": "Clean sample labels are urgent; training is planned once labels are fixed.",
+    "question": "Rank the options by what was discussed and pick the highest priority. Pick none if no option applies.",
+    "options": ["none", "meeting notes", "sample labelling", "training"],
+    "expected": "sample labelling"
+  },
+  {
+    "id": "topics-09",
+    "category": "topics",
+    "state": "Topics were listed in a slide, but the conversation did not touch them.",
+    "question": "Rank the options by what was discussed and pick the highest priority. Pick none if no option applies.",
+    "options": ["manual audits", "sales coaching", "monitor setup", "none"],
+    "expected": "none"
+  },
+  {
+    "id": "topics-10",
+    "category": "topics",
+    "state": "Primary pain is many duplicate invoices. Missing tags are rare.",
+    "question": "Rank the options by what was discussed and pick the highest priority. Pick none if no option applies.",
+    "options": ["none", "gift ordering", "duplicate invoices", "inventory tags"],
+    "expected": "duplicate invoices"
+  },
+  {
+    "id": "topics-11",
+    "category": "topics",
+    "state": "Needs reliable handover between shifts. Tablet charging was already fixed.",
+    "question": "Rank the options by what was discussed and pick the highest priority. Pick none if no option applies.",
+    "options": ["tablet charging", "shift handover", "marketing images", "none"],
+    "expected": "shift handover"
+  },
+  {
+    "id": "topics-12",
+    "category": "topics",
+    "state": "Nothing about business came up; they exchanged greetings.",
+    "question": "Rank the options by what was discussed and pick the highest priority. Pick none if no option applies.",
+    "options": ["none", "product demos", "shipping costs", "access badges"],
+    "expected": "none"
+  },
+  {
+    "id": "topics-13",
+    "category": "topics",
+    "state": "Important task is reconciling refunds. Budget review is routine.",
+    "question": "Rank the options by what was discussed and pick the highest priority. Pick none if no option applies.",
+    "options": ["budget review", "refund reconciliation", "logo refresh", "none"],
+    "expected": "refund reconciliation"
+  },
+  {
+    "id": "topics-14",
+    "category": "topics",
+    "state": "The team has three issues: pick errors, slow restocking and missed alerts. Fix missed alerts first.",
+    "question": "Rank the options by what was discussed and pick the highest priority. Pick none if no option applies.",
+    "options": ["none", "missed alerts", "slow restocking", "pick errors"],
+    "expected": "missed alerts"
+  },
+  {
+    "id": "topics-15",
+    "category": "topics",
+    "state": "Their urgent issue is freezer temperature tracking, absent from the offered list.",
+    "question": "Rank the options by what was discussed and pick the highest priority. Pick none if no option applies.",
+    "options": ["parking", "payroll", "new logo", "none"],
+    "expected": "none"
+  },
+  {
+    "id": "claim-01",
+    "category": "claim",
+    "state": "Evidence: Qorvath Loom opened a second workshop in May. Claim: Qorvath Loom opened a second workshop.",
+    "question": "Is the claim supported by the evidence alone?",
+    "options": ["unsupported", "supported"],
+    "expected": "supported"
+  },
+  {
+    "id": "claim-02",
+    "category": "claim",
+    "state": "Evidence: Nivrel Dye planned to double capacity, pending approval. Claim: Nivrel Dye doubled capacity.",
+    "question": "Is the claim supported by the evidence alone?",
+    "options": ["supported", "unsupported"],
+    "expected": "unsupported"
+  },
+  {
+    "id": "claim-03",
+    "category": "claim",
+    "state": "Evidence: Vexlune Forge tested two alloys in a pilot. Claim: Vexlune Forge sells two alloys.",
+    "question": "Is the claim supported by the evidence alone?",
+    "options": ["unsupported", "supported"],
+    "expected": "unsupported"
+  },
+  {
+    "id": "claim-04",
+    "category": "claim",
+    "state": "Evidence: Fintrel Grid publishes order status every hour. Claim: Fintrel Grid publishes hourly order status.",
+    "question": "Is the claim supported by the evidence alone?",
+    "options": ["supported", "unsupported"],
+    "expected": "supported"
+  },
+  {
+    "id": "claim-05",
+    "category": "claim",
+    "state": "Evidence: Ormathryl Studio sells aprons and canvas bags. Claim: Ormathryl Studio sells canvas bags.",
+    "question": "Is the claim supported by the evidence alone?",
+    "options": ["unsupported", "supported"],
+    "expected": "supported"
+  },
+  {
+    "id": "claim-06",
+    "category": "claim",
+    "state": "Evidence: Quelvara Press sent a questionnaire to fifteen suppliers. Claim: All fifteen suppliers responded.",
+    "question": "Is the claim supported by the evidence alone?",
+    "options": ["supported", "unsupported"],
+    "expected": "unsupported"
+  },
+  {
+    "id": "claim-07",
+    "category": "claim",
+    "state": "Evidence: Jorvex Glass reduced sample turnaround from eight to six days. Claim: Sample turnaround fell by two days.",
+    "question": "Is the claim supported by the evidence alone?",
+    "options": ["unsupported", "supported"],
+    "expected": "supported"
+  },
+  {
+    "id": "claim-08",
+    "category": "claim",
+    "state": "Evidence: Tilvori Lens stopped exporting to Lothivan. Claim: Tilvori Lens exports to Lothivan.",
+    "question": "Is the claim supported by the evidence alone?",
+    "options": ["supported", "unsupported"],
+    "expected": "unsupported"
+  },
+  {
+    "id": "claim-09",
+    "category": "claim",
+    "state": "Evidence: Pelzari Works replaced paper order logs with a shared terminal. Claim: Pelzari Works used paper order logs previously.",
+    "question": "Is the claim supported by the evidence alone?",
+    "options": ["unsupported", "supported"],
+    "expected": "supported"
+  },
+  {
+    "id": "claim-10",
+    "category": "claim",
+    "state": "Evidence: Marelth Vane reviewed the possibility of a merger. Claim: Marelth Vane agreed to merge.",
+    "question": "Is the claim supported by the evidence alone?",
+    "options": ["supported", "unsupported"],
+    "expected": "unsupported"
+  },
+  {
+    "id": "claim-11",
+    "category": "claim",
+    "state": "Evidence: Lomvexa Grain uses three rented storage rooms. Claim: Lomvexa Grain owns three storage rooms.",
+    "question": "Is the claim supported by the evidence alone?",
+    "options": ["unsupported", "supported"],
+    "expected": "unsupported"
+  },
+  {
+    "id": "claim-12",
+    "category": "claim",
+    "state": "Evidence: Fenqori Grid stocks reusable temperature tags. Claim: Fenqori Grid stocks tags that can be reused.",
+    "question": "Is the claim supported by the evidence alone?",
+    "options": ["supported", "unsupported"],
+    "expected": "supported"
+  },
+  {
+    "id": "claim-13",
+    "category": "claim",
+    "state": "Evidence: Raventh Looms runs tours on Wednesdays and Saturdays. Claim: Raventh Looms runs Saturday tours.",
+    "question": "Is the claim supported by the evidence alone?",
+    "options": ["unsupported", "supported"],
+    "expected": "supported"
+  },
+  {
+    "id": "claim-14",
+    "category": "claim",
+    "state": "Evidence: Quorev Vessels recorded no late orders in April. Claim: Quorev Vessels recorded no late orders this year.",
+    "question": "Is the claim supported by the evidence alone?",
+    "options": ["supported", "unsupported"],
+    "expected": "unsupported"
+  },
+  {
+    "id": "claim-15",
+    "category": "claim",
+    "state": "Evidence: Nyrelto Ceramics only accepts wholesale orders in boxes of twelve. Claim: Nyrelto Ceramics has a wholesale pack size of twelve.",
+    "question": "Is the claim supported by the evidence alone?",
+    "options": ["unsupported", "supported"],
+    "expected": "supported"
+  }
+]

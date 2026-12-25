@@ -1,7 +1,12 @@
+import s from './session.module.css';
 import signal from '../../../signal.module.css';
 import { filledSteps, stepCaption, type ProgressStep } from '@/lib/rep/lead-progress';
 import { requestAskLabels } from '@/lib/rep/board';
-import type { RequestChannel } from '@/lib/domain/prospect-requests-view';
+import {
+  bestTimeLabels,
+  type BestTime,
+  type RequestChannel,
+} from '@/lib/domain/prospect-requests-view';
 
 /**
  * The top of Follow up: who and where they met, the open ask, and how far the deal has come.
@@ -10,6 +15,7 @@ import type { RequestChannel } from '@/lib/domain/prospect-requests-view';
 export function LeadSummary({
   company,
   eventName,
+  bestTime,
   ask,
   steps,
   now,
@@ -18,6 +24,7 @@ export function LeadSummary({
   company: string | null;
   eventName: string | null;
   /** `when` is the dated text from the Today board's own formatter. */
+  bestTime?: BestTime | null;
   ask: { channel: RequestChannel; at: string; when: string } | null;
   steps: ProgressStep[];
   now: Date;
@@ -43,14 +50,15 @@ export function LeadSummary({
           <span className={signal.nowrap}>
             {'· '}
             <time dateTime={ask.at}>{ask.when}</time>
+            {bestTime && <> · {bestTimeLabels[bestTime]}</>}
           </span>
         </p>
       ) : null}
-      <ol className={signal.progress} aria-label="Progress">
+      <ol className={s.progress} aria-label="Progress">
         {steps.map((step, index) => (
           <li key={step.key} data-filled={index < filled}>
-            <span className={signal.label}>{step.label}</span>
-            <span className={signal.label}>
+            <span className={s.label}>{step.label}</span>
+            <span className={s.label}>
               {step.reached ? '' : <span className="sr-only">Not yet </span>}
               {stepCaption(step, now, timeZone)}
             </span>

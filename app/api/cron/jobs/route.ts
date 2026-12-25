@@ -1,6 +1,8 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { alert } from '@/lib/alert';
 import { env } from '@/lib/env';
+import { crmReady } from '@/lib/crm/runtime';
+import { stageCrm } from '@/lib/crm/store';
 import { serviceClient } from '@/lib/db/service';
 import { emailConfigured } from '@/lib/email/mailer';
 import { kickWorkers } from '@/lib/jobs/kick';
@@ -14,6 +16,7 @@ import {
   setMarker,
 } from '@/lib/security/once';
 import { supabaseJobStore } from '@/lib/jobs/store';
+import { runEventSearch } from '@/lib/search/event';
 import { bearerMatches } from '@/lib/security/bearer';
 
 /**
@@ -73,7 +76,11 @@ export async function GET(request: Request) {
   // Assumes the `* * * * *` schedule in vercel.json: a slower one could miss minute 0/15/30/45.
   const schedulerTick = new Date(startedAt).getUTCMinutes() % SCHEDULE_EVERY_MINUTES === 0;
   const queue = async (
-    name: 'queue_event_digests' | 'queue_no_tap_followups' | 'queue_request_alerts',
+    name:
+      | 'queue_event_digests'
+      | 'queue_no_tap_followups'
+      | 'queue_request_alerts'
+      | 'autopilot_recover_stale',
   ) => {
     const { data, error } = await db.rpc(name);
     if (error) {
@@ -92,6 +99,13 @@ export async function GET(request: Request) {
     schedulerTick ? queue('queue_event_digests') : null,
     schedulerTick ? queue('queue_no_tap_followups') : null,
     emailConfigured() ? queue('queue_request_alerts') : null,
+    // A crash during the last attempt leaves no job to retry the finish write.
+    env.AUTOPILOT_ENABLED ? queue('autopilot_recover_stale') : null,
+    // SQL cannot read TEAMS_ENABLED, so it is told, within a minute of a change.
+    db.rpc('team_master', { p_on: Boolean(env.TEAMS_ENABLED) }).then(({ error }) => {
+      if (error) console.error(JSON.stringify({ event: 'team_master_failed', code: error.code }));
+    }),
+    crmReady() ? stageCrm().catch(() => console.error('crm queue failed')) : null,
   ]);
 
   for (const job of reaped.filter((j) => j.outcome === 'dead')) {
@@ -126,6 +140,12 @@ export async function GET(request: Request) {
     let total = 0;
     let drained = false;
     let lost = false;
+    // Never holds up the retention purge: a failure is logged and tried again tomorrow.
+    const invites = await db.rpc('team_purge_invites');
+    if (invites.error)
+      console.error(
+        JSON.stringify({ event: 'team_invite_purge_failed', code: invites.error.code }),
+      );
     try {
       for (let call = 0; call < PURGE_MAX_CALLS; call++) {
         if (Date.now() - startedAt > PURGE_START_BY_MS) break;
@@ -197,6 +217,8 @@ export async function GET(request: Request) {
       running: kick.running,
     });
   }
+
+  after(() => runEventSearch().catch(() => {}));
 
   return NextResponse.json({
     reaped: reaped.length,

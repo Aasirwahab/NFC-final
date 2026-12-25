@@ -42,7 +42,6 @@ describe('search failure alerts', () => {
       provider: 'serpapi',
       status: 429,
       reason: 'http_429',
-      fallbackUsed: true,
     });
     vi.useFakeTimers();
     vi.setSystemTime(Date.now() + 3_600_001);
@@ -54,7 +53,7 @@ describe('search failure alerts', () => {
     reject(401);
     await withFallback(serperSearch('k'), found)!('q');
     expect(m.alert).toHaveBeenCalledTimes(1);
-    expect(m.alert.mock.calls[0]![1]).toMatchObject({ provider: 'serper', fallbackUsed: true });
+    expect(m.alert.mock.calls[0]![1]).toMatchObject({ provider: 'serper', reason: 'http_401' });
   });
 
   it('alerts search_all_down once when nothing answered', async () => {
@@ -97,4 +96,34 @@ describe('search failure alerts', () => {
     expect(sent).not.toContain('secret-key');
     expect(sent).not.toContain('Brightpath');
   });
+});
+
+it('alerts a rejected key before waiting for the fallback', async () => {
+  reject(403);
+  let finish!: (results: Awaited<ReturnType<SearchFn>>) => void;
+  const waiting = new Promise<Awaited<ReturnType<SearchFn>>>((resolve) => {
+    finish = resolve;
+  });
+  const search = withFallback(serperSearch('fictional-key'), () => waiting)!;
+  const result = search('fiction');
+  await vi.waitFor(() =>
+    expect(m.alert).toHaveBeenCalledWith(
+      'search_unavailable',
+      expect.objectContaining({ provider: 'serper', reason: 'http_403' }),
+    ),
+  );
+  finish([]);
+  await expect(result).resolves.toMatchObject({ partial: true });
+});
+
+it('alerts when a direct probe reaches the outage threshold', async () => {
+  reject(500);
+  const search = serperSearch('fictional-key');
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await expect(search('fiction', { probe: true })).rejects.toThrow();
+  }
+  expect(m.alert).toHaveBeenCalledExactlyOnceWith(
+    'search_unavailable',
+    expect.objectContaining({ reason: 'http_500' }),
+  );
 });

@@ -2,7 +2,7 @@
 
 import { CalendarDays, Check, UserPlus } from 'lucide-react';
 import styles from '@/app/ui-slice.module.css';
-import { apiSend } from '@/lib/http/client';
+import { trackBookingOpen } from '@/lib/landing/interaction';
 import { saveLabel } from '@/lib/landing/cta';
 import { useCtaChain } from './cta-chain';
 
@@ -35,7 +35,7 @@ export function SaveContact({
   preview?: boolean;
 }) {
   // Called unconditionally (rules of hooks); unused in preview.
-  const { saved, markSaved, requestBook } = useCtaChain();
+  const { saved, markSaved, requestBook, rightMoment } = useCtaChain();
   const className = primary
     ? styles.primaryAction
     : compact
@@ -85,9 +85,9 @@ export function SaveContact({
           <button
             type="button"
             className={styles.chainBook}
-            onClick={() => {
+            onClick={(event) => {
               requestBook();
-              apiSend(`/api/landing/${code}/booking-opened`, 'POST').catch(() => {});
+              trackBookingOpen(code, rightMoment, event.isTrusted);
             }}
           >
             <CalendarDays className="h-4 w-4" aria-hidden="true" />

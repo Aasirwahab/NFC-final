@@ -18,7 +18,7 @@ export async function listCardLeads(userId: string): Promise<SharedDetails[]> {
   const { data } = await serviceClient()
     .from('card_leads')
     .select(
-      'id, name, email, phone, company, note, card_unverified, created_at, cards(code), sessions(erasure_requested_at)',
+      'id, name, email, phone, company, note, card_unverified, created_at, cards(code), sessions!card_leads_session_id_fkey(erasure_requested_at)',
     )
     .eq('user_id', userId)
     .order('created_at', { ascending: false })

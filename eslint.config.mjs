@@ -36,7 +36,15 @@ const banRawFetch = {
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
-  globalIgnores(['.next/**', 'out/**', 'build/**', 'next-env.d.ts', 'coverage/**']),
+  globalIgnores([
+    'public/capture-sw.js',
+    'public/dashboard/capture-static/**',
+    '.next/**',
+    'out/**',
+    'build/**',
+    'next-env.d.ts',
+    'coverage/**',
+  ]),
   {
     rules: banRawFetch,
   },
@@ -48,7 +56,7 @@ const eslintConfig = defineConfig([
   {
     // Client components legitimately call our own same-origin API routes; those are
     // not the SSRF surface. They go through lib/http/client.ts, which is browser-only.
-    files: ['tests/**', 'scripts/**'],
+    files: ['tests/**', 'scripts/**', 'evals/**'],
     rules: { 'no-restricted-globals': 'off', 'no-restricted-properties': 'off' },
   },
 ]);

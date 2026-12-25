@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { leadIdentity, leadLabel, withLeadIdentity } from '@/lib/domain/lead-label';
+import { leadTitle } from '@/lib/rep/board';
+import { dueFollowups } from '@/lib/rep/today';
 
 describe('rep lead labels', () => {
   it('prefers a saved session name, then a contact answer, then a linked card lead', () => {
@@ -41,5 +43,31 @@ describe('rep lead labels', () => {
     );
     expect(leadLabel({ prospect_name: ' ', prospect_company: '' })).toBe('New lead');
     expect(leadIdentity({ card_leads: [{ name: ' ', company: 'Acme' }] }).company).toBe('Acme');
+  });
+
+  it('uses a readable LinkedIn handle for rep labels without turning it into a name', () => {
+    const lead = {
+      id: 'lead-a',
+      prospect_name: null,
+      linkedin_url: 'https://www.linkedin.com/in/example-badge-413',
+    };
+    expect(leadTitle(lead)).toBe('example badge 413');
+    expect(
+      dueFollowups(
+        [
+          {
+            session_id: lead.id,
+            channel: 'linkedin',
+            draft_version_id: 'v1',
+            due_at: '2026-12-24T09:00:00Z',
+          },
+        ],
+        [lead],
+        Date.parse('2026-12-24T10:00:00Z'),
+      )[0]?.name,
+    ).toBe('example badge 413');
+    expect(leadLabel({ ...lead, prospect_company: 'Example Co' })).toBe('Example Co');
+    expect(leadLabel({ linkedin_url: 'https://www.linkedin.com/in/%FE' })).toBe('New lead');
+    expect(withLeadIdentity(lead).prospect_name).toBeNull();
   });
 });

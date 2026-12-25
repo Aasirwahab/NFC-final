@@ -1,4 +1,5 @@
 import { env } from '@/lib/env';
+import { CONTACT_EMAIL, legalCompanyName } from '../trust-details';
 
 export const metadata = {
   title: 'Privacy notice',
@@ -19,16 +20,6 @@ export const metadata = {
  *      Phase 7's purge duration must match the final approved number.
  */
 
-/**
- * PLACEHOLDERS: only Zaid can supply these. Set CONTROLLER_CONFIRMED to true once
- * CONTROLLER is the registered company name and CONTACT_EMAIL is a monitored mailbox.
- * Until then the page says, in plain words, that the company name is still to be
- * confirmed rather than presenting the brand name as the legal controller.
- */
-const CONTROLLER = 'INSIGNAR'; // TODO(zaid): registered company name
-const CONTROLLER_CONFIRMED = false; // TODO(zaid): flip once CONTROLLER is the registered name
-const CONTACT_EMAIL = 'hello@insignar.com'; // TODO(zaid): confirm this mailbox exists and is monitored
-
 /** Pilot requests are purged on a fixed 12 months (purge_expired_sessions), not RETENTION_MONTHS. */
 const PILOT_RETENTION = 'after 12 months with no activity on it';
 
@@ -38,19 +29,26 @@ function months(n: number): string {
 
 export default function PrivacyPage() {
   const retention = `${months(env.RETENTION_MONTHS)} from the last activity on your record`;
-  const controller = CONTROLLER_CONFIRMED
-    ? CONTROLLER
-    : `${CONTROLLER} (registered company name to be confirmed)`;
+  const controller = legalCompanyName ?? 'INSIGNAR (registered company name to be confirmed)';
   return (
     <article className="max-w-xl">
       <h1 className="font-display text-ink text-3xl font-bold tracking-tight">Privacy notice</h1>
-      <p className="text-ink-3 mt-2 text-sm">Last updated 6 November 2026</p>
+      <p className="text-ink-3 mt-2 text-sm">Last updated 24 December 2026</p>
 
       <p className="text-ink-2 mt-5 text-lg">
         If you tapped one of our cards, this page explains what we hold about you and how to have it
         removed.
       </p>
 
+      <Section title="Setting up your page">
+        <p>
+          We keep setup answers from a website or an AI you choose as private drafts until you
+          approve them. We save unfinished edits on this device so you can return. A private agent
+          link lets anyone with it read setup fields and suggest changes for up to 30 minutes. You
+          can cancel it. Your AI provider handles what you share under its own privacy terms. Please
+          leave out sensitive details and other people’s information.
+        </p>
+      </Section>
       <Section title="Who is responsible">
         <p>
           {controller} is the data controller for the information described here. You can reach us
@@ -78,6 +76,9 @@ export default function PrivacyPage() {
           <li>The business problem you described in conversation.</li>
           <li>A short note the person you met wrote to remember the conversation by.</li>
           <li>Your LinkedIn profile or email address, if you shared one.</li>
+          <li>
+            A work email address, if a finder returned one that matches your name and company.
+          </li>
           <li>Publicly available information about your company, gathered from its website.</li>
           <li>
             A link to your public LinkedIn profile and your company website, if the person you met
@@ -87,6 +88,12 @@ export default function PrivacyPage() {
             Card opens, booking and LinkedIn link taps, and anything you typed into the chat or
             booking form.
           </li>
+          {env.RIGHT_MOMENT_ENABLED ? (
+            <li>
+              The person who shared your page can see when it is opened again and when booking is
+              opened.
+            </li>
+          ) : null}
           <li>
             The person you met can see feedback you submit. If you choose to share time on the page,
             they can see when it was visible for 30 seconds and two minutes. Turn sharing off to
@@ -95,16 +102,18 @@ export default function PrivacyPage() {
         </ul>
         <p>
           Opening a card does not by itself tell us who opened it. We use the network address and
-          browser information to filter repeat and automated activity.
+          browser information to filter repeat and automated activity, and to estimate your local
+          time for the greeting on the page.
         </p>
       </Section>
 
       <Section title="Where it comes from">
         <ul className="list-disc space-y-1.5 pl-5">
           <li>
-            <strong>The conversation.</strong> The person you met typed or dictated what you told
-            them. A language model provider reads that one line to suggest which fields to fill in;
-            we ask for it not to be kept or used for training.
+            <strong>The conversation.</strong> The person you met may type a note, record a short
+            spoken recap, or, if you agreed, record the conversation itself. A speech provider turns
+            recordings into text, and a language model can suggest which fields to fill in. We ask
+            the providers for no retention and no training, and INSIGNAR does not keep the audio.
           </li>
           <li>
             <strong>A public web search.</strong> They may have searched the web for your name and
@@ -118,6 +127,14 @@ export default function PrivacyPage() {
             that person sees it, never your page. Matching professional details can shape the
             message we write for them. If they choose &ldquo;Not them? Remove&rdquo;, the saved
             profile details for that lead are cleared.
+          </li>
+          {/* Legal review before enabling the finder, including source notice and the provider's independent use. */}
+          <li>
+            <strong>A work email finder.</strong> If you did not share an email address, we may give
+            Anymail Finder your name and company website to look for a matching work email. A found
+            address comes from the finder&rsquo;s records and checks on your company&rsquo;s email
+            domain. We show it to the person you met so they can check it. They can remove it if it
+            is wrong.
           </li>
           <li>
             <strong>Your company&rsquo;s own website</strong>, for facts about what it does.
@@ -144,8 +161,17 @@ export default function PrivacyPage() {
           <li>Database and authentication</li>
           <li>A language model provider, which generates the message text</li>
           <li>A data provider that reads public LinkedIn profiles, only if your link was added</li>
+          <li>
+            Anymail Finder, when we look for a work email. It may keep email addresses it finds for
+            its own use and is responsible for how it handles that information.
+          </li>
           <li>Transactional email, only when you ask us to send you something</li>
           <li>Calendar booking, only if you book a meeting</li>
+          <li>
+            The rep’s HubSpot account, if they connect it. HubSpot receives business contact details
+            and a meeting note with the event, date, selected topics, agreed next step and follow-up
+            status. Copies already in HubSpot stay there after removal from INSIGNAR.
+          </li>
         </ul>
         <p>
           {/* §23: the sub-processor list is needed for the notice now and for customer DPAs later. */}
@@ -162,7 +188,7 @@ export default function PrivacyPage() {
       </Section>
 
       <Section title="Your rights">
-        <p>
+        <p id="remove-details">
           The quickest way to delete it: open your card page and press{' '}
           <strong>Remove my details</strong> at the bottom. It hides your page at once and
           permanently deletes the record after seven days (we tell the person who gave you the card,

@@ -132,3 +132,19 @@ describe('search alert subjects', () => {
     expect(m.send.mock.calls[2]![0].subject).toBe('INSIGNAR: AI provider is failing');
   });
 });
+
+it('dedupes search emails and idempotency keys per provider and reason', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2099-12-25T10:00:00Z'));
+  const one = { provider: 'serper', reason: 'http_401' };
+  expect(await notifyStaff('search_unavailable', one)).toBe('sent');
+  expect(await notifyStaff('search_unavailable', one)).toBe('throttled');
+  expect(await notifyStaff('search_unavailable', { ...one, provider: 'serpapi' })).toBe('sent');
+  expect(await notifyStaff('search_unavailable', { ...one, reason: 'http_402' })).toBe('sent');
+  expect(m.claim.mock.calls.map(([key]) => key)).toEqual([
+    'alert-email:search_unavailable:serper:http_401',
+    'alert-email:search_unavailable:serpapi:http_401',
+    'alert-email:search_unavailable:serper:http_402',
+  ]);
+  expect(new Set(m.send.mock.calls.map(([mail]) => mail.idempotencyKey)).size).toBe(6);
+});

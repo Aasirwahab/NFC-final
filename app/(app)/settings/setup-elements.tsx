@@ -1,20 +1,12 @@
 import { cookies } from 'next/headers';
-import Link from 'next/link';
-import { ChevronLeft } from 'lucide-react';
+import { ScreenHeader } from '../screen-header';
 import { parseRepTheme, REP_THEME_COOKIE } from '@/lib/rep/theme';
 import styles from '../signal.module.css';
 
 export { ThemePicker as Appearance } from './theme-picker';
 
 export function SetupHeading({ children }: { children: React.ReactNode }) {
-  return (
-    <header>
-      <Link href="/settings" className={styles.cardControl}>
-        <ChevronLeft size={16} aria-hidden="true" /> Setup
-      </Link>
-      <h1 className={styles.screenTitle}>{children}</h1>
-    </header>
-  );
+  return <ScreenHeader back={{ href: '/settings', label: 'Setup' }} title={children} />;
 }
 
 export function PortfolioRing({ kept, total }: { kept: number; total: number }) {

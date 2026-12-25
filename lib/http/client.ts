@@ -16,6 +16,8 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    readonly code?: string,
+    readonly data?: unknown,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -46,9 +48,8 @@ export type RequestOptions = {
 };
 
 /**
- * Runs one call with an optional deadline and cancel signal. A dropped connection (fetch
- * throws a TypeError) or a missed deadline becomes a NetworkError; a cancel by the caller
- * stays an AbortError so the caller can tell it apart. PURE apart from fetch and timers.
+ * Applies the deadline and cancellation to both fetch and the response body.
+ * Callers that cancel a request can inspect their signal to distinguish cancellation.
  */
 async function withDeadline<T>(
   options: RequestOptions | undefined,
@@ -66,15 +67,18 @@ async function withDeadline<T>(
     timeoutMs === undefined
       ? undefined
       : setTimeout(() => {
+          if (controller.signal.aborted) return;
           timedOut = true;
           controller.abort();
         }, timeoutMs);
   try {
-    return await run(controller.signal);
+    controller.signal.throwIfAborted();
+    const result = await run(controller.signal);
+    controller.signal.throwIfAborted();
+    return result;
   } catch (caught) {
-    if (timedOut) throw new NetworkError(true);
-    if (outer?.aborted) throw caught;
-    if (caught instanceof TypeError) throw new NetworkError(false);
+    if (outer?.aborted && !timedOut) throw new DOMException('Cancelled', 'AbortError');
+    if (controller.signal.aborted) throw new NetworkError(timedOut);
     throw caught;
   } finally {
     clearTimeout(timer);
@@ -119,7 +123,37 @@ function assertSameOrigin(path: string): void {
 
 async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
   assertSameOrigin(path);
-  return fetch(path, { cache: 'no-store', ...init });
+  try {
+    return await fetch(path, { cache: 'no-store', ...init });
+  } catch (error) {
+    throw new NetworkError(error instanceof DOMException && error.name === 'TimeoutError');
+  }
+}
+
+async function responseJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch (error) {
+    if (error instanceof TypeError) throw new NetworkError(false);
+    if (error instanceof DOMException && ['AbortError', 'TimeoutError'].includes(error.name)) {
+      throw new NetworkError(error.name === 'TimeoutError');
+    }
+    throw error;
+  }
+}
+
+async function apiFailure(response: Response, fallback: string) {
+  let parsed: unknown;
+  try {
+    parsed = await responseJson(response);
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  const code =
+    parsed && typeof parsed === 'object' && 'error' in parsed && typeof parsed.error === 'string'
+      ? parsed.error
+      : undefined;
+  return new ApiError(response.status, failureMessage(parsed, fallback), code, parsed);
 }
 
 /** A read that has not answered in this long is not going to: polls must not hang forever. */
@@ -129,13 +163,16 @@ const DEFAULT_GET_TIMEOUT_MS = 20_000;
  * GET a same-origin JSON endpoint. Throws ApiError on a non-2xx response, and
  * NetworkError on no signal or a missed deadline (20s unless `timeoutMs` says otherwise).
  */
-export function apiGet<T>(path: string, options?: RequestOptions): Promise<T> {
+export function apiGet<T>(
+  path: string,
+  options?: RequestOptions & { headers?: HeadersInit },
+): Promise<T> {
   return withDeadline({ timeoutMs: DEFAULT_GET_TIMEOUT_MS, ...options }, async (signal) => {
-    const response = await apiFetch(path, { signal });
+    const response = await apiFetch(path, { headers: options?.headers, signal });
     if (!response.ok) {
-      throw new ApiError(response.status, `GET ${path} failed with ${response.status}`);
+      throw await apiFailure(response, `GET ${path} failed with ${response.status}`);
     }
-    return (await response.json()) as T;
+    return (await responseJson(response)) as T;
   });
 }
 
@@ -152,53 +189,50 @@ export function apiSend<T>(
   path: string,
   method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   body?: unknown,
-  options?: RequestOptions,
+  options?: RequestOptions & { headers?: HeadersInit },
 ): Promise<T> {
   return withDeadline({ timeoutMs: DEFAULT_SEND_TIMEOUT_MS, ...options }, async (signal) => {
+    const headers = new Headers(options?.headers);
+    headers.set('content-type', 'application/json');
     const response = await apiFetch(path, {
       method,
-      headers: { 'content-type': 'application/json' },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal,
     });
 
     if (!response.ok) {
-      let message = `${method} ${path} failed with ${response.status}`;
-      try {
-        message = failureMessage(await response.json(), message);
-      } catch {
-        // Not JSON. The status-based message above is what the caller gets.
-      }
-      throw new ApiError(response.status, message);
+      throw await apiFailure(response, `${method} ${path} failed with ${response.status}`);
     }
 
-    return (await response.json()) as T;
+    return (await responseJson(response)) as T;
   });
 }
 
 /**
- * POST a binary body (a photo) to a same-origin endpoint. Throws ApiError on non-2xx, and
+ * POST a binary body or a multipart form to a same-origin endpoint. Throws ApiError on non-2xx, and
  * NetworkError on no signal or a missed deadline (60s unless `timeoutMs` says otherwise).
  */
-export function apiUpload<T>(path: string, body: Blob, options?: RequestOptions): Promise<T> {
+export function apiUpload<T>(
+  path: string,
+  body: Blob | FormData,
+  options?: RequestOptions,
+): Promise<T> {
   return withDeadline({ timeoutMs: DEFAULT_UPLOAD_TIMEOUT_MS, ...options }, async (signal) => {
     const response = await apiFetch(path, {
       method: 'POST',
-      headers: { 'content-type': body.type || 'application/octet-stream' },
+      headers:
+        body instanceof Blob
+          ? { 'content-type': body.type || 'application/octet-stream' }
+          : undefined,
       body,
       signal,
     });
 
     if (!response.ok) {
-      let message = `POST ${path} failed with ${response.status}`;
-      try {
-        message = failureMessage(await response.json(), message);
-      } catch {
-        // Not JSON: keep the status-based message.
-      }
-      throw new ApiError(response.status, message);
+      throw await apiFailure(response, `POST ${path} failed with ${response.status}`);
     }
 
-    return (await response.json()) as T;
+    return (await responseJson(response)) as T;
   });
 }

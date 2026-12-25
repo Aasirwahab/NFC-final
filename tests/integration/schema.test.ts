@@ -31,6 +31,10 @@ describe('migrations', () => {
     const tables = rows.map((r) => r.table_name);
 
     expect(tables).toEqual([
+      'autopilot_dispatches',
+      'autopilot_events',
+      'autopilot_sends',
+      'autopilot_settings',
       'bookings',
       'business_profiles',
       'card_batches',
@@ -39,7 +43,15 @@ describe('migrations', () => {
       'cards',
       'chat_messages',
       'chat_unanswered',
+      'crm_connections',
+      'crm_exported',
+      'crm_oauth',
+      'crm_sync',
+      'deleted_session_markers',
+      'do_not_contact',
       'early_access_requests',
+      'email_finder_budget',
+      'email_finder_suppressions',
       'erased_booking_uids',
       'event_digests',
       'events',
@@ -48,13 +60,17 @@ describe('migrations', () => {
       'followup_events',
       'followup_reminders',
       'jobs',
+      'joined_lead_captures',
       'knowledge_base',
+      'lead_email_finder',
       'lead_profile',
+      'mailbox_connections',
       'pitch_ratings',
       'playbook_entries',
       'profiles',
       'prospect_removals',
       'prospect_requests',
+      'rep_setup',
       'screen_card_codes',
       'session_events',
       'sessions',
@@ -62,6 +78,14 @@ describe('migrations', () => {
       'showcase_quote',
       'staff_alerts',
       'staff_audit_log',
+      'team_event_links',
+      'team_events',
+      'team_invites',
+      'team_leads',
+      'team_members',
+      'team_report_links',
+      'team_switch',
+      'teams',
       'weekly_digests',
     ]);
   });
@@ -282,6 +306,10 @@ describe('migrations', () => {
   it('still let the service role execute every RPC the routes call', async () => {
     const rpcs = [
       'register_card',
+      // The online and offline signatures both have to stay available.
+      'create_rep_lead',
+      'create_rep_lead',
+      'save_session_details',
       'save_session_details',
       'void_session',
       'record_prospect_view',
@@ -289,6 +317,7 @@ describe('migrations', () => {
       'complete_job',
       'fail_job',
       'reap_jobs',
+      'autopilot_recover_stale',
       'restart_job',
       'yield_job',
       'complete_enrichment',
@@ -299,6 +328,7 @@ describe('migrations', () => {
       'release_chat_response',
       'record_chat_turn',
       'answer_chat_question',
+      'record_booking',
       'record_booking',
       'confirm_prospect_website',
       'requeue_enrichment',
@@ -318,7 +348,21 @@ describe('migrations', () => {
       [rpcs],
     );
     expect(rows.filter((r) => !r.ok).map((r) => r.fn)).toEqual([]);
-    expect(rows).toHaveLength(rpcs.length);
+    expect(rows.map((r) => r.fn).sort()).toEqual(rpcs.sort());
+    const overload = 'public.record_booking(text,text,uuid,timestamptz,text,text,text,text)';
+    const grants = await db.query(
+      `select has_function_privilege('service_role', $1::regprocedure, 'execute') as service,
+              has_function_privilege('anon', $1::regprocedure, 'execute') as anon,
+              has_function_privilege('authenticated', $1::regprocedure, 'execute') as authenticated,
+              exists (
+                select 1 from pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) acl
+                 where p.oid = $1::regprocedure and acl.grantee = 0 and acl.privilege_type = 'EXECUTE'
+              ) as public`,
+      [overload],
+    );
+    expect(grants.rows).toEqual([
+      { service: true, anon: false, authenticated: false, public: false },
+    ]);
   });
 
   it('evaluate auth.uid() once per query in every policy (Supabase lint 0003)', async () => {

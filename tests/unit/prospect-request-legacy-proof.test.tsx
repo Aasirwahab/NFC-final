@@ -15,8 +15,6 @@ vi.mock('react', async (importOriginal) => {
 import { ProspectRequest } from '@/app/c/[code]/prospect-request';
 
 it('reads the request on mount even without a readable proof flag (pre-v0.3 cookies)', () => {
-  renderToStaticMarkup(
-    <ProspectRequest code="ABCDEFGH" first="Sam" channels={['email']} footer={null} />,
-  );
+  renderToStaticMarkup(<ProspectRequest code="ABCDEFGH" first="Sam" channels={['email']} />);
   expect(apiGet).toHaveBeenCalledWith('/api/landing/ABCDEFGH/answers/request');
 });

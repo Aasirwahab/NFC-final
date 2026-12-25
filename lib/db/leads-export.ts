@@ -4,7 +4,7 @@ import { serviceClient } from '@/lib/db/service';
 import type { LeadRow } from '@/lib/domain/leads-csv';
 
 const COLUMNS =
-  'id, card_id, event_sequence_number, colour_tag, prospect_name, prospect_company, prospect_email, prospect_phone, linkedin_url, prospect_website, problems, custom_problems, registered_at, first_viewed_at, prospect_submitted_email, prospect_submitted_phone, niche, prospect_form_answers, preferred_channel, followup_sent_at, followup_outcome, events(name), cards(prospect_details_removed)';
+  'id, card_id, event_sequence_number, colour_tag, prospect_name, prospect_company, prospect_email, prospect_phone, linkedin_url, prospect_website, problems, custom_problems, registered_at, first_viewed_at, prospect_submitted_email, prospect_submitted_phone, niche, prospect_form_answers, preferred_channel, followup_sent_at, followup_outcome, events(name), cards:cards!sessions_card_id_fkey(prospect_details_removed)';
 
 /** The API returns at most this many rows a request (supabase/config.toml max_rows). */
 const PAGE = 1000;

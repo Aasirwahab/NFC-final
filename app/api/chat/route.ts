@@ -20,7 +20,7 @@ import { pageGate } from '@/lib/db/landing';
 import { getRep } from '@/lib/db/server';
 import { serviceClient } from '@/lib/db/service';
 import { REP_DEVICE_COOKIE } from '@/lib/domain/audience';
-import { isValidCode, normaliseCode } from '@/lib/domain/codes';
+import { isLandingCode, normaliseCode } from '@/lib/domain/codes';
 import { redactContacts, routeKnownIntent } from '@/lib/chat/intent';
 import { availableActions } from '@/lib/landing/actions';
 import { emailConfigured } from '@/lib/email/mailer';
@@ -87,7 +87,7 @@ export async function POST(request: Request) {
     return fail('not_found', 404);
   };
 
-  if (!isValidCode(code)) return miss();
+  if (!isLandingCode(code)) return miss();
 
   const limit = await checkRateLimit('chat', ip);
   // The limiter itself is down: refuse rather than make unmetered model calls (it alerts).

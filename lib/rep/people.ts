@@ -3,8 +3,13 @@ import { shortDate, type LeadGroup } from '@/lib/rep/board';
 /** One person on the People tab: plain data, so it can cross to the client list. */
 export type PeopleLead = {
   stage?: string;
+  scheduled?: boolean;
   nextAction?: string;
+  autopilotAction?: string;
   channels?: string[];
+  noContact?: boolean;
+  /** Opened the booking calendar and did not book. */
+  openedBooking?: boolean;
   lastActivity?: number;
   id: string;
   eventId: string;
@@ -25,7 +30,7 @@ export type PeopleLead = {
   opens?: number;
   profileIssue?: string;
   photoUrl?: string | null;
-  /** Status word for the row: Reply now, Needs you, Waiting, Hot, Card-free, or the page state. */
+  /** Status word for the row: Reply now, Needs you, Waiting, Hot, or the next action. */
   status: string;
   /** Short age for search results: "6d", "3h", "just now". */
   age: string;
@@ -47,7 +52,7 @@ export const groupChips = [
   { key: 'all', label: 'All' },
   { key: 'hot', label: 'Hot' },
   { key: 'waiting', label: 'Waiting' },
-  { key: 'card-free', label: 'Card-free' },
+  { key: 'card-free', label: 'Without a card' },
   { key: 'needs-you', label: 'Needs you' },
 ] as const satisfies readonly { key: PeopleChip; label: string }[];
 
@@ -166,7 +171,7 @@ export function peopleStatus({
     case 'hot':
       return 'Viewed';
     case 'saved':
-      return cardFree ? 'Card-free' : pageStatus;
+      return cardFree ? 'Send follow-up' : pageStatus;
     default:
       return pageStatus;
   }

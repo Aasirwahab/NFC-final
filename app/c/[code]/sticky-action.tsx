@@ -2,6 +2,7 @@
 
 import { useContext, useEffect, useRef, useState } from 'react';
 import styles from '@/app/ui-slice.module.css';
+import { useCtaChain } from './cta-chain';
 import { ChatOpenContext } from './prospect-shell';
 
 /** Dock the same control; the placeholder stays in flow for a stable observer target. */
@@ -13,7 +14,9 @@ export function StickyAction({
   enabled?: boolean;
 }) {
   const chatOpen = useContext(ChatOpenContext);
-  const active = enabled && !chatOpen;
+  const { bookRequests } = useCtaChain();
+  // With the calendar open the button is gone: there is nothing to dock.
+  const active = enabled && !chatOpen && bookRequests === 0;
   const anchor = useRef<HTMLDivElement>(null);
   const clearance = useRef<HTMLDivElement>(null);
   const control = useRef<HTMLDivElement>(null);

@@ -1,10 +1,14 @@
 import 'server-only';
 import { enrichmentDisabled } from '@/lib/ai/models';
+import { autopilotDeps } from '@/lib/autopilot/deps';
+import { createAutopilotPlanHandler, createAutopilotSendHandler } from '@/lib/autopilot/handlers';
 import { productionEnrichDeps } from '@/lib/enrich/deps';
 import { createEnrichHandler } from '@/lib/enrich/pipeline';
 import { createProfileFetchHandler } from '@/lib/enrich/person/profile';
 import { productionProfileFetchDeps } from '@/lib/enrich/person/deps';
+import { emailFinderOn, productionEmailFinder } from '@/lib/enrich/email/store';
 import { emailConfigured } from '@/lib/email/mailer';
+import { env } from '@/lib/env';
 import { productionFollowupDeps } from '@/lib/followup/deps';
 import { createFollowupHandler } from '@/lib/followup/handler';
 import { createNotifyCardLeadHandler } from '@/lib/notify/card-lead';
@@ -13,8 +17,10 @@ import { createNotifyContactHandler } from '@/lib/notify/contact';
 import { productionNotifyContactDeps } from '@/lib/notify/contact-deps';
 import { createEventDigestHandler } from '@/lib/notify/digest';
 import { productionEventDigestDeps } from '@/lib/notify/digest-deps';
-import { productionNotifyTapDeps } from '@/lib/notify/deps';
+import { productionNotifyBookingDeps, productionNotifyTapDeps } from '@/lib/notify/deps';
+import { createNotifyBookingHandler } from '@/lib/notify/booking';
 import { createNotifyTapHandler } from '@/lib/notify/tap';
+import { crmReady } from '@/lib/crm/runtime';
 import type { Handlers } from './types';
 
 /**
@@ -46,6 +52,11 @@ if (!enrichEnabled) {
  */
 const notifyTap: Handlers[string] = (context) =>
   createNotifyTapHandler(productionNotifyTapDeps())(context);
+
+const notifyBooking: Handlers[string] = async (context) => {
+  if (env.RIGHT_MOMENT_ENABLED && emailConfigured())
+    await createNotifyBookingHandler(productionNotifyBookingDeps())(context);
+};
 
 /**
  * `event_digest` — the morning-after event email (2026-09-25 review). Always
@@ -96,21 +107,72 @@ const notifyCardLead: Handlers[string] = needsEmail('notify_card_lead', (context
   createNotifyCardLeadHandler(productionNotifyCardLeadDeps())(context),
 );
 
+/**
+ * Autopilot's jobs exist only while the switch is on. Off, any already queued wait untouched,
+ * so nothing is sent; on again, a message that is hours late gets a new time and a new preview.
+ */
+const autopilot: Handlers = env.AUTOPILOT_ENABLED
+  ? {
+      autopilot_sender_check: async (context) => {
+        const { senderCheck } = await import('@/lib/mailbox/worker');
+        await senderCheck(context);
+      },
+      autopilot_plan: async (context) => {
+        const { checkRecipientDomain } = await import('@/lib/mailbox/worker');
+        await createAutopilotPlanHandler({ ...autopilotDeps(), checkDomain: checkRecipientDomain })(
+          context,
+        );
+      },
+      autopilot_send: async (context) => {
+        const { checkRecipientDomain } = await import('@/lib/mailbox/worker');
+        await createAutopilotSendHandler({ ...autopilotDeps(), checkDomain: checkRecipientDomain })(
+          context,
+        );
+      },
+    }
+  : {};
+
+const emailFinderHandlers: Handlers = emailFinderOn()
+  ? {
+      email_finder: async (context) => {
+        if (context.job.session_id && env.ANYMAIL_FINDER_API_KEY)
+          await productionEmailFinder(context.job, env.ANYMAIL_FINDER_API_KEY)(context);
+      },
+    }
+  : {};
+
+const crm: Handlers = crmReady()
+  ? {
+      crm_sync: async (context) => {
+        const { runCrm } = await import('@/lib/crm/worker-store');
+        await runCrm(context);
+      },
+    }
+  : {};
+
 export const handlers: Handlers = enrichEnabled
   ? {
       enrich: (context) => createEnrichHandler(productionEnrichDeps())(context),
       notify_tap: notifyTap,
+      notify_booking: notifyBooking,
       notify_contact: notifyContact,
       notify_card_lead: notifyCardLead,
       event_digest: eventDigest,
       followup,
       profile_fetch: profileFetch,
+      ...autopilot,
+      ...emailFinderHandlers,
+      ...crm,
     }
   : {
       notify_tap: notifyTap,
+      notify_booking: notifyBooking,
       notify_contact: notifyContact,
       notify_card_lead: notifyCardLead,
       event_digest: eventDigest,
       followup,
       profile_fetch: profileFetch,
+      ...autopilot,
+      ...emailFinderHandlers,
+      ...crm,
     };

@@ -106,3 +106,8 @@ describe('the rep’s shared details', () => {
     expect((await del(ID)).status).toBe(401);
   });
 });
+
+it('keeps separate contacts visible during source removal', async () => {
+  state.rows = [{ id: ID, sessions: null, source: { erasure_requested_at: '2026-12-24' } }];
+  expect(await listCardLeads('rep-1')).toHaveLength(1);
+});

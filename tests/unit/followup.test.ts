@@ -46,7 +46,7 @@ describe('the no-tap follow-up draft (§19.3)', () => {
       channel: 'email',
       problem: 'asked about pricing for a small team',
     });
-    expect(draft).toContain('conversation: asked about pricing for a small team.');
+    expect(draft).toContain('come back to “asked about pricing for a small team”');
     expect(draft).not.toContain("I've put down a few thoughts");
   });
 

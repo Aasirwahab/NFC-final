@@ -2,11 +2,13 @@
 
 import { useEffect, useRef } from 'react';
 import styles from '@/app/ui-slice.module.css';
-import Cal, { getCalApi } from '@calcom/embed-react';
+import page from './their-page.module.css';
+import { getCalApi } from '@calcom/embed-react';
+import { CalCalendar } from '@/components/cal-calendar';
 import { useRouter } from 'next/navigation';
 import { Video } from 'lucide-react';
-import { SESSION_METADATA_KEY, type BookingLink } from '@/lib/booking/link';
-import { apiSend } from '@/lib/http/client';
+import type { BookingLink } from '@/lib/booking/link';
+import { trackBookingOpen } from '@/lib/landing/interaction';
 import { scheduleBookingRefresh } from '@/lib/booking/refresh';
 import { useCtaChain } from './cta-chain';
 import { BOOK_MEETING_LABEL } from '@/lib/landing/cta';
@@ -114,13 +116,10 @@ export function Booking({
         Close calendar
       </button>
       <div className="border-line-soft -mx-2 h-[36rem] overflow-hidden rounded-lg border">
-        <Cal
-          calLink={link.calLink}
-          config={{
-            [`metadata[${SESSION_METADATA_KEY}]`]: sessionId,
-            ...(prospectName ? { name: prospectName } : {}),
-            layout: 'month_view',
-          }}
+        <CalCalendar
+          link={link}
+          sessionId={sessionId}
+          name={prospectName}
           style={{ width: '100%', height: '100%', overflow: 'scroll' }}
         />
       </div>
@@ -128,25 +127,40 @@ export function Booking({
   );
 }
 
-export function BookMeetingAction({ code, link }: { code: string; link: BookingLink }) {
-  const { bookRequests, requestBook } = useCtaChain();
-  // A count, not a gate: a failure here must never stop anyone booking.
-  const count = () => apiSend(`/api/landing/${code}/booking-opened`, 'POST').catch(() => {});
+export function BookMeetingAction({
+  code,
+  link,
+  label = BOOK_MEETING_LABEL,
+  variant = 'main',
+}: {
+  code: string;
+  link: BookingLink;
+  label?: string;
+  /** quiet: outlined, when something else is the main action. row: a repeat lower down. */
+  variant?: 'main' | 'quiet' | 'row';
+}) {
+  const { bookRequests, requestBook, rightMoment } = useCtaChain();
+  const count = (trusted: boolean) => trackBookingOpen(code, rightMoment, trusted);
+
+  const className =
+    variant === 'main' ? `${styles.primaryAction} ${styles.bookAction}` : page.quietButton;
+  // One element per page carries the id the assistant and the rep's checks look for.
+  const id = variant === 'row' ? undefined : 'page-action-book';
 
   if (link.kind === 'external') {
     return (
       // One grid item: the caption belongs to the button, so the bar's gap does not split them.
       <div>
         <a
-          id="page-action-book"
+          id={id}
           href={link.href}
           target="_blank"
           rel="noopener noreferrer"
-          onClick={() => void count()}
-          className={`${styles.primaryAction} ${styles.bookAction}`}
+          onClick={(event) => count(event.isTrusted)}
+          className={className}
         >
           <Video className="h-5 w-5" aria-hidden="true" />
-          {BOOK_MEETING_LABEL}
+          {label}
         </a>
         <p className="text-ink-3 mt-1 text-center text-[12px] wrap-anywhere">Opens {link.host}</p>
       </div>
@@ -156,16 +170,16 @@ export function BookMeetingAction({ code, link }: { code: string; link: BookingL
 
   return (
     <button
-      id="page-action-book"
+      id={id}
       type="button"
-      onClick={() => {
+      onClick={(event) => {
         requestBook();
-        void count();
+        count(event.isTrusted);
       }}
-      className={`${styles.primaryAction} ${styles.bookAction}`}
+      className={className}
     >
       <Video className="h-5 w-5" aria-hidden="true" />
-      {BOOK_MEETING_LABEL}
+      {label}
     </button>
   );
 }

@@ -1,4 +1,5 @@
 import { generateText, Output, type LanguageModel } from 'ai';
+import type { ModelThinking } from '@/lib/ai/registry';
 import type { Json } from '@/lib/db/types';
 import {
   PermanentJobError,
@@ -52,6 +53,13 @@ import {
 import { z } from 'zod';
 import { reviewEvidence } from './review-evidence';
 import {
+  finishV14,
+  pitchPromptV14,
+  PITCH_PROMPT_VERSION_V14,
+  qualityGateV14,
+  reviewPromptV14,
+} from './pitch-v14';
+import {
   EMPTY_RESEARCH,
   researchOutputSchema,
   summaryEchoesInstructions,
@@ -99,7 +107,7 @@ export interface Semaphore {
   tryAcquire(): Promise<(() => Promise<void>) | null>;
 }
 
-export type ModelHandle = { id: string; model: LanguageModel };
+export type ModelHandle = { id: string; version?: string; model: LanguageModel };
 
 export type CommitOutcome = 'committed' | 'replay' | 'stale' | 'inactive' | 'missing';
 export type RejectOutcome = 'rejected' | 'stale' | 'inactive' | 'missing';
@@ -126,10 +134,12 @@ export type EnrichDeps = {
   fetchPage(url: string): Promise<{ ok: boolean; body: string; url: string }>;
   cache: ResearchCache;
   semaphore: Semaphore;
-  researchModel: ModelHandle;
+  researchModel: ModelHandle & { thinking?: ModelThinking };
   pitchModel: ModelHandle;
   /** Reads the conversation into a plan before the pitch. Absent: no plan step, pitch-v8 as before. */
   planModel?: ModelHandle;
+  /** PITCH_V14_ENABLED: short note in the rep's style, no plan step, read by a second model. */
+  pitchV14?: boolean;
   /** PITCH_V13_ENABLED: plan-v4 + pitch-v13 instead of plan-v3 + pitch-v12. Needs planModel. */
   pitchV13?: boolean;
   pitchSweetSpot?: boolean;
@@ -334,9 +344,10 @@ async function research(
       : base;
   }
 
-  // Keyed by model as well as domain: output from one model (or the mock) must
-  // never be served as another's.
-  const key = RESEARCH_KEY(resolved.domain, deps.researchModel.id, v13);
+  // Keep legacy keys for default thinking and isolate each explicit setting.
+  const { id, version = id, thinking = 'default' } = deps.researchModel;
+  const baseKey = RESEARCH_KEY(resolved.domain, id, v13);
+  const key = thinking === 'default' ? baseKey : `thinking:${thinking}:${baseKey}`;
   const cached = await deps.cache.get<Research>(key);
   if (cached) return { ...cached, domainSource: resolved.source };
 
@@ -358,7 +369,7 @@ async function research(
       ...base,
       summary: output.summary,
       facts: verifyFacts(output, site.text),
-      model: deps.researchModel.id,
+      model: version,
     };
     if (deps.websiteSearch)
       legacy.extraction = {
@@ -385,7 +396,7 @@ async function research(
       kept: evidence.length,
       ...(echoed ? { summaryDropped: true } : {}),
     },
-    model: deps.researchModel.id,
+    model: version,
   };
 
   await deps.cache.set(key, result, 7 * DAY);
@@ -557,6 +568,27 @@ async function writeWith(
   return text.trim();
 }
 
+/**
+ * The second reader of a v14 note. An outage throws, like an outage while writing: the job retries
+ * from its checkpoint with the same draft, and an unchecked note is never published.
+ */
+async function reviewV14(
+  brief: Brief,
+  note: string,
+  deps: EnrichDeps,
+  ctx: JobContext,
+): Promise<boolean> {
+  const { output } = await withModelSlot(deps, ctx, () =>
+    generateText({
+      model: (deps.planModel ?? deps.pitchModel).model,
+      ...reviewPromptV14(brief, note),
+      output: Output.object({ schema: z.object({ supported: z.boolean() }) }),
+      abortSignal: AbortSignal.timeout(PLAN_TIMEOUT_MS),
+    }),
+  );
+  return output.supported;
+}
+
 // ------------------------------------------------------------ the handler
 
 export function createEnrichHandler(deps: EnrichDeps): JobHandler {
@@ -634,7 +666,8 @@ export function createEnrichHandler(deps: EnrichDeps): JobHandler {
       snapshot,
       deps.pitchV13 || deps.pitchSweetSpot ? provenFacts(found) : found,
     );
-    if (deps.planModel && deps.personFacts) {
+    // v14 never shows profile facts to a model, so it does not wait for them.
+    if (deps.planModel && deps.personFacts && !deps.pitchV14) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       brief.personFacts = await Promise.race([
         deps.personFacts(sessionId).catch(() => []),
@@ -668,7 +701,7 @@ export function createEnrichHandler(deps: EnrichDeps): JobHandler {
       throw new CapReached();
     };
     const planV13 =
-      !brief.intent && deps.pitchV13 && !deps.pitchSweetSpot && deps.planModel
+      !brief.intent && deps.pitchV13 && !deps.pitchSweetSpot && !deps.pitchV14 && deps.planModel
         ? ((await step(
             `plan@${PLAN_PROMPT_VERSION_V13}`,
             STEP_MS.plan,
@@ -680,7 +713,10 @@ export function createEnrichHandler(deps: EnrichDeps): JobHandler {
         : null;
     // v12 plan: when v13 is off, or when its cap was hit (here or mid-run, see below).
     const planV12 = async () =>
-      !brief.intent && deps.planModel && (!deps.pitchV13 || deps.pitchSweetSpot || capFallback)
+      !brief.intent &&
+      !deps.pitchV14 &&
+      deps.planModel &&
+      (!deps.pitchV13 || deps.pitchSweetSpot || capFallback)
         ? ((await step(
             `plan@${deps.pitchSweetSpot ? 'sweet-spot-v2' : PLAN_PROMPT_VERSION}`,
             STEP_MS.plan,
@@ -712,6 +748,38 @@ export function createEnrichHandler(deps: EnrichDeps): JobHandler {
     // Stored with the research so the rep can read it; the prospect's page never does.
     let stored: Research & { plan?: Plan; plan_v13?: PlanV13 } = found;
 
+    if (deps.pitchV14) {
+      let attempt = 0;
+      drafted = await draft(
+        PITCH_PROMPT_VERSION_V14,
+        async (failures) =>
+          finishV14(
+            await writeWith(pitchPromptV14(brief, failures), deps, ctx),
+            brief.rep.firstName,
+          ),
+        async (text) => {
+          attempt += 1;
+          const result = qualityGateV14(text, brief);
+          if (!result.pass) return result;
+          const supported = await step(
+            `review${attempt}@${PITCH_PROMPT_VERSION_V14}`,
+            STEP_MS.plan,
+            () => reviewV14(brief, text, deps, ctx),
+          );
+          if (supported) return result;
+          return {
+            ...result,
+            pass: false,
+            failures: [
+              {
+                check: 'invented_detail' as const,
+                detail: 'the second check found something that was not given',
+              },
+            ],
+          };
+        },
+      );
+    }
     if (planV13) {
       try {
         stored = { ...found, plan_v13: planV13 };
@@ -829,7 +897,7 @@ export function createEnrichHandler(deps: EnrichDeps): JobHandler {
           sessionId,
           research: stored,
           pitch,
-          model: deps.pitchModel.id,
+          model: deps.pitchModel.version ?? deps.pitchModel.id,
           prompt: promptVersion,
           revision: brief.revision,
         })

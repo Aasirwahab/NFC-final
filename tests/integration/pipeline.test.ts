@@ -1491,3 +1491,100 @@ describe('pitch-v13 behind PITCH_V13_ENABLED (v0.4)', () => {
     expect(instructions).not.toContain('does not mention the problem they raised:');
   });
 });
+
+describe('pitch v14 (PITCH_V14_ENABLED)', () => {
+  const NOTE =
+    'Idle machines cost you twice, once standing still and once when someone hires another. Pick one yard and note anything that has not moved since Friday. That short list usually shows where to start. Which yard worries you most?';
+  const verdicts = (script: (boolean | 'fail')[]) => {
+    let call = 0;
+    return new MockLanguageModelV4({
+      modelId: 'reviewer',
+      doGenerate: async () => {
+        const next = script[Math.min(call++, script.length - 1)]!;
+        if (next === 'fail') throw new Error('provider down');
+        return {
+          content: [{ type: 'text' as const, text: JSON.stringify({ supported: next }) }],
+          finishReason: { unified: 'stop' as const, raw: undefined },
+          usage: {
+            inputTokens: { total: 0, noCache: 0, cacheRead: undefined, cacheWrite: undefined },
+            outputTokens: { total: 0, text: 0, reasoning: undefined },
+          },
+          warnings: [],
+        };
+      },
+    });
+  };
+  async function run(writer: Script[], review: (boolean | 'fail')[], style = 'warm') {
+    const pitch = scriptedPitchModel(writer);
+    const reviewer = verdicts(review);
+    const personFacts = vi.fn(async () => ['Current role: Zorblax Director']);
+    const web = deps(
+      { 'https://buildrite.co.uk/': BUILDRITE_HOME },
+      {
+        pitchV14: true,
+        // The older switches lose to v14.
+        pitchV13: true,
+        pitchSweetSpot: true,
+        planModel: { id: 'plan', model: reviewer },
+        pitchModel: { id: 'mock', model: pitch },
+        personFacts,
+      },
+    );
+    const lead = await prospect({
+      prospect_company: 'BuildRite Plant Hire',
+      prospect_email: 'tom@buildrite.co.uk',
+      custom_problems: 'Machines sit idle in the yard and nobody notices for days',
+    });
+    await db.query('update public.profiles set pitch_tone = $2, pitch_sample = $3 where id = $1', [
+      lead.userId,
+      style,
+      'Morning all, had a proper look at the yard rota today and reckon we can sort it by simply starting small.',
+    ]);
+    await drain(runner(web), 5);
+    return { ...lead, web, saved: await session(lead.sessionId), pitch, reviewer, personFacts };
+  }
+
+  it('writes one checked note, signed by the rep, with no research shown to the writer', async () => {
+    const { saved, pitch, reviewer, personFacts } = await run([NOTE], [true]);
+    expect(saved.enrichment_status).toBe('completed');
+    expect(saved.generated_pitch_prompt).toBe('pitch-v14');
+    expect(saved.generated_pitch).toContain('Which yard worries you most?\n\n— ');
+    expect(pitch.doGenerateCalls).toHaveLength(1);
+    expect(reviewer.doGenerateCalls).toHaveLength(1);
+    expect(personFacts).not.toHaveBeenCalled();
+    const saw = JSON.stringify(
+      [pitch, reviewer].flatMap((m) => m.doGenerateCalls.map((c) => c.prompt)),
+    );
+    for (const secret of ['seven depots', 'Zorblax', 'Arsenal']) expect(saw).not.toContain(secret);
+  });
+
+  it('carries the saved style and writing sample from the database to the writer', async () => {
+    const { pitch } = await run([NOTE], [true], 'mine');
+    expect(JSON.stringify(pitch.doGenerateCalls[0]!.prompt)).toContain(
+      'proper look at the yard rota',
+    );
+  });
+
+  it('rewrites once when the second check finds something invented', async () => {
+    const { saved, pitch } = await run([NOTE], [false, true]);
+    expect(saved.enrichment_status).toBe('completed');
+    expect(pitch.doGenerateCalls).toHaveLength(2);
+  });
+
+  it('never publishes the note when the second check says no twice', async () => {
+    const { saved } = await run([NOTE], [false]);
+    expect(saved.enrichment_status).toBe('failed');
+    expect(saved.generated_pitch).toBeNull();
+  });
+
+  it('holds the same draft while the second check is down, then publishes it', async () => {
+    const { saved, pitch, web, jobId, sessionId } = await run([NOTE], ['fail', true]);
+    expect(saved.generated_pitch).toBeNull();
+    for (let i = 0; i < 4 && (await job(jobId)).status !== 'done'; i++) {
+      await makeDue(jobId);
+      await drain(runner(web), 5);
+    }
+    expect((await session(sessionId)).enrichment_status).toBe('completed');
+    expect(pitch.doGenerateCalls).toHaveLength(1);
+  });
+});

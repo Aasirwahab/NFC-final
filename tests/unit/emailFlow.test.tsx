@@ -1,3 +1,4 @@
+import { emailEntryHref } from '@/lib/domain/lead-tabs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -12,7 +13,6 @@ vi.mock('@/lib/http/client', () => ({
 import {
   Composer,
   clearReturn,
-  emailEntryHref,
   readReturn,
   rememberReturn,
 } from '@/app/(app)/sessions/[id]/edit/composer';

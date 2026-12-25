@@ -1,129 +1,117 @@
 import Link from 'next/link';
-import { ChevronDown } from 'lucide-react';
-import { chatUsesMock } from '@/lib/ai/models';
-import { commonQuestions } from '@/lib/chat/knowledge';
-import { parseNiches } from '@/lib/db/rep';
 import { requireRep } from '@/lib/db/server';
 import { serviceClient } from '@/lib/db/service';
+import { env } from '@/lib/env';
+import { loadOffers } from '@/lib/rep/offer-store';
+import { getSetup } from '@/lib/rep/onboarding-store';
 import { loadPortfolio } from '../portfolio-data';
-import { KnowledgeForm, PlaybookForm, UnansweredQuestions } from '../settings-forms';
+import { UnansweredQuestions } from '../settings-forms';
 import { ShowcaseForm } from '../showcase-form';
-import { PortfolioRing, SetupHeading } from '../setup-elements';
+import { SetupHeading } from '../setup-elements';
+import { PortfolioForm } from './portfolio-form';
 import { PortfolioFragments } from './portfolio-fragments';
+import { QuickProof } from './quick-proof';
 import styles from '../../signal.module.css';
+import { PageSlide } from '../../page-slide';
 
 export const metadata = { title: 'Portfolio' };
 export const dynamic = 'force-dynamic';
+/** Reading a company website carries on after the answer, inside this limit. */
+export const maxDuration = 60;
 
 export default async function PortfolioPage() {
   const { userId } = await requireRep();
-  const db = serviceClient();
-  const [{ knowledge, entries, sections, showcase, playbook }, events, unanswered] =
-    await Promise.all([
-      loadPortfolio(userId),
-      db.from('events').select('niches').eq('user_id', userId),
-      db
-        .from('chat_unanswered')
-        .select('id, question, sessions!inner(status, erasure_requested_at)')
-        .eq('user_id', userId)
-        .eq('sessions.status', 'active')
-        .is('sessions.erasure_requested_at', null)
-        .is('resolved_at', null)
-        .order('created_at', { ascending: false })
-        .order('id', { ascending: false })
-        .limit(20),
-    ]);
-
-  const existingProblems = new Set(playbook.map(({ problem }) => problem.trim().toLowerCase()));
-  const suggestions = [
-    ...new Set(
-      (events.data ?? []).flatMap(({ niches }) =>
-        parseNiches(niches).flatMap(({ problems }) => problems),
-      ),
-    ),
-  ].filter((problem) => !existingProblems.has(problem.trim().toLowerCase()));
-  const kept = sections.filter((section) => section.kept).length;
-  const editors = {
-    who: (
-      <>
-        <EditorLink href="/settings/card#bio">Edit your bio</EditorLink>
-        <EditorLink href="/settings/card#company_name">Edit your company</EditorLink>
-        <KnowledgeForm entries={entries} topics={['about']} />
-      </>
-    ),
-    offer: (
-      <>
-        <EditorLink href="/settings/card#tagline">Edit your tagline and services</EditorLink>
-        <EditorLink href="/settings/privacy#pitch_hook">Edit your one-line offer</EditorLink>
-        <KnowledgeForm entries={entries} topics={['services', 'niche']} />
-      </>
-    ),
-    proof: (
-      <>
-        <KnowledgeForm entries={entries} topics={['proof']} />
-        <a href="#showcase" className={`${styles.editorLink} underline underline-offset-4`}>
-          Edit showcase and testimonials
-        </a>
-      </>
-    ),
-    cases: <ShowcaseForm items={showcase.items} quote={showcase.quote} />,
-    pricing: <KnowledgeForm entries={entries} topics={['pricing']} />,
-    avoid: <EditorLink href="/settings/privacy#pitch_avoid">Edit banned claims</EditorLink>,
-    follow: (
-      <>
-        <EditorLink href="/settings/privacy#pitch-tone">Edit your tone</EditorLink>
-        <KnowledgeForm entries={entries} topics={['faq', 'timeline']} />
-        <PlaybookForm entries={playbook} suggestions={suggestions} draftEnabled={!chatUsesMock()} />
-      </>
-    ),
-  };
+  const [{ business, entries, showcase }, unanswered, setup, offers] = await Promise.all([
+    loadPortfolio(userId),
+    serviceClient()
+      .from('chat_unanswered')
+      .select('id, question, sessions!inner(status, erasure_requested_at)')
+      .eq('user_id', userId)
+      .eq('sessions.status', 'active')
+      .is('sessions.erasure_requested_at', null)
+      .is('resolved_at', null)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(20),
+    // Website drafts are an extra: the page works without them.
+    env.ONBOARDING_ENABLED ? getSetup(userId).catch(() => null) : null,
+    loadOffers(userId),
+  ]);
+  const waiting = unanswered.data?.length ?? 0;
 
   return (
-    <PortfolioFragments className={`${styles.signalScreen} ${styles.signalForms}`}>
-      <SetupHeading>Portfolio</SetupHeading>
-      <section className={`${styles.tile} ${styles.ringRow}`} aria-label="Portfolio completeness">
-        <PortfolioRing kept={kept} total={sections.length} />
-        <div>
-          <p className="font-semibold">
-            {kept} of {sections.length} sections kept
-          </p>
-          <p className="text-ink-3">What the AI may say about you</p>
-        </div>
-      </section>
-      <div className="grid gap-2">
-        {sections.map(({ id, label, kept }) => (
-          <details key={id} className={styles.tile}>
-            <summary className={styles.portfolioSummary}>
-              <span className="font-semibold">{label}</span>
-              <span className={styles.label} data-kept={kept}>
-                {kept ? 'Kept' : 'Empty'}
-              </span>
-              <ChevronDown size={18} aria-hidden="true" />
-            </summary>
-            <div className="grid gap-2 pb-2">{editors[id]}</div>
-          </details>
-        ))}
-      </div>
-      <section className={styles.tile} aria-labelledby="common-questions-heading">
-        <h2 id="common-questions-heading" className={styles.label}>
-          Common questions
-        </h2>
-        <ul>
-          {commonQuestions(knowledge).map((question) => (
-            <li key={question.topic}>
-              <a href={`#kb-${question.topic}`} className={styles.editorLink}>
-                {question.label}
-                <span className={styles.label}>{question.covered ? 'Added' : 'Missing'}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <UnansweredQuestions
-        questions={unanswered.data ?? []}
-        loadError={Boolean(unanswered.error)}
-      />
-    </PortfolioFragments>
+    <PageSlide>
+      <PortfolioFragments className={`${styles.signalScreen} ${styles.signalForms}`}>
+        <SetupHeading>Portfolio</SetupHeading>
+        {env.ONBOARDING_ENABLED && (
+          <Link
+            className="inline-flex min-h-11 items-center font-bold underline"
+            href="/welcome?fill=ai"
+          >
+            Fill with my AI
+          </Link>
+        )}
+        <PortfolioForm
+          saved={{
+            company_name: business?.company_name ?? '',
+            tagline: business?.tagline ?? '',
+            services: (business?.services ?? []).join('\n'),
+            kb_proof: entries.proof ?? '',
+            kb_faq: entries.faq ?? '',
+            kb_pricing: entries.pricing ?? '',
+            kb_timeline: entries.timeline ?? '',
+            kb_about: entries.about ?? '',
+            kb_services: entries.services ?? '',
+            kb_niche: entries.niche ?? '',
+          }}
+          site={env.ONBOARDING_ENABLED ? (setup?.site ?? 'none') : null}
+          website={business?.website ?? setup?.site?.url ?? ''}
+          proof={<QuickProof items={showcase.items} />}
+          offers={offers}
+          moreLabel={
+            unanswered.error
+              ? 'More · Questions couldn’t load'
+              : waiting
+                ? `More · ${waiting} unanswered`
+                : 'More'
+          }
+          moreAlert={Boolean(unanswered.error)}
+          more={
+            <>
+              <details className={`${styles.folded} mt-4`}>
+                <summary>Photos, video and quotes</summary>
+                <div className={styles.foldedBody}>
+                  <ShowcaseForm items={showcase.items} quote={showcase.quote} />
+                </div>
+              </details>
+              <details className={`${styles.folded} mt-2`} open={waiting > 0}>
+                <summary>Questions prospects asked</summary>
+                <div className={styles.foldedBody}>
+                  <UnansweredQuestions
+                    questions={unanswered.data ?? []}
+                    loadError={Boolean(unanswered.error)}
+                  />
+                </div>
+              </details>
+              <details className={`${styles.folded} mt-2`}>
+                <summary>Tone, banned claims and topics</summary>
+                <div className={styles.foldedBody}>
+                  <EditorLink href="/settings/page-writing#pitch_hook">
+                    Edit your pitch opener
+                  </EditorLink>
+                  <EditorLink href="/settings/page-writing#pitch_avoid">
+                    Edit banned claims
+                  </EditorLink>
+                  <EditorLink href="/settings/page-writing#pitch-tone">Edit your tone</EditorLink>
+                  <EditorLink href="/settings/topics">Manage capture topics</EditorLink>
+                  <EditorLink href="/settings/card#bio">Edit your bio</EditorLink>
+                </div>
+              </details>
+            </>
+          }
+        />
+      </PortfolioFragments>
+    </PageSlide>
   );
 }
 

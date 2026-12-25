@@ -26,3 +26,11 @@ export function tabHref(sessionId: string, tab: LeadTab): string {
   const base = `/sessions/${encodeURIComponent(sessionId)}`;
   return tab === 'page' ? `${base}/preview` : `${base}/edit?tab=${tab}`;
 }
+
+/**
+ * The Details shortcut for a missing email address. `return=follow` asks the Details form to
+ * come back to Follow up after the rep saves (the form must honour it; it is ignored otherwise).
+ */
+export function emailEntryHref(sessionId: string): string {
+  return `${tabHref(sessionId, 'details')}&return=follow#email`;
+}

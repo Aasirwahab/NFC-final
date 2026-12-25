@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { pollDelay } from '@/lib/browser/poll-delay';
 import { apiGet } from '@/lib/http/client';
+import { isTyping } from '@/lib/landing/focus-action';
 import { craftingStep } from '@/lib/domain/crafting-steps';
 
 /**
@@ -32,7 +33,14 @@ const POLL_STEPS = [
 ] as const;
 const GIVE_UP_MS = 90_000;
 
-export function Crafting({ code, fallbackPitch }: { code: string; fallbackPitch: string }) {
+export function Crafting({
+  code,
+  fallbackPitch,
+}: {
+  code: string;
+  /** The template note, already laid out by the server. */
+  fallbackPitch: React.ReactNode;
+}) {
   const router = useRouter();
   const [gaveUp, setGaveUp] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -60,6 +68,7 @@ export function Crafting({ code, fallbackPitch }: { code: string; fallbackPitch:
         );
 
         if (status === 'completed' || status === 'failed' || status === 'held') {
+          if (isTyping()) return next();
           // Re-render on the server, which reads the freshly committed pitch.
           router.refresh();
           return;
@@ -92,21 +101,15 @@ export function Crafting({ code, fallbackPitch }: { code: string; fallbackPitch:
   }, [code, router]);
 
   if (gaveUp) {
-    return (
-      <div className="text-ink-2 mt-3 space-y-3.5 text-[17px] leading-relaxed">
-        <p>{fallbackPitch}</p>
-      </div>
-    );
+    return <div>{fallbackPitch}</div>;
   }
 
   // The note is readable at once (the deterministic one, which already names the
   // problem they raised); a sharper version replaces it in place when ready. The
   // prospect never sits in front of a spinner.
   return (
-    <div className="mt-3" aria-live="polite">
-      <div className="text-ink-2 space-y-3.5 text-[17px] leading-relaxed">
-        <p>{fallbackPitch}</p>
-      </div>
+    <div aria-live="polite">
+      {fallbackPitch}
 
       <div
         className="text-ink-3 mt-4 flex items-center gap-2 text-[11px] tracking-[0.08em] uppercase"

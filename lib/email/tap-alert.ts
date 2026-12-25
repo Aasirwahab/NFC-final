@@ -22,7 +22,7 @@ export type TapAlertInput = {
 
 export type Email = { subject: string; text: string; html: string };
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')

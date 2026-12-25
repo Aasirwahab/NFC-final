@@ -11,7 +11,7 @@ export function productionNotifyCardLeadDeps(): NotifyCardLeadDeps {
       const { data: lead, error } = await db
         .from('card_leads')
         .select(
-          'user_id, sessions(erasure_requested_at), name, email, phone, company, note, card_unverified, notified_at',
+          'user_id, sessions!card_leads_session_id_fkey(erasure_requested_at), name, email, phone, company, note, copy_failed, card_unverified, notified_at',
         )
         .eq('id', leadId)
         .maybeSingle();
@@ -33,6 +33,7 @@ export function productionNotifyCardLeadDeps(): NotifyCardLeadDeps {
         phone: lead.phone,
         company: lead.company,
         note: lead.note,
+        copyFailed: lead.copy_failed,
         cardUnverified: lead.card_unverified,
         notifiedAt: lead.notified_at,
       };

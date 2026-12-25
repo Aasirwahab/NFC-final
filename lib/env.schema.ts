@@ -13,6 +13,7 @@ import { z } from 'zod';
  */
 
 const required = z.string().min(1);
+const DEFAULT_DECISION_MODEL = 'typesafe/jev-1.13';
 
 /**
  * .env files carry unset variables as empty strings, not as absent keys. Without
@@ -22,6 +23,21 @@ const required = z.string().min(1);
 function blankAsUnset<T extends z.ZodTypeAny>(schema: T) {
   return z.preprocess((value) => (value === '' ? undefined : value), schema);
 }
+
+const modelThinking = blankAsUnset(
+  z.enum(['default', 'off', 'minimal', 'low', 'medium', 'high']).default('default'),
+);
+const thinkingKeys = [
+  'MODEL_SCAN_THINKING',
+  'MODEL_SCAN_FALLBACK_THINKING',
+  'MODEL_NOTE_THINKING',
+  'MODEL_RESEARCH_THINKING',
+  'MODEL_PLAN_THINKING',
+  'MODEL_PITCH_THINKING',
+  'MODEL_CHAT_THINKING',
+  'MODEL_REWRITE_THINKING',
+  'MODEL_DECISION_THINKING',
+] as const;
 
 /** Variables that must never reach the browser bundle. Guarded by CI gate 2. */
 export const serverEnvSchema = z
@@ -37,6 +53,14 @@ export const serverEnvSchema = z
     NEXT_PUBLIC_SUPABASE_URL: required.url(),
     NEXT_PUBLIC_SUPABASE_ANON_KEY: required,
     NEXT_PUBLIC_APP_URL: required.url(),
+
+    /** Let withRep handle session refresh on opted-in API routes. */
+    API_SINGLE_AUTH: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
 
     // Bearer secrets on the worker and cron routes (§15.3).
     WORKER_SECRET: required.min(24, 'use at least 24 characters'),
@@ -66,6 +90,21 @@ export const serverEnvSchema = z
      * research pass — but not a cheaper pitch model" as a margin lever.
      */
     MODEL_RESEARCH: blankAsUnset(z.string().optional()),
+    MODEL_SPEECH: blankAsUnset(z.string().optional()),
+    MODEL_SPEECH_FALLBACK: blankAsUnset(z.string().optional()),
+    MODEL_NOTE: blankAsUnset(z.string().optional()),
+    MODEL_PLAN: blankAsUnset(z.string().optional()),
+    MODEL_REWRITE: blankAsUnset(z.string().optional()),
+    MODEL_SCAN_THINKING: modelThinking,
+    MODEL_SCAN_FALLBACK: blankAsUnset(z.string().optional()),
+    MODEL_SCAN_FALLBACK_THINKING: modelThinking,
+    MODEL_NOTE_THINKING: modelThinking,
+    MODEL_RESEARCH_THINKING: modelThinking,
+    MODEL_PLAN_THINKING: modelThinking,
+    MODEL_PITCH_THINKING: modelThinking,
+    MODEL_CHAT_THINKING: modelThinking,
+    MODEL_REWRITE_THINKING: modelThinking,
+    MODEL_DECISION_THINKING: modelThinking,
     /**
      * Reads a photographed business card. Optional: with none set, card scanning is
      * off. Tested 2026-09-29 on 13 synthetic card images: deepseek/deepseek-v4-flash-vision-exp
@@ -103,6 +142,16 @@ export const serverEnvSchema = z
         .default('false')
         .transform((v) => v === 'true'),
     ),
+    /**
+     * Pitch v14: their point, one useful thing, one easy question, in the rep's chosen writing
+     * style. Wins over v13 and the sweet spot. Off = every note is written as before.
+     */
+    PITCH_V14_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
     PITCH_V13_ENABLED: blankAsUnset(
       z
         .enum(['true', 'false'])
@@ -122,6 +171,19 @@ export const serverEnvSchema = z
         .default('false')
         .transform((v) => v === 'true'),
     ),
+    /** First-time setup, website drafts and the practice person. Needs migration 20261224110000. Off = the app opens on Today as before. */
+    SETUP_AGENT_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+    ONBOARDING_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
     /** Follow-up rewrites a rep may spend per day, and all reps together. Each rewrite is a paid model call. */
     FOLLOWUP_REFINE_DAILY_PER_REP: blankAsUnset(
       z.coerce.number().int().min(0).max(1000).default(30),
@@ -129,8 +191,78 @@ export const serverEnvSchema = z
     FOLLOWUP_REFINE_DAILY_ACCOUNT: blankAsUnset(
       z.coerce.number().int().min(0).max(100000).default(300),
     ),
+    /** Human page returns and rep-only booking alerts. Needs migration 20261224190000. */
+    RIGHT_MOMENT_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+    /** Rep-only lead summary and edits. Needs migration 20261225100000. */
+    NEEDS_SUMMARY_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+    /** Autopilot: follow-ups that go by themselves from the rep's own mailbox. Off = nothing changes. */
+    AUTOPILOT_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+    /**
+     * Used for nothing else: encrypts mailbox tokens and signs opt-out links. Changing it signs
+     * every mailbox out and ends the opt-out links in emails already sent.
+     */
+    AUTOPILOT_SECRET_KEY: blankAsUnset(z.string().min(32, 'use at least 32 characters').optional()),
+    /** A mailbox that sends nothing, for local work and tests. Refused in production. */
+    AUTOPILOT_FAKE_MAILBOX: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+    /** Teams: a manager's event report. Off = no menu item, page, link or invite; staff also switch each team on. */
+    TEAMS_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+    CRM_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+    CRM_SECRET_KEY: blankAsUnset(z.string().min(32).optional()),
+    CRM_FAKE: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+    HUBSPOT_CLIENT_ID: blankAsUnset(z.string().trim().optional()),
+    HUBSPOT_CLIENT_SECRET: blankAsUnset(z.string().optional()),
+    // Send-only mailbox sign-in. A provider with either value missing is not offered.
+    GOOGLE_MAIL_CLIENT_ID: blankAsUnset(z.string().optional()),
+    GOOGLE_MAIL_CLIENT_SECRET: blankAsUnset(z.string().optional()),
+    MICROSOFT_MAIL_CLIENT_ID: blankAsUnset(z.string().optional()),
+    MICROSOFT_MAIL_CLIENT_SECRET: blankAsUnset(z.string().optional()),
     /** Pinned, because an alias like ~typesafe/jev-latest can change behaviour under us. */
-    JEV_MODEL: blankAsUnset(z.string().default('typesafe/jev-1.13')),
+    JEV_MODEL: blankAsUnset(z.string().default(DEFAULT_DECISION_MODEL)),
+    DECISION_MODEL: blankAsUnset(z.string().optional()),
+    DECISION_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .transform((v) => v === 'true')
+        .optional(),
+    ),
+    DECISION_MODEL_FALLBACK: blankAsUnset(z.string().optional()),
+    DECISION_API: blankAsUnset(z.enum(['alpha', 'v1']).default('alpha')),
+    DECISION_LIKELY_MIN: blankAsUnset(z.coerce.number().min(0.5).max(0.99).optional()),
 
     /** Web search, for finding a company's site and candidate profiles. mock = canned results for local work. */
     SEARCH_PROVIDER: blankAsUnset(z.enum(['brave', 'serper', 'serpapi', 'exa', 'mock']).optional()),
@@ -145,9 +277,19 @@ export const serverEnvSchema = z
       z.enum(['brave', 'serper', 'serpapi', 'exa']).optional(),
     ),
     SEARCH_FALLBACK2_API_KEY: blankAsUnset(z.string().optional()),
+    PEOPLE_SEARCH_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+    EXA_API_KEY: blankAsUnset(z.string().optional()),
 
     // Set by Vercel on every deployment. Absent locally.
+    VERCEL: blankAsUnset(z.string().optional()),
     VERCEL_ENV: blankAsUnset(z.enum(['production', 'preview', 'development']).optional()),
+    VERCEL_URL: blankAsUnset(z.string().optional()),
+    VERCEL_AUTOMATION_BYPASS_SECRET: blankAsUnset(z.string().optional()),
 
     /**
      * Retention (§23): sessions with no activity for this many months are deleted
@@ -229,6 +371,22 @@ export const serverEnvSchema = z
         .transform((v) => v === 'true'),
     ),
 
+    EMAIL_FINDER_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+    ANYMAIL_FINDER_API_KEY: blankAsUnset(z.string().trim().optional()),
+
+    /** Request and browser timing logs. */
+    TIMINGS_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+
     // Queue tuning, changeable without a code change (§25.3).
     JOB_CONCURRENCY: blankAsUnset(z.coerce.number().int().min(1).max(50).default(4)),
     JOB_BATCH: blankAsUnset(z.coerce.number().int().min(1).max(100).default(10)),
@@ -247,15 +405,58 @@ export const serverEnvSchema = z
   .superRefine((vars, ctx) => {
     // A real model id with no key would boot fine and fail on the first job, hours
     // later, at an event. Fail the build instead.
-    const ids = [vars.MODEL_PITCH, vars.MODEL_CHAT, vars.MODEL_RESEARCH, vars.MODEL_VISION].filter(
-      Boolean,
-    );
-    if (ids.some((id) => id !== 'mock') && !vars.MODEL_API_KEY) {
+    const ids = [
+      vars.MODEL_PITCH,
+      vars.MODEL_CHAT,
+      vars.MODEL_RESEARCH,
+      vars.MODEL_VISION,
+      vars.MODEL_SCAN_FALLBACK,
+      vars.MODEL_SPEECH,
+      vars.MODEL_SPEECH_FALLBACK,
+      vars.MODEL_NOTE,
+      vars.MODEL_PLAN,
+      vars.MODEL_REWRITE,
+    ];
+    if (ids.some((id) => id && id !== 'mock') && !vars.MODEL_API_KEY) {
       ctx.addIssue({
         code: 'custom',
         path: ['MODEL_API_KEY'],
         message:
-          'required when any of MODEL_PITCH, MODEL_CHAT or MODEL_RESEARCH is a real model id',
+          'required when a scan, speech, note, research, plan, pitch, chat or rewrite model is a real model id',
+      });
+    }
+
+    if (vars.MODEL_PROVIDER === 'gateway') {
+      for (const key of ['MODEL_SPEECH', 'MODEL_SPEECH_FALLBACK'] as const) {
+        if (vars[key] && vars[key] !== 'mock') {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'a real speech model requires MODEL_PROVIDER=openrouter',
+          });
+        }
+      }
+      for (const key of thinkingKeys) {
+        if (vars[key] !== 'default') {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'non-default thinking requires MODEL_PROVIDER=openrouter',
+          });
+        }
+      }
+    }
+
+    if (
+      vars.DECISION_LIKELY_MIN === undefined &&
+      ((vars.DECISION_MODEL && vars.DECISION_MODEL !== DEFAULT_DECISION_MODEL) ||
+        (vars.DECISION_MODEL_FALLBACK && vars.DECISION_MODEL_FALLBACK !== 'mock'))
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DECISION_LIKELY_MIN'],
+        message:
+          'required when DECISION_MODEL differs from typesafe/jev-1.13 or a real DECISION_MODEL_FALLBACK is set',
       });
     }
 
@@ -290,6 +491,44 @@ export const serverEnvSchema = z
       });
     }
 
+    if (vars.CRM_ENABLED && !vars.CRM_SECRET_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CRM_SECRET_KEY'],
+        message: 'required when CRM_ENABLED is true',
+      });
+    }
+    if (
+      vars.CRM_FAKE &&
+      (vars.VERCEL_ENV !== undefined || vars.VERCEL !== undefined || vars.NODE_ENV === 'production')
+    ) {
+      ctx.addIssue({ code: 'custom', path: ['CRM_FAKE'], message: 'local and test only' });
+    }
+
+    if (vars.AUTOPILOT_ENABLED && !vars.AUTOPILOT_SECRET_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['AUTOPILOT_SECRET_KEY'],
+        message: 'required when AUTOPILOT_ENABLED is true: mailbox tokens are stored encrypted',
+      });
+    }
+    if (vars.AUTOPILOT_FAKE_MAILBOX && vars.VERCEL_ENV !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['AUTOPILOT_FAKE_MAILBOX'],
+        message: 'local and test only: it says "sent" without sending anything',
+      });
+    }
+
+    if (vars.PEOPLE_SEARCH_ENABLED && !peopleSearchKey(vars)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EXA_API_KEY'],
+        message:
+          'PEOPLE_SEARCH_ENABLED=true requires an Exa key here or in a configured Exa search provider',
+      });
+    }
+
     if (vars.VERCEL_ENV === 'production') {
       for (const key of ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN'] as const) {
         if (!vars[key]) {
@@ -314,7 +553,14 @@ export const serverEnvSchema = z
   });
 
 /** The model settings a production deploy refuses, checked at build time (scripts/check-env.ts). */
-export const PRODUCTION_MOCK_MODELS = ['MODEL_PITCH', 'MODEL_CHAT', 'MODEL_RESEARCH'] as const;
+export const PRODUCTION_MOCK_MODELS = [
+  'MODEL_PITCH',
+  'MODEL_CHAT',
+  'MODEL_RESEARCH',
+  'MODEL_NOTE',
+  'MODEL_PLAN',
+  'MODEL_REWRITE',
+] as const;
 
 /**
  * Why this environment must not be built for production, or [] when it may. Real prospects
@@ -328,8 +574,8 @@ export function productionModelIssues(vars: Record<string, string | undefined>):
   const issues: string[] = [];
   for (const key of PRODUCTION_MOCK_MODELS) {
     const value = vars[key]?.trim();
-    // MODEL_RESEARCH may be unset (it follows MODEL_CHAT); the others default to the mock.
-    if (value === 'mock' || (!value && key !== 'MODEL_RESEARCH')) {
+    // Only pitch and chat default to the mock when unset.
+    if (value === 'mock' || (!value && (key === 'MODEL_PITCH' || key === 'MODEL_CHAT'))) {
       issues.push(`${key}: must be a real model id in production, not "mock"`);
     }
   }
@@ -352,6 +598,18 @@ export const clientEnvSchema = z.object({
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
 export type ClientEnv = z.infer<typeof clientEnvSchema>;
+
+export function peopleSearchKey(vars: ServerEnv): string | undefined {
+  return (
+    vars.EXA_API_KEY?.trim() ||
+    (vars.SEARCH_PROVIDER === 'exa' ? vars.SEARCH_API_KEY?.trim() : undefined) ||
+    (vars.SEARCH_FALLBACK_PROVIDER === 'exa' ? vars.SEARCH_FALLBACK_API_KEY?.trim() : undefined) ||
+    (vars.SEARCH_FALLBACK2_PROVIDER === 'exa'
+      ? vars.SEARCH_FALLBACK2_API_KEY?.trim()
+      : undefined) ||
+    undefined
+  );
+}
 
 /** Shared formatter so the build-time checker and the runtime report identically. */
 export function formatEnvIssues(error: z.ZodError): string {

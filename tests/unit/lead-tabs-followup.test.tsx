@@ -210,6 +210,7 @@ describe('Did you send it? prompt', () => {
 describe('the lead screen', () => {
   const session = {
     id: 'lead-1',
+    details_completed_at: '2026-12-10T09:00:00Z',
     card_id: 'card',
     problems: [],
     registered_at: '2026-12-10T09:00:00Z',
@@ -235,23 +236,13 @@ describe('the lead screen', () => {
         lead={<p>LEAD-SUMMARY</p>}
       />,
     );
-  // The pane a marker sits in, and whether that pane is hidden.
-  const paneOf = (html: string, marker: string) => {
-    const before = html.slice(0, html.indexOf(marker));
-    const panes = [...before.matchAll(/<div class="_pane_[^"]*"( hidden="")?>/g)];
-    return panes.at(-1)?.[1] ? 'hidden' : 'shown';
-  };
-  it('shows the dock on Follow up and hides it on Details', () => {
-    expect(paneOf(render('follow'), 'DOCK')).toBe('shown');
-    expect(paneOf(render('details'), 'DOCK')).toBe('hidden');
-    expect(paneOf(render('details'), 'LEAD-SUMMARY')).toBe('hidden');
-  });
-  it('keeps the Save bar to Details, so it never stacks on the dock', () => {
-    expect(paneOf(render('follow'), 'Save &amp; next')).toBe('hidden');
-    expect(paneOf(render('details'), 'Save &amp; next')).toBe('shown');
+  it('renders one lead with the save bar hidden until editing', () => {
+    const html = render('follow');
+    expect(html).toMatch(/LEAD-SUMMARY.*DOCK.*Edit details.*hidden="" class="_capture_.*>Save</s);
+    expect(html).not.toContain('aria-label="Lead"');
   });
   it('shows the private note on Follow up for the rep, read from the rep-only session', () => {
-    expect(render('follow')).toContain('Private note');
+    expect(render('follow')).toContain('Only you see this');
     expect(render('follow')).toContain('MD signs off after the fleet review');
   });
 });
@@ -384,4 +375,44 @@ describe('card eligibility for Live', () => {
       }),
     ).toBe(true);
   });
+});
+
+it('opens the Topics step when editing a saved lead without topics', () => {
+  const html = renderToStaticMarkup(
+    <DetailsForm
+      session={
+        {
+          id: 'lead-2',
+          status: 'active',
+          prospect_name: 'Sam Example',
+          details_completed_at: '2026-12-10T09:00:00Z',
+          registered_at: '2026-12-10T09:00:00Z',
+          problems: [],
+          custom_problems: null,
+        } as Partial<Row<'sessions'>> as Row<'sessions'>
+      }
+      niches={[]}
+      fallbackProblems={['Hiring']}
+      eventName={null}
+      cardCode=""
+      events={[]}
+      lookupEnabled={false}
+      scanEnabled={false}
+      aiEnabled={false}
+      justRegistered={false}
+      initialTab="details"
+    />,
+  );
+  expect(html).toMatch(/aria-current="step"[^>]*>Topics<\/button>/);
+  expect(html).toMatch(/ Hiring<\/button>/);
+});
+
+it('puts manual follow-up under More when Autopilot owns the Follow up card', () => {
+  const form = readFileSync('app/(app)/sessions/[id]/edit/details-form.tsx', 'utf8');
+  expect(form).toMatch(/<summary>More<\/summary>[\s\S]{0,200}manualFollowUp/);
+});
+
+it('keeps one back arrow in People lead navigation', () => {
+  const source = readFileSync('app/(app)/sessions/[id]/edit/neighbours.tsx', 'utf8');
+  expect(source.match(/<ChevronLeft /g)).toHaveLength(1);
 });

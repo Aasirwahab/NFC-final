@@ -1,3 +1,5 @@
+import { firstEmailLinkLines, offerEmailDraft, type FirstEmailLinks } from './first-email';
+import type { Offer } from '@/lib/landing/offer';
 import { nextQuestion, type Intent } from '@/lib/domain/conversation';
 /**
  * The no-tap follow-up draft (spec §19.3).
@@ -21,6 +23,8 @@ export type FollowupInput = {
   intent?: Intent;
   problem: string | null;
   businessName: string | null;
+  offer?: Pick<Offer, 'headline' | 'price' | 'example'> | null;
+  links?: FirstEmailLinks;
 };
 
 export function followupChannel(session: {
@@ -72,7 +76,7 @@ export function composeFollowupDraft(input: FollowupInput): string {
       // Same line as the greeting, so lower-case after the comma.
       `good to meet you${where}.`,
       topic
-        ? `I'd be happy to continue our conversation: ${topic}.`
+        ? `Happy to come back to “${topic}” if it helps.`
         : 'Happy to pick up where we left off whenever suits you.',
       me,
     ].join(' ');
@@ -83,7 +87,7 @@ export function composeFollowupDraft(input: FollowupInput): string {
     '',
     `Good to meet you${where}.`,
     topic
-      ? `I'd be glad to continue our conversation: ${topic}.`
+      ? `If you'd like to come back to “${topic}”, I'm happy to help.`
       : "I'd be glad to pick up where we left off. Fifteen minutes would be enough.",
     '',
     'Would one day next week work?',
@@ -129,11 +133,20 @@ export function draftForChannel(
   input: Omit<FollowupInput, 'channel'>,
 ): ReachDraft | null {
   if (channel === 'call') return null;
-  if (channel === 'email')
+  if (channel === 'email') {
+    const offerDraft = input.offer ? offerEmailDraft({ ...input, offer: input.offer }) : null;
+    const lines =
+      input.links &&
+      firstEmailLinkLines(input.links)
+        .map(({ label, href }) => `${label}: ${href}`)
+        .join('\n');
     return {
-      text: composeFollowupDraft({ ...input, channel: 'email' }),
-      subject: 'Good to meet you',
+      text: [offerDraft?.body ?? composeFollowupDraft({ ...input, channel: 'email' }), lines]
+        .filter(Boolean)
+        .join('\n\n'),
+      subject: offerDraft?.subject ?? 'Good to meet you',
     };
+  }
   const text = composeFollowupDraft({ ...input, channel: 'linkedin' });
   return { text: channel === 'linkedin' ? fitConnectionNote(text) : text, subject: null };
 }

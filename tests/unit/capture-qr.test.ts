@@ -102,6 +102,47 @@ describe('classifyQr: contacts', () => {
     });
   });
 
+  it.each([true, false])('keeps both vCard links (profile first: %s)', (profileFirst) => {
+    const urls = [
+      'item1.URL:https://linkedin.com/in/ada-example?trk=qr#about',
+      'URL:https://ada.example/team',
+      'URL:https://other.example/',
+    ];
+    if (!profileFirst) [urls[0], urls[1]] = [urls[1]!, urls[0]!];
+    expect(classifyQr(['BEGIN:VCARD', ...urls, 'END:VCARD'].join('\n'))).toMatchObject({
+      linkedin: 'https://www.linkedin.com/in/ada-example',
+      card: { website: 'ada.example' },
+    });
+  });
+
+  it('reads a social profile and keeps a short link only for checking', () => {
+    expect(
+      classifyQr(
+        [
+          'BEGIN:VCARD',
+          'URL:https://lnkd.in/fictional',
+          'URL:https://www.linkedin.com/company/fictional',
+          'X-SOCIALPROFILE;TYPE=linkedin:https://linkedin.com/in/ada-example?trk=qr',
+          'URL:https://ada.example',
+          'END:VCARD',
+        ].join('\n'),
+      ),
+    ).toMatchObject({
+      linkedin: 'https://www.linkedin.com/in/ada-example',
+      checkLink: 'https://lnkd.in/fictional',
+      card: { website: 'ada.example' },
+    });
+  });
+
+  it.each([true, false])('keeps both MECARD links (profile first: %s)', (profileFirst) => {
+    const urls = ['URL:https://linkedin.com/in/ada-example?trk=qr', 'URL:https://ada.example'];
+    if (!profileFirst) urls.reverse();
+    expect(classifyQr('MECARD:N:Example,Ada;' + urls.join(';') + ';;')).toMatchObject({
+      linkedin: 'https://www.linkedin.com/in/ada-example',
+      card: { website: 'ada.example' },
+    });
+  });
+
   it('drops contact values that fail the card cleaning', () => {
     const r = classifyQr(
       'BEGIN:VCARD\nFN:Tom\nEMAIL:not-an-email\nTEL:12\nURL:javascript:alert(1)\nEND:VCARD',

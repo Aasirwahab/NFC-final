@@ -1,4 +1,5 @@
 import type { RepRequest } from '@/lib/db/requests';
+import { sameRequest } from '@/lib/domain/prospect-requests-view';
 import { apiGet } from '@/lib/http/client';
 
 /**
@@ -13,8 +14,5 @@ export async function recheckRequest(
   const current = await apiGet<{ requests: RepRequest[] }>(
     `/api/requests?contact=${encodeURIComponent(expected.sessionId)}`,
   );
-  const fresh = current.requests.find((request) => request.id === expected.id);
-  return fresh && fresh.channel === expected.channel && fresh.contact === expected.contact
-    ? fresh
-    : null;
+  return current.requests.find((request) => sameRequest(expected, request)) ?? null;
 }

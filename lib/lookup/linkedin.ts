@@ -1,6 +1,17 @@
-import type { JevClient } from '@/lib/jev/client';
-import { SearchUnavailableError, type SearchFn } from '@/lib/search/types';
+import { inSearchLookup } from '@/lib/search/lookup-scope';
+import type { DecisionClient } from '@/lib/decisions/client';
+import {
+  SearchUnavailableError,
+  type LookupStatus,
+  type PeopleSearchFn,
+  type SearchFn,
+  type SearchOptions,
+  type SearchResults,
+} from '@/lib/search/types';
 import { decisionText, RESULT_RULE } from './decision';
+import { profileUrl } from './profile-url';
+
+export { profileUrl };
 
 /**
  * "Which LinkedIn profile is theirs?" Search-result text only: we NEVER load
@@ -27,7 +38,11 @@ export type ProfileCandidate = {
   score: number;
 };
 
-export type ProfileLookup = { candidates: ProfileCandidate[]; likelyUrl: string | null };
+export type ProfileLookup = {
+  candidates: ProfileCandidate[];
+  likelyUrl: string | null;
+  status: LookupStatus;
+};
 
 // ---------------------------------------------------------------- names
 
@@ -134,19 +149,6 @@ export function nameRelation(typed: string, candidateName: string): NameRelation
 
 // -------------------------------------------------------------- results
 
-/** Canonical form of a profile link; null for anything that is not a person's profile. */
-export function profileUrl(raw: string): string | null {
-  try {
-    const u = new URL(raw);
-    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
-    if (!/(^|\.)linkedin\.com$/i.test(u.hostname)) return null;
-    const m = u.pathname.match(/^\/in\/([^/?#]+)/i);
-    return m ? `https://www.linkedin.com/in/${m[1]}` : null;
-  } catch {
-    return null;
-  }
-}
-
 /** "Name - Role - Company | LinkedIn" -> the pieces. */
 export function splitHeadline(title: string): { name: string; rest: string } {
   const cleaned = title.replace(/\s*[|·]\s*LinkedIn.*$/i, '').trim();
@@ -162,14 +164,25 @@ const POOL = 15;
 const WAVE_MS = 12_000;
 /** Both waves together stay inside this; the looser wave gets whatever the first one left. */
 const TOTAL_MS = 20_000;
+const PEOPLE_FIRST_WAVE_MS = 3_000;
+const PEOPLE_TOTAL_MS = 5_000;
+const LOOSE_WAVE_MIN_MS = 1_500;
+const MAX_PROVIDER_CALLS = 8;
 
 type Settled<T> = PromiseSettledResult<T> | { status: 'timeout' };
 
 /** The promise's outcome, or "timeout" if it has not settled within ms. */
-async function settleWithin<T>(pending: Promise<T>, ms: number): Promise<Settled<T>> {
+async function settleWithin<T>(
+  pending: Promise<T>,
+  ms: number,
+  controller?: AbortController,
+): Promise<Settled<T>> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<Settled<T>>((resolve) => {
-    timer = setTimeout(() => resolve({ status: 'timeout' }), ms);
+    timer = setTimeout(() => {
+      resolve({ status: 'timeout' });
+      controller?.abort();
+    }, ms);
   });
   try {
     return await Promise.race([
@@ -182,6 +195,18 @@ async function settleWithin<T>(pending: Promise<T>, ms: number): Promise<Settled
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function settleBefore<T>(
+  run: (signal: AbortSignal) => Promise<T>,
+  deadline: number,
+  signal?: AbortSignal,
+): Promise<Settled<T>> {
+  const remaining = deadline - Date.now();
+  if (signal?.aborted || remaining <= 0) return { status: 'timeout' };
+  const controller = new AbortController();
+  const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+  return settleWithin(run(combined), remaining, controller);
 }
 
 /** "Bluewave Logistics Limited" -> "Bluewave Logistics": profiles rarely carry the legal suffix. */
@@ -206,30 +231,75 @@ export function phrase(text: string): string {
 /** What the rep picked about the lead: business-level text only, never personal details. */
 export type LeadContext = { niche?: string | null; problems?: string[] };
 
-export async function findLinkedInProfile(input: {
-  search: SearchFn;
-  jev: JevClient | null;
+type ProfileLookupInput = {
+  search: SearchFn | null;
+  peopleSearch?: PeopleSearchFn;
+  onProviderCalls?: (count: number) => void;
+  decision: DecisionClient | null;
+  likelyMin?: number;
   name: string;
   /** The standard romanisation of a non-Latin name from a card scan: profiles are often in Latin. */
   altName?: string | null;
   company?: string | null;
+  title?: string;
+  place?: string;
   /** The industry and problems picked on the capture screen: they help order namesakes. */
   context?: LeadContext;
   /** Per search wave; tests shorten it. */
   waveMs?: number;
-}): Promise<ProfileLookup> {
-  const waveMs = input.waveMs ?? WAVE_MS;
+  signal?: AbortSignal;
+};
+
+export function findLinkedInProfile(input: ProfileLookupInput): Promise<ProfileLookup> {
+  return inSearchLookup(
+    [...(input.search?.providers ?? []), ...(input.peopleSearch?.providers ?? [])],
+    () => findProfile(input),
+  );
+}
+
+async function findProfile(input: ProfileLookupInput): Promise<ProfileLookup> {
+  const likelyMin = input.decision ? (input.likelyMin ?? LIKELY_MIN) : LIKELY_MIN;
   const startedAt = Date.now();
+  const { search, peopleSearch } = input;
+  const waveMs = input.waveMs ?? WAVE_MS;
+  const deadline = startedAt + (peopleSearch ? PEOPLE_TOTAL_MS : TOTAL_MS);
+  const firstDeadline = startedAt + Math.min(waveMs, PEOPLE_FIRST_WAVE_MS);
+  let incomplete = false;
+  let providerCalls = 0;
+  if (peopleSearch) input.onProviderCalls?.(0);
+  const startProviderCall = () => {
+    if (providerCalls >= MAX_PROVIDER_CALLS) {
+      incomplete = true;
+      return false;
+    }
+    providerCalls++;
+    input.onProviderCalls?.(providerCalls);
+    return true;
+  };
+  let hadAnswer = false;
+  const onAnswer = () => {
+    hadAnswer = true;
+  };
+  const searchBefore = (run: (options: SearchOptions) => Promise<SearchResults>, until: number) =>
+    settleBefore(
+      async (signal) =>
+        run({
+          count: 10,
+          signal,
+          onAnswer,
+          ...(peopleSearch ? { startProviderCall } : {}),
+          ...(peopleSearch?.providers?.length ? { peopleAvailable: true } : {}),
+        }),
+      until,
+      input.signal,
+    );
   const company = input.company?.trim() ? searchCompany(input.company.trim()) : null;
   // Two shapes, measured on 8 well-known people (2026-09-29): the plain phrase query
   // found more profiles; the site: one finds others. Both run together and BOTH are kept:
   // keeping only the plain one let a single namesake hide the right person (review 2026-12-04).
   const plain = `"${phrase(input.name)}"${company ? ` "${phrase(company)}"` : ''} LinkedIn`;
   const scoped = `site:linkedin.com/in "${phrase(input.name)}"${company ? ` "${phrase(company)}"` : ''}`;
-  // A failure of one query must not sink the lookup: the other still answers. Only when
-  // neither answered is the search "unavailable". Each query gets the same time limit, so
-  // neither vendor can hold the whole lookup; but a query that was cut off may have held a
-  // second person of that name, so then nothing is recommended as "Likely" (the rep picks).
+  // A failed or cut-off query may have hidden a namesake, so the rep picks from any answers.
   const alt = input.altName?.trim();
   const altName = alt && alt.toLowerCase() !== input.name.trim().toLowerCase() ? alt : null;
   const names = altName ? [input.name, altName] : [input.name];
@@ -242,29 +312,47 @@ export async function findLinkedInProfile(input: {
     names
       .map((n) => nameRelation(n, candidate))
       .reduce((best, r) => (order.indexOf(r) < order.indexOf(best) ? r : best), 'different');
-  const firstWave = await Promise.all(
-    queries.map((q) => settleWithin(input.search(q, { count: 10 }), waveMs)),
-  );
-  if (!firstWave.some((r) => r.status === 'fulfilled')) {
+  const firstSearches = search
+    ? queries.map((q) =>
+        searchBefore(
+          (options) => search(q, options),
+          peopleSearch ? firstDeadline : startedAt + waveMs,
+        ),
+      )
+    : [];
+  if (peopleSearch) {
+    const person = { name: input.name, altName, company, title: input.title, place: input.place };
+    firstSearches.push(
+      searchBefore(
+        (options) =>
+          peopleSearch(person, {
+            ...options,
+            onlyProvider: !search,
+          }),
+        firstDeadline,
+      ),
+    );
+  }
+  const firstWave = await Promise.all(firstSearches);
+  if (!hadAnswer && !firstWave.some((r) => r.status === 'fulfilled')) {
     const failed = firstWave.find((r) => r.status === 'rejected');
     throw failed ? failed.reason : new SearchUnavailableError();
   }
-  let incomplete = firstWave.some((r) => r.status !== 'fulfilled');
+  const missed = (r: Settled<SearchResults>) => r.status !== 'fulfilled' || r.value.partial;
+  if (firstWave.some(missed)) incomplete = true;
   let results = firstWave.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
 
   // No profile with this person's exact name yet (a nickname, a typo, a middle name, a
   // company the profile does not mention, or a different spelling of it): ask looser
-  // questions at once. One drops the company; the other keeps only the surname exact, so Tom
-  // finds Thomas and Zaid finds Zaidh. Skipped when the first wave was already slow: the
-  // route stops at 30s. A slow first wave no longer skips it: it just gets the time left
-  // of TOTAL_MS (a slow vendor is exactly when the loose search finds Zaid -> Zaidh).
+  // questions at once. One drops the company; the other keeps only the surname exact.
   const nameFound = results.some((r) => {
     if (!profileUrl(r.url)) return false;
     const rel = relationTo(splitHeadline(r.title).name);
     return rel === 'same' || rel === 'alias';
   });
-  const looseMs = Math.min(waveMs, TOTAL_MS - (Date.now() - startedAt));
-  if (!nameFound && looseMs > 0) {
+  const looseMs = Math.min(waveMs, deadline - Date.now());
+  if (search && !nameFound && looseMs < (peopleSearch ? LOOSE_WAVE_MIN_MS : 1)) incomplete = true;
+  if (search && !nameFound && (peopleSearch ? looseMs >= LOOSE_WAVE_MIN_MS : looseMs > 0)) {
     const nameTokens = normaliseName(input.name.replace(/'/g, ''));
     const first = nameTokens[0];
     const last = nameTokens.length > 1 ? nameTokens[nameTokens.length - 1] : null;
@@ -289,9 +377,11 @@ export async function findLinkedInProfile(input: {
       }
     }
     const settled = await Promise.all(
-      loose.map((q) => settleWithin(input.search(q, { count: 10 }), looseMs)),
+      loose.map((q) =>
+        searchBefore((options) => search(q, options), Math.min(deadline, Date.now() + looseMs)),
+      ),
     );
-    if (settled.some((r) => r.status !== 'fulfilled')) incomplete = true;
+    if (settled.some(missed)) incomplete = true;
     results = [...results, ...settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []))];
   }
 
@@ -339,15 +429,36 @@ export async function findLinkedInProfile(input: {
   // it could be the other half of a tie: no recommendation then (the rep picks).
   if (named.length > POOL) incomplete = true;
 
+  const judge = input.decision;
+  const markIncomplete = () => {
+    incomplete = true;
+  };
+  const judgeBeforeDeadline = async <T>(run: (signal: AbortSignal) => Promise<T>) => {
+    const settled = await settleBefore(async (signal) => run(signal), deadline);
+    if (settled.status === 'fulfilled') return settled.value;
+    incomplete = true;
+    return null;
+  };
+  const decision: DecisionClient | null =
+    peopleSearch && judge
+      ? {
+          pick: (request) =>
+            judgeBeforeDeadline((signal) => judge.pick(request, signal, markIncomplete)),
+          yes: (request) =>
+            judgeBeforeDeadline((signal) => judge.yes(request, signal, markIncomplete)),
+        }
+      : judge;
+
   const candidates = await Promise.all(
     pool.map(async (p): Promise<ProfileCandidate> => {
       const company$ = await companyRelation(
-        input.jev,
+        decision,
         company,
         p.rest,
         p.snippet,
         [...names, p.candidateName],
         altName ? [altName] : [],
+        likelyMin,
       );
       const base = classify(p.relation, company$);
       // Only a nudge for ordering: when the company text settles nothing, a headline that
@@ -355,7 +466,7 @@ export async function findLinkedInProfile(input: {
       let score = base.score;
       if (base.label === 'ambiguous') {
         const fit = await industryFit(
-          input.jev,
+          decision,
           input.context,
           redactNames(
             `${p.rest}. ${p.snippet}`,
@@ -363,7 +474,7 @@ export async function findLinkedInProfile(input: {
             altName ? [altName] : [],
           ),
         );
-        if (fit !== null) score = Math.min(LIKELY_MIN - 0.01, score + 0.25 * fit);
+        if (fit !== null) score = Math.min(likelyMin - 0.01, score + 0.25 * fit);
       }
       return { url: p.url, headline: p.headline, snippet: p.snippet, label: base.label, score };
     }),
@@ -372,7 +483,7 @@ export async function findLinkedInProfile(input: {
   candidates.sort((a, b) => b.score - a.score);
 
   // Ties are judged across the whole pool, not just the five shown.
-  const exact = candidates.filter((c) => c.label === 'exact_match' && c.score >= LIKELY_MIN);
+  const exact = candidates.filter((c) => c.label === 'exact_match' && c.score >= likelyMin);
   // Two strong matches (a big company with two people of that name) is a tie: recommend nothing.
   // A search that was cut off may have held the other half of a tie: no recommendation then.
   const likely =
@@ -381,7 +492,11 @@ export async function findLinkedInProfile(input: {
     candidates.filter((c) => c.label === 'exact_match').length === 1
       ? exact[0]!
       : null;
-  return { candidates: candidates.slice(0, MAX_CANDIDATES), likelyUrl: likely?.url ?? null };
+  return {
+    candidates: candidates.slice(0, MAX_CANDIDATES),
+    likelyUrl: likely?.url ?? null,
+    status: incomplete ? 'partial' : 'complete',
+  };
 }
 
 // ------------------------------------------------------------ judgement
@@ -460,12 +575,13 @@ export function redactNames(
 }
 
 async function companyRelation(
-  jev: JevClient | null,
+  decision: DecisionClient | null,
   company: string | null,
   employerText: string,
   snippet: string,
   names: string[],
-  everyWord: string[] = [],
+  everyWord: string[],
+  likelyMin: number,
 ): Promise<{ relation: CompanyRelation; sameProbability: number | null }> {
   if (!company) return { relation: 'not_stated', sameProbability: null };
   const text = redactNames(`${employerText}. ${snippet}`.trim(), names, everyWord);
@@ -475,15 +591,15 @@ async function companyRelation(
   // longer blanks the text: Jev is asked about the CURRENT employer, and a match that
   // sits beside past-role words is capped below "Likely" so the rep confirms it.
   const pastRole = PAST_ROLE.test(text);
-  if (pastRole && !jev) return { relation: 'not_stated', sameProbability: null };
-  if (!jev) {
+  if (pastRole && !decision) return { relation: 'not_stated', sameProbability: null };
+  if (!decision) {
     // No judge: a plain substring test is the only evidence, and it can only say "same".
     return text.toLowerCase().includes(company.toLowerCase())
       ? { relation: 'same_company', sameProbability: 0.6 }
       : { relation: 'not_stated', sameProbability: null };
   }
 
-  const pick = await jev.pick({
+  const pick = await decision.pick({
     // The person's name is blanked out here on purpose: Jev judges the employer text only.
     state: `Target company: ${decisionText(company)}. Text from a search result about a person (name removed): <result>${decisionText(text || '(nothing)')}</result>`,
     question:
@@ -502,21 +618,21 @@ async function companyRelation(
   const p = pick.probabilities['same_company'] ?? null;
   if (pastRole && relation === 'same_company') {
     // Past-role words in the text: a current match still counts, but never as "Likely" alone.
-    return { relation, sameProbability: Math.min(p ?? 0.6, (LIKELY_MIN - 0.01) / 0.95) };
+    return { relation, sameProbability: Math.min(p ?? 0.6, (likelyMin - 0.01) / 0.95) };
   }
   return { relation, sameProbability: p };
 }
 
 /** Does the (name-free) headline text fit the industry or problems the rep picked? 0 to 1, or null. */
 export async function industryFit(
-  jev: JevClient | null,
+  decision: DecisionClient | null,
   context: LeadContext | undefined,
   text: string,
 ): Promise<number | null> {
   const niche = context?.niche?.trim();
   const problems = (context?.problems ?? []).filter(Boolean).slice(0, 5);
-  if (!jev || (!niche && problems.length === 0) || !text.trim()) return null;
-  return jev.yes({
+  if (!decision || (!niche && problems.length === 0) || !text.trim()) return null;
+  return decision.yes({
     state: `Industry: ${decisionText(niche || 'not stated')}. Problems raised: ${decisionText(problems.join('; ') || 'none')}. Text from a search result about a person (name removed): <result>${decisionText(text)}</result>`,
     question:
       RESULT_RULE +

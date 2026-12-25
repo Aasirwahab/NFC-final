@@ -1,5 +1,5 @@
-import type { JevClient } from '@/lib/jev/client';
-import type { SearchFn, SearchResult } from '@/lib/search/types';
+import type { DecisionClient } from '@/lib/decisions/client';
+import type { LookupStatus, SearchFn, SearchResult } from '@/lib/search/types';
 import { candidateDomains, pageNamesCompany } from '@/lib/enrich/domain';
 import { htmlToText } from '@/lib/enrich/html';
 import { decisionText, RESULT_RULE } from './decision';
@@ -28,7 +28,11 @@ export type SiteCandidate = {
   score: number | null;
 };
 
-export type SiteLookup = { candidates: SiteCandidate[]; likelyUrl: string | null };
+export type SiteLookup = {
+  candidates: SiteCandidate[];
+  likelyUrl: string | null;
+  status: LookupStatus;
+};
 
 /** Above this, the top candidate is labelled "likely". Set from our own test cases (0.87 to 0.95 when right). */
 export const LIKELY_SITE_CONFIDENCE = 0.75;
@@ -73,13 +77,16 @@ type FetchPage = (url: string) => Promise<{ ok: boolean; body: string }>;
 
 export async function findCompanySite(input: {
   search: SearchFn;
-  jev: JevClient | null;
+  decision: DecisionClient | null;
+  likelyMin?: number;
   name: string;
   place?: string | null;
   /** When given, a guessed domain whose homepage names the company is shown first. */
   fetchPage?: FetchPage;
   includeSourceUrl?: boolean;
   bypassCache?: boolean;
+  signal?: AbortSignal;
+  deadline?: AbortSignal;
 }): Promise<SiteLookup> {
   const [lookup, guess] = await Promise.all([
     searchSites(input),
@@ -94,23 +101,28 @@ export async function findCompanySite(input: {
 
 async function searchSites(input: {
   search: SearchFn;
-  jev: JevClient | null;
+  decision: DecisionClient | null;
+  likelyMin?: number;
   name: string;
   place?: string | null;
   includeSourceUrl?: boolean;
   bypassCache?: boolean;
+  signal?: AbortSignal;
+  deadline?: AbortSignal;
 }): Promise<SiteLookup> {
   const place = input.place?.replace(/["\n\r\t]/g, ' ').trim();
   const name = input.name
     .replace(/["\n\r\t]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  if (name.length < 2) return { candidates: [], likelyUrl: null };
+  if (name.length < 2) return { candidates: [], likelyUrl: null, status: 'complete' };
   // "<name> company website" put the right site in the top 3 for 9 of 10 companies in a
   // 2026-09-29 test; adding "official website" or the place drove that down to 5 and 2.
   // The place still goes to Jev, which judges the candidates.
   const results = await input.search(`${name} company website`, {
     count: 10,
+    ...(input.signal ? { signal: input.signal } : {}),
+    ...(input.deadline ? { deadline: input.deadline } : {}),
     ...(input.bypassCache ? { bypassCache: true } : {}),
   });
 
@@ -130,10 +142,11 @@ async function searchSites(input: {
     if (candidates.length === MAX_CANDIDATES) break;
   }
 
-  if (candidates.length === 0) return { candidates, likelyUrl: null };
-  if (!input.jev || candidates.length === 1) {
+  const status = results.partial ? 'partial' : 'complete';
+  if (candidates.length === 0) return { candidates, likelyUrl: null, status };
+  if (!input.decision || candidates.length === 1) {
     // One result, or no judge: show it, claim nothing.
-    return { candidates, likelyUrl: null };
+    return { candidates, likelyUrl: null, status };
   }
 
   const options = Object.fromEntries(candidates.map((c, i) => [`c${i + 1}`, c.domain])) as Record<
@@ -149,21 +162,27 @@ async function searchSites(input: {
       )
       .join('\n');
 
-  const pick = await input.jev.pick({
-    state,
-    question:
-      RESULT_RULE +
-      ' ' +
-      'Which candidate is the official primary website of the business named above? Answer with its number label. Directory listings, review sites and similarly named businesses are not the official site.',
-    options,
-  });
-  if (!pick) return { candidates, likelyUrl: null };
+  const pick = await input.decision.pick(
+    {
+      state,
+      question:
+        RESULT_RULE +
+        ' ' +
+        'Which candidate is the official primary website of the business named above? Answer with its number label. Directory listings, review sites and similarly named businesses are not the official site.',
+      options,
+    },
+    input.signal && input.deadline
+      ? AbortSignal.any([input.signal, input.deadline])
+      : (input.signal ?? input.deadline),
+  );
+  if (!pick) return { candidates, likelyUrl: null, status };
 
   const byLabel = new Map<string, SiteCandidate>(candidates.map((c, i) => [`c${i + 1}`, c]));
   for (const [label, c] of byLabel) c.score = pick.probabilities[label] ?? null;
   const chosen = pick.choice === 'other' ? null : (byLabel.get(pick.choice) ?? null);
 
   candidates.sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
-  const likely = chosen && pick.confidence >= LIKELY_SITE_CONFIDENCE ? chosen : null;
-  return { candidates, likelyUrl: likely?.url ?? null };
+  const likely =
+    chosen && pick.confidence >= (input.likelyMin ?? LIKELY_SITE_CONFIDENCE) ? chosen : null;
+  return { candidates, likelyUrl: likely?.url ?? null, status };
 }

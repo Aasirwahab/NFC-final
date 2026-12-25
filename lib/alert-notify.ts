@@ -1,4 +1,5 @@
 import 'server-only';
+import { alertDedupKey } from '@/lib/alert';
 import { env } from '@/lib/env';
 import { emailConfigured, sendEmail } from '@/lib/email/mailer';
 import { claimOnce, releaseOnce } from '@/lib/security/once';
@@ -24,6 +25,8 @@ export const EMAILED_EVENTS = [
   'search_all_down',
   'apify_unavailable',
   'ai_provider_unavailable',
+  'server_crash',
+  'browser_crash',
 ] as const;
 
 /** Plain subject for the search alerts so staff know what to fix without opening the email. */
@@ -57,10 +60,13 @@ export async function notifyStaff(
       failedLimits.add(details.limit);
     }
 
+    const scope =
+      event === 'search_unavailable' ? `${event}:${alertDedupKey(event, details)}` : event;
+    const dedupe = `alert-email:${scope}`;
     const now = Date.now();
-    if (now - (lastSent.get(event) ?? 0) < THROTTLE_SECONDS * 1000) return 'throttled';
-    lastSent.set(event, now);
-    if (!(await claimOnce(`alert-email:${event}`, THROTTLE_SECONDS))) return 'throttled';
+    if (now - (lastSent.get(scope) ?? 0) < THROTTLE_SECONDS * 1000) return 'throttled';
+    lastSent.set(scope, now);
+    if (!(await claimOnce(dedupe, THROTTLE_SECONDS))) return 'throttled';
 
     const when = new Date(now).toISOString();
     const limits = event === 'redis_degraded' ? [...failedLimits].sort() : [];
@@ -72,16 +78,16 @@ export async function notifyStaff(
           sendEmail({
             to,
             subject: subjectFor(event, details),
-            text: `${event} at ${when}\n\n${body}\n\nAt most one email per alert type per hour; the log has every occurrence.`,
-            html: `<p><strong>${escapeHtml(event)}</strong> at ${when}</p><pre>${escapeHtml(body)}</pre><p>At most one email per alert type per hour; the log has every occurrence.</p>`,
-            idempotencyKey: `alert-${event}-${hour}-${to}`,
+            text: `${event} at ${when}\n\n${body}\n\nAt most one email for this alert per hour; the log has every occurrence.`,
+            html: `<p><strong>${escapeHtml(event)}</strong> at ${when}</p><pre>${escapeHtml(body)}</pre><p>At most one email for this alert per hour; the log has every occurrence.</p>`,
+            idempotencyKey: `alert-${scope}-${hour}-${to}`,
           }),
         ),
       );
     } catch (error) {
       // Nothing went out: give the hour back so the next occurrence retries.
-      lastSent.delete(event);
-      await releaseOnce(`alert-email:${event}`);
+      lastSent.delete(scope);
+      await releaseOnce(dedupe);
       throw error;
     }
     if (event === 'redis_degraded') failedLimits.clear();
@@ -91,7 +97,12 @@ export async function notifyStaff(
       JSON.stringify({
         event: 'alert_email_failed',
         alert: event,
-        error: error instanceof Error ? error.message : String(error),
+        error:
+          event === 'search_unavailable'
+            ? 'delivery_failed'
+            : error instanceof Error
+              ? error.message
+              : String(error),
       }),
     );
     return 'skipped';

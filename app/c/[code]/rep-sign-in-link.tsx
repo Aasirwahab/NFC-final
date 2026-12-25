@@ -1,6 +1,7 @@
 'use client';
 
-import Link from 'next/link';
+// Leave the card document so sign-in and Capture get their own camera and mic policy.
+
 import { usePathname } from 'next/navigation';
 
 /**
@@ -14,11 +15,11 @@ export function RepSignInLink() {
   const pathname = usePathname();
 
   return (
-    <Link
+    <a
       href={`/sign-in?next=${encodeURIComponent(pathname)}`}
       className="hover:text-ink-2 underline underline-offset-2"
     >
       Handed out this card? Sign in
-    </Link>
+    </a>
   );
 }

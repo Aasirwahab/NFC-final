@@ -70,7 +70,7 @@ describe('apiSend and apiUpload deadlines', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('keeps a caller cancel as an AbortError so a superseded request can be ignored', async () => {
+  it('preserves caller cancellation', async () => {
     vi.stubGlobal('fetch', hangingFetch());
     const controller = new AbortController();
     const result = apiSend('/api/x', 'POST', {}, { signal: controller.signal }).catch(
@@ -78,8 +78,7 @@ describe('apiSend and apiUpload deadlines', () => {
     );
     controller.abort();
     const error = await result;
-    expect(error).not.toBeInstanceOf(NetworkError);
-    expect((error as Error).name).toBe('AbortError');
+    expect(error).toMatchObject({ name: 'AbortError' });
   });
 
   it('adds the default deadline signal when none is asked for', async () => {
@@ -104,7 +103,7 @@ describe('apiGet deadline', () => {
     expect((error as NetworkError).timedOut).toBe(true);
   });
 
-  it('takes a caller deadline, and lets a cancel stay an AbortError', async () => {
+  it('takes a caller deadline and wraps cancel', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('fetch', hangingFetch());
     const quick = apiGet('/api/x', { timeoutMs: 3_000 }).catch((e: unknown) => e);
@@ -164,4 +163,46 @@ describe('default deadlines', () => {
     await vi.advanceTimersByTimeAsync(1_001);
     expect(await result).toBeInstanceOf(NetworkError);
   });
+});
+
+it.each([
+  ['AbortError', false],
+  ['TimeoutError', true],
+] as const)('wraps a fetch %s even without a deadline', async (name, timedOut) => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new DOMException('failed', name)));
+  await expect(apiGet('/api/x', { timeoutMs: undefined })).rejects.toMatchObject({
+    name: 'NetworkError',
+    timedOut,
+  });
+});
+
+it.each([apiSend, apiUpload])(
+  'wraps a connection failure while reading an error response (%#)',
+  async (send) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            new ReadableStream({
+              start: (controller) => controller.error(new TypeError('connection closed')),
+            }),
+            { status: 503 },
+          ),
+      ),
+    );
+    const request =
+      send === apiSend ? apiSend('/api/x', 'POST', {}) : apiUpload('/api/x', new Blob());
+    await expect(request).rejects.toMatchObject({ name: 'NetworkError', timedOut: false });
+  },
+);
+
+it('a read sends the headers it is given', async () => {
+  const fetch = vi.fn(async () => Response.json({ ok: true }));
+  vi.stubGlobal('fetch', fetch);
+  await apiGet('/api/x', { headers: { 'x-owner': 'rep' } });
+  expect(fetch).toHaveBeenCalledWith(
+    '/api/x',
+    expect.objectContaining({ headers: { 'x-owner': 'rep' } }),
+  );
 });

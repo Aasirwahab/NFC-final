@@ -1,4 +1,5 @@
 import 'server-only';
+import { CALLBACK_CONSENT_VERSION } from '@/lib/landing/capture-view';
 import { LEAD_IDENTITY_COLUMNS, withLeadIdentity } from '@/lib/domain/lead-label';
 import { parseBookingUrl } from '@/lib/booking/link';
 import type { BestTime, RequestChannel } from '@/lib/domain/prospect-requests-view';
@@ -117,7 +118,7 @@ function listLeadIdentity<T extends Parameters<typeof withLeadIdentity>[0]>(lead
 const SESSION_LIST_COLUMNS =
   'id, event_id, event_sequence_number, colour_tag, prospect_name, prospect_company, ' +
   'registered_at, details_completed_at, enrichment_status, first_viewed_at, ' +
-  `linkedin_url, prospect_email, prospect_submitted_email, prospect_submitted_phone, cards(code), ${LEAD_IDENTITY_COLUMNS}`;
+  `linkedin_url, prospect_email, prospect_submitted_email, prospect_submitted_phone, cards:cards!sessions_card_id_fkey(code), ${LEAD_IDENTITY_COLUMNS}`;
 
 export type BoardSession = SessionListItem &
   Pick<
@@ -146,6 +147,12 @@ export type BoardSession = SessionListItem &
     /** Every open request id on this lead, so Today can tell when the set changes. */
     openRequestIds?: string[];
     bookings: (Pick<Row<'bookings'>, 'status'> & Partial<Pick<Row<'bookings'>, 'starts_at'>>)[];
+    /** When the prospect last opened the booking calendar. */
+    bookingOpenedAt?: string | null;
+    pageReturnedAt?: string | null;
+    /** The latest send; followup_sent_at keeps only the first. */
+    lastSentAt?: string | null;
+    callbackRequestedAt?: string | null;
   };
 
 export type SessionFilter = {
@@ -171,12 +178,12 @@ async function readSessionPages<T extends { id: string }>(
 
 export function listSessions(
   userId: string,
-  filter: SessionFilter & { board: true },
+  filter: SessionFilter & { board: true; pageReturns?: boolean },
 ): Promise<BoardSession[]>;
 export function listSessions(userId: string, filter?: SessionFilter): Promise<SessionListItem[]>;
 export async function listSessions(
   userId: string,
-  filter: SessionFilter & { board?: boolean } = {},
+  filter: SessionFilter & { board?: boolean; pageReturns?: boolean } = {},
 ): Promise<SessionListItem[]> {
   const db = serviceClient();
   const sessionsQuery = (columns: string) => {
@@ -185,7 +192,8 @@ export async function listSessions(
       .select(columns)
       .eq('user_id', userId)
       .eq('status', 'active')
-      .is('erasure_requested_at', null);
+      .is('erasure_requested_at', null)
+      .or('card_id.not.is.null,details_revision.gt.0,details_completed_at.not.is.null');
 
     if (filter.eventId) query = query.eq('event_id', filter.eventId);
     if (filter.enrichmentStatus) query = query.eq('enrichment_status', filter.enrichmentStatus);
@@ -201,36 +209,79 @@ export async function listSessions(
         id: string;
         status: string;
       })[];
+      booking_opens?: { occurred_at: string }[];
+      page_returns?: { occurred_at: string }[];
+      prospect_consent_at: string | null;
+      callback_events?: { occurred_at: string }[];
+      followup_events?: { created_at: string }[];
     };
     const readPage = async (after?: string) => {
       let query = sessionsQuery(
-        `${SESSION_LIST_COLUMNS}, view_count, last_viewed_at, prospect_phone, problems, custom_problems, memorable_info, details_revision, pitch_approved_revision, followup_outcome, followup_sent_at, rep_pitch, bookings(status, starts_at), prospect_requests(id, status, channel, created_at, best_time)`,
+        `${SESSION_LIST_COLUMNS}, view_count, last_viewed_at, prospect_phone, prospect_consent_at, problems, custom_problems, memorable_info, details_revision, pitch_approved_revision, followup_outcome, followup_sent_at, rep_pitch, bookings(status, starts_at), prospect_requests(id, status, channel, created_at, best_time), booking_opens:session_events(occurred_at), callback_events:session_events(occurred_at), followup_events(created_at)${filter.pageReturns ? ', page_returns:session_events(occurred_at)' : ''}`,
       )
         .eq('prospect_requests.status', 'open')
+        // Two reads of one table: without its own alias, each filter lands on the wrong one.
+        .eq('booking_opens.type', 'booking_opened')
+        .order('occurred_at', { referencedTable: 'booking_opens', ascending: false })
+        .limit(1, { referencedTable: 'booking_opens' })
+        .eq('callback_events.type', 'contact_captured')
+        .eq('callback_events.meta->>source', 'prospect_page')
+        .eq('callback_events.meta->>consent_version', CALLBACK_CONSENT_VERSION)
+        .order('occurred_at', { referencedTable: 'callback_events', ascending: false })
+        .limit(1, { referencedTable: 'callback_events' })
+        .eq('followup_events.kind', 'marked_sent')
+        .order('created_at', { referencedTable: 'followup_events', ascending: false })
+        .limit(1, { referencedTable: 'followup_events' })
         .order('id')
         .limit(SESSION_PAGE_SIZE);
+      if (filter.pageReturns) {
+        query = query
+          .eq('page_returns.type', 'page_returned')
+          .order('occurred_at', { referencedTable: 'page_returns', ascending: false })
+          .limit(1, { referencedTable: 'page_returns' });
+      }
       if (after) query = query.gt('id', after);
       return readMany('rep sessions read', await query.returns<BoardRow[]>());
     };
 
     const rows = await readSessionPages(readPage);
-    return rows.map(({ rep_pitch, prospect_requests, ...row }) => {
-      const openRequest = prospect_requests.find(({ status }) => status === 'open');
-      return {
-        ...listLeadIdentity(row),
-        has_rep_pitch: Boolean(rep_pitch?.trim()),
-        openRequestIds: prospect_requests
-          .filter(({ status }) => status === 'open')
-          .map(({ id }) => id),
-        openRequest: openRequest
-          ? {
-              channel: openRequest.channel,
-              created_at: openRequest.created_at,
-              best_time: openRequest.best_time ?? null,
-            }
-          : null,
-      };
-    });
+    return rows.map(
+      ({
+        rep_pitch,
+        prospect_requests,
+        booking_opens,
+        page_returns,
+        followup_events,
+        prospect_consent_at,
+        callback_events,
+        ...row
+      }) => {
+        const openRequest = prospect_requests.find(({ status }) => status === 'open');
+        return {
+          ...listLeadIdentity(row),
+          has_rep_pitch: Boolean(rep_pitch?.trim()),
+          bookingOpenedAt: booking_opens?.[0]?.occurred_at ?? null,
+          ...(filter.pageReturns ? { pageReturnedAt: page_returns?.[0]?.occurred_at ?? null } : {}),
+          lastSentAt: followup_events?.[0]?.created_at ?? null,
+          callbackRequestedAt:
+            row.prospect_submitted_email &&
+            Date.parse(callback_events?.[0]?.occurred_at ?? '') ===
+              Date.parse(prospect_consent_at ?? '')
+              ? prospect_consent_at
+              : null,
+          openRequestIds: prospect_requests
+            .filter(({ status }) => status === 'open')
+            .map(({ id }) => id),
+          openRequest: openRequest
+            ? {
+                channel: openRequest.channel,
+                created_at: openRequest.created_at,
+                best_time: openRequest.best_time ?? null,
+              }
+            : null,
+        };
+      },
+    );
   }
 
   const query = sessionsQuery(SESSION_LIST_COLUMNS).order('registered_at', { ascending: false });
@@ -278,6 +329,7 @@ async function readEventSessions<T extends EventCountRow>(
       .eq('user_id', userId)
       .eq('status', 'active')
       .is('erasure_requested_at', null)
+      .or('card_id.not.is.null,details_revision.gt.0,details_completed_at.not.is.null')
       .order('id')
       .limit(SESSION_PAGE_SIZE);
     if (eventId) query = query.eq('event_id', eventId);
@@ -302,7 +354,7 @@ export function listEventDetailSessions(userId: string, eventId: string) {
   return readEventSessions<EventDetailRow>(
     userId,
     eventId,
-    `${EVENT_COUNT_COLUMNS}, registered_at, details_completed_at, cards(status, written_at, verified_at, screen_issued_at, prospect_details_removed)`,
+    `${EVENT_COUNT_COLUMNS}, registered_at, details_completed_at, cards:cards!sessions_card_id_fkey(status, written_at, verified_at, screen_issued_at, prospect_details_removed)`,
   );
 }
 
@@ -462,4 +514,16 @@ export async function getSetupProgress(
     playbook: readMany('rep setup playbook read', playbook).length > 0,
     tapTested: readMany('rep setup tap read', tapped).length > 0,
   };
+}
+
+/** A rep may have edited their portfolio while first-time setup was switched off. */
+export async function hasPortfolioActivity(userId: string): Promise<boolean> {
+  const db = serviceClient();
+  const tables = ['business_profiles', 'knowledge_base', 'showcase_items'] as const;
+  const results = await Promise.all(
+    tables.map((table) =>
+      db.from(table).select('user_id').eq('user_id', userId).limit(1).maybeSingle(),
+    ),
+  );
+  return results.some((result) => readOne('rep portfolio activity read', result) !== null);
 }

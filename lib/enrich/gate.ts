@@ -614,7 +614,7 @@ export const MAX_WORDS_V13 = 90;
  * Wording that shows we watched them online. Broader than REVEALS_RESEARCH, and v13 only, so the
  * v12 gate is unchanged while the switch is off.
  */
-const TRACKING_HINT = new RegExp(
+export const TRACKING_HINT = new RegExp(
   [
     String.raw`\b(?:i|we)\s+(?:saw|noticed|spotted|read|came across|found)\b`,
     String.raw`\b(?:i|we)(?:['’]ve| have)\s+(?:seen|noticed|spotted|read|been (?:following|reading|watching))\b`,
@@ -626,7 +626,7 @@ const TRACKING_HINT = new RegExp(
 );
 
 /** A quoted span of four or more words: a source being quoted, not a note being written. */
-const QUOTED_SPAN = /["“”][^"“”\n]*?\S+\s+\S+\s+\S+\s+\S+[^"“”\n]*["“”]/;
+export const QUOTED_SPAN = /["“”][^"“”\n]*?\S+\s+\S+\s+\S+\s+\S+[^"“”\n]*["“”]/;
 
 /** Words a fact uses that say nothing specific about the company. */
 const FACT_FILLER = stems(
@@ -690,7 +690,9 @@ const DATE_LIKE = new RegExp(
  */
 export function inventedDetails(body: string, brief: Brief, fact: string | null): string[] {
   const { privateNote: _p, personFacts: _f, facts: _x, guidance: _g, ...allowed } = brief; // eslint-disable-line @typescript-eslint/no-unused-vars
-  const source = `${JSON.stringify(allowed)} ${fact ?? ''}`;
+  // A writing sample and a style name show how the rep writes. They support no detail.
+  const voice = { ...allowed.voice, sample: undefined, style: undefined };
+  const source = `${JSON.stringify({ ...allowed, voice })} ${fact ?? ''}`;
   const seenWords = new Set(source.toLowerCase().match(/[\p{L}\p{N}]+/gu));
   const seenNumbers = new Set(source.match(/\d[\d,.]*/g)?.map((n) => n.replace(/[,.]+$/, '')));
   const out: string[] = [];

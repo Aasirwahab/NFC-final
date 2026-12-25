@@ -29,7 +29,9 @@ export async function listProspectRequests(
   let query = db
     .from('sessions')
     .select(
-      `id, prospect_name, prospect_company, ${LEAD_IDENTITY_COLUMNS}, cards(code), events(name), prospect_requests!inner(id, kind, channel, contact_value, best_time, created_at)`,
+      `id, prospect_name, prospect_company, ${LEAD_IDENTITY_COLUMNS},
+       cards:cards!sessions_card_id_fkey(code), digital:cards!cards_lead_page_session_id_fkey(code),
+       events(name), prospect_requests!inner(id, kind, channel, contact_value, best_time, created_at)`,
     )
     .eq('user_id', userId)
     .eq('status', 'active')
@@ -50,7 +52,7 @@ export async function listProspectRequests(
       .throwOnError(),
   ]);
   return sessions.flatMap((s) => {
-    const card = s.cards;
+    const card = s.cards ?? s.digital;
     if (!card) return [];
     return s.prospect_requests.map((r) => ({
       id: r.id,

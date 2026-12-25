@@ -11,6 +11,7 @@ const ALLOWED_HOSTS = new Set([
   'google.serper.dev',
   'serpapi.com',
   'api.exa.ai',
+  'api.anymailfinder.com',
   'api.apify.com',
   // Leaked-password check (lib/auth/pwned.ts): only a 5-character hash prefix is sent.
   'api.pwnedpasswords.com',
@@ -33,6 +34,8 @@ export async function callFixedApi(input: {
   headers: Record<string, string>;
   body?: unknown;
   timeoutMs: number;
+  signal?: AbortSignal;
+  redirect?: 'error';
   /** `text` for APIs that do not answer in JSON. Default `json`. */
   responseType?: 'json' | 'text';
 }): Promise<unknown> {
@@ -42,6 +45,7 @@ export async function callFixedApi(input: {
   }
 
   let response: Response;
+  const timeout = AbortSignal.timeout(input.timeoutMs);
   try {
     response = await fetch(url, {
       method: input.method ?? (input.body === undefined ? 'GET' : 'POST'),
@@ -50,8 +54,9 @@ export async function callFixedApi(input: {
         ...input.headers,
       },
       body: input.body === undefined ? undefined : JSON.stringify(input.body),
-      signal: AbortSignal.timeout(input.timeoutMs),
+      signal: input.signal ? AbortSignal.any([input.signal, timeout]) : timeout,
       cache: 'no-store',
+      redirect: input.redirect,
     });
   } catch (error) {
     const timedOut = error instanceof Error && error.name === 'TimeoutError';

@@ -20,6 +20,12 @@ const state = vi.hoisted(() => ({
   profile: null as Record<string, unknown> | null,
   bookings: [] as { status: string }[],
   rpc: vi.fn(),
+  rightMoment: false,
+  repId: null as string | null,
+  repDevice: undefined as string | undefined,
+  userAgent: 'Mozilla/5.0 iPhone',
+  rateAllowed: true,
+  claimOnce: vi.fn(),
   inserts: [] as { table: string; row: unknown }[],
   generateText: vi.fn(),
   sendEmail: vi.fn(),
@@ -34,15 +40,21 @@ vi.mock('ai', async (importOriginal) => ({
   ...(await importOriginal<typeof import('ai')>()),
   generateText: state.generateText,
 }));
+vi.mock('next/server', async (original) => ({
+  ...(await original<typeof import('next/server')>()),
+  after: () => {},
+}));
 vi.mock('next/headers', () => ({
-  headers: async () => new Headers({ 'user-agent': 'Mozilla/5.0 iPhone' }),
+  headers: async () => new Headers({ 'user-agent': state.userAgent }),
   cookies: async () => ({
     get: (name: string) =>
       name.startsWith('phone_card_ABCDEFGH_')
         ? { value: state.screenCookie }
         : name === 'prospect_answers' && state.answersCookie
           ? { value: state.answersCookie }
-          : undefined,
+          : name === 'taplead_rep_device' && state.repDevice
+            ? { value: state.repDevice }
+            : undefined,
   }),
 }));
 vi.mock('@/lib/ai/models', () => ({
@@ -50,22 +62,27 @@ vi.mock('@/lib/ai/models', () => ({
   enrichmentDisabled: () => false,
 }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh() {}, push() {} }) }));
-vi.mock('@/lib/db/server', () => ({ getRep: async () => null }));
+vi.mock('@/lib/db/server', () => ({
+  getRep: async () => (state.repId ? { userId: state.repId } : null),
+}));
 vi.mock('@/lib/email/mailer', () => ({ emailConfigured: () => true, sendEmail: state.sendEmail }));
 vi.mock('@/lib/env', () => ({
   env: {
     CHAT_ENABLED: true,
+    get RIGHT_MOMENT_ENABLED() {
+      return state.rightMoment;
+    },
     NEXT_PUBLIC_APP_URL: 'https://app.example',
   },
 }));
-vi.mock('@/lib/security/once', () => ({ claimOnce: async () => true }));
+vi.mock('@/lib/security/once', () => ({ claimOnce: state.claimOnce }));
 vi.mock('@/lib/alert', () => ({ alert: () => {} }));
 vi.mock('@/lib/security/rate-limit', () => ({
   checkDailyBudget: async () => ({ allowed: true, degraded: false, remaining: 299, retryAfter: 0 }),
   readStrikes: async () => 0,
   addStrike: async () => 0,
   clientIp: () => '127.0.0.1',
-  checkRateLimit: async () => ({ allowed: true }),
+  checkRateLimit: async () => ({ allowed: state.rateAllowed }),
 }));
 vi.mock('@/lib/db/service', () => ({
   serviceClient: () => ({
@@ -98,7 +115,22 @@ vi.mock('@/lib/db/service', () => ({
         return q;
       };
       q.then = (resolve: (value: unknown) => void) =>
-        resolve({ data: null, error: null, count: 0 });
+        resolve({
+          data:
+            table === 'playbook_entries'
+              ? [
+                  {
+                    problem: 'Delivery delays',
+                    headline: 'Faster deliveries',
+                    checks: [],
+                    resource_url: null,
+                    is_default: false,
+                  },
+                ]
+              : null,
+          error: null,
+          count: 0,
+        });
       q.update = () => q;
       // card_leads delete (the share form's leads): nothing to remove here.
       q.delete = () => ({
@@ -123,6 +155,8 @@ import { GET as status } from '@/app/api/landing/[code]/status/route';
 import { POST as email } from '@/app/api/landing/[code]/email/route';
 import { POST as remove } from '@/app/api/landing/[code]/remove/route';
 import { POST as bookingOpened } from '@/app/api/landing/[code]/booking-opened/route';
+import { POST as pageReturned } from '@/app/api/landing/[code]/page-returned/route';
+import { POST as exampleOpened } from '@/app/api/landing/[code]/example-opened/route';
 import { POST as linkedinOpened } from '@/app/api/landing/[code]/linkedin-opened/route';
 import { GET as contact } from '@/app/c/[code]/contact/route';
 
@@ -194,6 +228,12 @@ const ask = () => chat(post('/api/chat', { code: CODE, message: 'How long does s
 beforeEach(() => {
   vi.clearAllMocks();
   state.inserts = [];
+  state.rightMoment = false;
+  state.repId = null;
+  state.repDevice = undefined;
+  state.userAgent = 'Mozilla/5.0 iPhone';
+  state.rateAllowed = true;
+  state.claimOnce.mockResolvedValue(true);
   state.bookings = [];
   state.screenCookie = undefined;
   state.answersCookie = undefined;
@@ -499,10 +539,21 @@ describe('status poll without details', () => {
 });
 
 describe('email me this page', () => {
-  const send = () => email(post('/x', { email: 'tom@example.com' }), params);
+  const send = () => {
+    state.answersCookie = 'c'.repeat(64);
+    state.rpc.mockResolvedValueOnce({ data: { status: 'saved' }, error: null });
+    return email(
+      post('/x', {
+        email: 'tom@example.com',
+        consent: true,
+        consentVersion: 'offer-copy-2026-12-24',
+      }),
+      params,
+    );
+  };
   it.each([
     ['unverified', 404],
-    ['no details', 404],
+    ['no details', 200],
     ['held', 409],
     ['ready', 200],
   ])('%s -> %i', async (name, code) => {
@@ -510,16 +561,15 @@ describe('email me this page', () => {
     expect((await send()).status).toBe(code);
     expect(state.sendEmail).toHaveBeenCalledTimes(code === 200 ? 1 : 0);
   });
-  it('writes nothing back onto a session whose removal began while the email was sending', async () => {
+  it('refuses legacy unconsented email and LinkedIn writes', async () => {
     set('ready');
-    state.nullChecks = [];
-    await email(
+    const response = await email(
       post('/x', { email: 'tom@example.com', linkedin: 'https://www.linkedin.com/in/tom' }),
       params,
     );
-    const guarded = state.nullChecks.filter((c) => c === 'sessions.erasure_requested_at');
-    // Both post-send updates (email and LinkedIn) carry the guard.
-    expect(guarded).toHaveLength(2);
+    expect(response.status).toBe(409);
+    expect(state.rpc).not.toHaveBeenCalled();
+    expect(state.sendEmail).not.toHaveBeenCalled();
   });
 });
 
@@ -560,7 +610,7 @@ describe('remove my details', () => {
   });
 });
 
-describe('click events (booking and LinkedIn)', () => {
+describe('click events (booking, example and LinkedIn)', () => {
   const click = (route: typeof bookingOpened) => route(post('/x'), params);
   it.each(['unverified', 'no details', 'held'])('Book is not recorded when %s', async (name) => {
     set(name);
@@ -572,7 +622,7 @@ describe('click events (booking and LinkedIn)', () => {
     await click(linkedinOpened);
     expect(state.inserts).toEqual([]);
   });
-  it('records LinkedIn on a held page (it is offered there) and both on a ready page', async () => {
+  it('records LinkedIn on a held page and all three taps on a ready page', async () => {
     set('held');
     await click(linkedinOpened);
     expect(state.inserts).toHaveLength(1);
@@ -580,9 +630,11 @@ describe('click events (booking and LinkedIn)', () => {
     state.screenCookie = undefined;
     set('ready');
     await click(bookingOpened);
+    await click(exampleOpened);
     await click(linkedinOpened);
     expect(state.inserts.map((i) => (i.row as { type: string }).type)).toEqual([
       'booking_opened',
+      'example_opened',
       'linkedin_opened',
     ]);
   });
@@ -737,5 +789,149 @@ describe('resolveGate: the lightweight gate keeps every audience decision of res
     state.queried = [];
     await resolveGate(CODE, null);
     expect(state.queried).toEqual(['cards', 'sessions', 'profiles']);
+  });
+});
+
+it('opens a durable page without a QR cookie and gates the same lead for both audiences', async () => {
+  set('ready');
+  const code = 'F8ABCABCABCABCABCABCABCABCABCABC';
+  const context = { params: Promise.resolve({ code }) };
+  state.card = { ...baseCard, lead_page: true, lead_page_session_id: baseSession.id };
+  state.session = {
+    ...baseSession,
+    problems: [],
+    details_completed_at: null,
+    enrichment_status: 'pending',
+  };
+  expect(await resolveCode(code, null)).toMatchObject({
+    audience: 'prospect',
+    leadPage: true,
+    held: false,
+    session: { id: baseSession.id },
+  });
+  expect(await resolveCode(code, baseCard.user_id)).toMatchObject({
+    audience: 'rep',
+    leadPage: true,
+  });
+  expect((await status(new Request('https://app.example'), context)).status).toBe(200);
+  expect(await pageGate(code)).toMatchObject({ kind: 'ready', session: { id: baseSession.id } });
+  await bookingOpened(post('/booking-opened'), context);
+  await exampleOpened(post('/example-opened'), context);
+  expect(state.inserts).toContainEqual({
+    table: 'session_events',
+    row: { session_id: baseSession.id, type: 'example_opened' },
+  });
+  expect(state.inserts).toContainEqual({
+    table: 'session_events',
+    row: { session_id: baseSession.id, type: 'booking_opened' },
+  });
+
+  state.card = { ...state.card, status: 'voided', lead_page_session_id: null };
+  state.session = null;
+  expect(await resolveCode(code, null)).toEqual({ audience: 'missing' });
+  expect((await status(new Request('https://app.example'), context)).status).toBe(404);
+});
+
+describe('right moment signals', () => {
+  const human = () =>
+    new Request('https://app.example', { method: 'POST', headers: { 'x-page-interaction': '1' } });
+
+  beforeEach(() => {
+    set('ready');
+    state.profile = { ...baseProfile, booking_url: 'https://calendar.example/meeting' };
+    state.rightMoment = true;
+  });
+
+  it('keeps the legacy booking route and ignores returns with the switch off', async () => {
+    state.rightMoment = false;
+    await bookingOpened(post('/booking-opened'), params);
+    await pageReturned(human(), params);
+    expect(state.inserts).toEqual([
+      { table: 'session_events', row: { session_id: baseSession.id, type: 'booking_opened' } },
+    ]);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it('ignores direct scanner posts and known bots, and forwards both accepted events', async () => {
+    await bookingOpened(post('/booking-opened'), params);
+    await pageReturned(post('/page-returned'), params);
+    state.userAgent = 'Mozilla/5.0 HeadlessChrome';
+    await bookingOpened(human(), params);
+    await pageReturned(human(), params);
+    expect(state.rpc).not.toHaveBeenCalled();
+
+    state.userAgent = 'Mozilla/5.0 iPhone';
+    await bookingOpened(human(), params);
+    await pageReturned(human(), params);
+    expect(state.rpc.mock.calls).toEqual([
+      ['record_right_moment', { p_session_id: baseSession.id, p_type: 'booking_opened' }],
+      ['record_right_moment', { p_session_id: baseSession.id, p_type: 'page_returned' }],
+    ]);
+    expect(state.inserts).toEqual([]);
+  });
+
+  it('returns the same answer for rep devices, rep accounts, hidden or erased pages and rate limits', async () => {
+    const response = async () => {
+      const result = await pageReturned(human(), params);
+      expect(result.status).toBe(200);
+      expect(await result.json()).toEqual({ ok: true });
+    };
+    state.repId = baseSession.user_id;
+    await response();
+    state.repId = null;
+    state.repDevice = baseSession.user_id;
+    await response();
+    state.repDevice = undefined;
+    state.rateAllowed = false;
+    await response();
+    state.rateAllowed = true;
+    set('held');
+    await response();
+    set('ready');
+    state.session = { ...baseSession, erasure_requested_at: '2026-12-01T10:00:00Z' };
+    await response();
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it('ignores a booking request when there is no calendar to open', async () => {
+    state.profile = baseProfile;
+    await bookingOpened(human(), params);
+    expect(state.rpc).not.toHaveBeenCalled();
+  });
+
+  it('forwards booking clicks on both sides of the 30-minute mark from the same IP', async () => {
+    await bookingOpened(human(), params);
+    state.claimOnce.mockResolvedValue(false); // The repeat falls within the old IP window.
+    await bookingOpened(human(), params);
+    expect(state.rpc).toHaveBeenCalledTimes(2);
+    expect(state.claimOnce).not.toHaveBeenCalled();
+
+    state.rateAllowed = false;
+    expect((await bookingOpened(human(), params)).status).toBe(429);
+    expect(state.rpc).toHaveBeenCalledTimes(2);
+
+    state.rightMoment = false;
+    state.rateAllowed = true;
+    await bookingOpened(human(), params);
+    expect(state.claimOnce).toHaveBeenCalledWith(`booking-opened:${baseSession.id}:127.0.0.1`, 60);
+    expect(state.inserts).toEqual([]);
+  });
+
+  it.each([
+    ['40001', null, 2],
+    ['40001', '40001', 2],
+    ['XX000', null, 1],
+  ])('retries a right-moment RPC failure %s at most once', async (code, retryCode, calls) => {
+    state.rpc.mockResolvedValueOnce({ error: { code, message: 'test error' } });
+    if (retryCode)
+      state.rpc.mockResolvedValueOnce({ error: { code: retryCode, message: 'test retry error' } });
+
+    expect((await pageReturned(human(), params)).status).toBe(200);
+    expect(state.rpc.mock.calls).toEqual(
+      Array.from({ length: calls }, () => [
+        'record_right_moment',
+        { p_session_id: baseSession.id, p_type: 'page_returned' },
+      ]),
+    );
   });
 });

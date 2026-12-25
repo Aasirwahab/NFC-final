@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { fail, json, readJson, withRep } from '@/lib/api';
 import { spendDailyBudget } from '@/lib/security/budget';
-import { jevClient } from '@/lib/jev/server';
+import { env } from '@/lib/env';
+import { decisionClient } from '@/lib/decisions/server';
 import { findCompanySite } from '@/lib/lookup/company';
 import { safeFetch } from '@/lib/http/safe-fetch';
 import { checkRateLimit } from '@/lib/security/rate-limit';
@@ -26,7 +27,7 @@ export const POST = withRep(async (rep, request) => {
   if (!parsed.success) return fail('invalid_request', 400);
 
   const search = searchClient();
-  if (!search) return fail('search_not_configured', 501);
+  if (!search) return fail('search_not_configured', 501, { status: 'down' });
 
   const limit = await checkRateLimit('lookup', rep.userId);
   if (!limit.allowed) return fail('rate_limited', 429);
@@ -37,7 +38,10 @@ export const POST = withRep(async (rep, request) => {
   try {
     const lookup = await findCompanySite({
       search,
-      jev: jevClient(),
+      signal: request.signal,
+      deadline: AbortSignal.timeout(23_000),
+      decision: decisionClient(),
+      likelyMin: env.DECISION_LIKELY_MIN,
       name: parsed.data.name,
       place: parsed.data.place ?? null,
       bypassCache: parsed.data.retry === true,
@@ -45,7 +49,8 @@ export const POST = withRep(async (rep, request) => {
     });
     return json(lookup);
   } catch (error) {
-    if (error instanceof SearchUnavailableError) return fail('search_unavailable', 502);
+    if (error instanceof SearchUnavailableError)
+      return fail('search_unavailable', 502, { status: 'down' });
     throw error;
   }
 });

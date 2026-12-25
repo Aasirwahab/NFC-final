@@ -19,3 +19,8 @@ export function safeNextPath(value: unknown, fallback = '/dashboard'): string {
   }
   return value;
 }
+
+/** A team invite is the one place someone without an account is sent on to: it survives sign-up. */
+export function invitePath(value: unknown): string | undefined {
+  return typeof value === 'string' && /^\/join\/[\w-]{43}$/.test(value) ? value : undefined;
+}

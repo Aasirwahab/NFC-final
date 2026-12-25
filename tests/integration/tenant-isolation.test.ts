@@ -60,6 +60,10 @@ const SEEDS: Seed[] = [
       `insert into public.playbook_entries (user_id, problem) values (${q(x.u)}, 'p${x.n}')`,
   },
   {
+    table: 'rep_setup',
+    sql: (x) => `insert into public.rep_setup (user_id, step) values (${q(x.u)}, 2)`,
+  },
+  {
     table: 'showcase_items',
     sql: (x) =>
       `insert into public.showcase_items (user_id, kind, title, url) values (${q(x.u)}, 'link', 'T','https://example.com/${x.n}')`,
@@ -170,6 +174,131 @@ const SEEDS: Seed[] = [
        values (${q(x.s)}, 'details', 'email', 'p${x.n}@example.com', 'v1', md5('h${x.n}') || md5('i${x.n}'))`,
     childOfSession: true,
   },
+  {
+    table: 'autopilot_settings',
+    sql: (x) => `insert into public.autopilot_settings (user_id) values (${q(x.u)})`,
+  },
+  {
+    // No policy on purpose: a rep never reads mailbox tokens, not even their own.
+    table: 'mailbox_connections',
+    sql: (x) =>
+      `insert into public.mailbox_connections (user_id, provider, address) values (${q(x.u)}, 'fake', 'm${x.n}@example.com')`,
+  },
+  {
+    table: 'do_not_contact',
+    sql: (x) =>
+      `insert into public.do_not_contact (user_id, address_hash, reason) values (${q(x.u)}, md5('a${x.n}') || md5('b${x.n}'), 'opted_out')`,
+  },
+  {
+    table: 'autopilot_sends',
+    sql: (x) =>
+      `insert into public.autopilot_sends (session_id, user_id, kind, state, reason) values (${q(x.s)}, ${q(x.u)}, 'first', 'held', 'no_topic')`,
+    childOfSession: true,
+  },
+  {
+    table: 'autopilot_dispatches',
+    sql: (x) =>
+      `insert into public.autopilot_dispatches (attempt_id, user_id, mailbox_key, dispatched_at)
+       values (gen_random_uuid(), ${q(x.u)}, md5('m${x.n}') || md5('b${x.n}'), now())`,
+  },
+  {
+    table: 'autopilot_events',
+    sql: (x) =>
+      `insert into public.autopilot_events (session_id, user_id, kind) values (${q(x.s)}, ${q(x.u)}, 'replied')`,
+    childOfSession: true,
+  },
+  {
+    table: 'lead_email_finder',
+    sql: (x) =>
+      `insert into public.lead_email_finder (session_id, user_id, status, email)
+       values (${q(x.s)}, ${q(x.u)}, 'found', 'lead${x.n}@example.com')`,
+    childOfSession: true,
+  },
+  {
+    table: 'joined_lead_captures',
+    sql: (x) =>
+      `insert into public.joined_lead_captures (source_id, session_id, save_id, captured_at, details)
+       values (gen_random_uuid(), ${q(x.s)}, gen_random_uuid(), now(), '{"prospect_name":"Example"}')`,
+    childOfSession: true,
+  },
+  {
+    table: 'email_finder_budget',
+    sql: (x) =>
+      `insert into public.email_finder_budget (user_id, day, calls) values (${q(x.u)}, current_date, 1)`,
+  },
+  {
+    table: 'email_finder_suppressions',
+    sql: (x) =>
+      `insert into public.email_finder_suppressions (user_id, identity_hash)
+       values (${q(x.u)}, encode(sha256(convert_to('fixture-${x.n}', 'UTF8')), 'hex'))`,
+  },
+  {
+    table: 'crm_oauth',
+    sql: (x) =>
+      `insert into public.crm_oauth (user_id, nonce, expires_at)
+       values (${q(x.u)}, 'nonce-${x.n}', now() + interval '5 minutes')`,
+  },
+  {
+    table: 'crm_connections',
+    sql: (x) =>
+      `insert into public.crm_connections (user_id, account_id, token_cipher)
+       values (${q(x.u)}, '${x.n}', 'v1.test-fixture')`,
+  },
+  {
+    table: 'crm_sync',
+    sql: (x) => `insert into public.crm_sync (session_id, user_id) values (${q(x.s)}, ${q(x.u)})`,
+    childOfSession: true,
+  },
+  {
+    table: 'crm_exported',
+    sql: (x) => `insert into public.crm_exported (session_id) values (${q(x.s)})`,
+    childOfSession: true,
+  },
+  {
+    // One row for everyone, made by the migration: whether TEAMS_ENABLED is on.
+    table: 'team_switch',
+    sql: () => 'insert into public.team_switch default values on conflict do nothing',
+  },
+  // Teams: service-only, no policy. A rep reads their team through functions that check membership.
+  {
+    table: 'teams',
+    sql: (x) => `insert into public.teams (id, name) values (md5('team${x.n}')::uuid, 'T${x.n}')`,
+  },
+  {
+    table: 'team_members',
+    sql: (x) =>
+      `insert into public.team_members (team_id, user_id, role) values (md5('team${x.n}')::uuid, ${q(x.u)}, 'manager')`,
+  },
+  {
+    table: 'team_invites',
+    sql: (x) =>
+      `insert into public.team_invites (team_id, email, role, token_hash, invited_by)
+       values (md5('team${x.n}')::uuid, 'invited${x.n}@example.com', 'rep', md5('t${x.n}') || md5('u${x.n}'), ${q(x.u)})`,
+  },
+  {
+    table: 'team_events',
+    sql: (x) =>
+      `insert into public.team_events (id, team_id, name) values (md5('shared${x.n}')::uuid, md5('team${x.n}')::uuid, 'E')`,
+  },
+  {
+    table: 'team_event_links',
+    sql: (x) =>
+      `insert into public.team_event_links (event_id, team_event_id, user_id)
+       values (${q(x.e)}, md5('shared${x.n}')::uuid, ${q(x.u)})`,
+  },
+  {
+    table: 'team_leads',
+    sql: (x) =>
+      `insert into public.team_leads (session_id, team_event_id, user_id)
+       values (${q(x.s)}, md5('shared${x.n}')::uuid, ${q(x.u)})`,
+    childOfSession: true,
+  },
+  {
+    table: 'team_report_links',
+    sql: (x) =>
+      `insert into public.team_report_links (team_event_id, token_hash, created_by)
+       values (md5('shared${x.n}')::uuid, md5('r${x.n}') || md5('s${x.n}'), ${q(x.u)})`,
+  },
   // Global, staff-only tables: no owner column, no policy; the API roles must see nothing.
   {
     table: 'early_access_requests',
@@ -189,6 +318,12 @@ const SEEDS: Seed[] = [
     // Service-only tombstones (one-way UID hashes, no owner): nobody may read them.
     table: 'erased_booking_uids',
     sql: (x) => `insert into public.erased_booking_uids (uid_hash) values ('h${x.u}${x.n}')`,
+  },
+  {
+    table: 'deleted_session_markers',
+    sql: (x) =>
+      `insert into public.deleted_session_markers (session_id, user_id)
+       values (gen_random_uuid(), ${q(x.u)})`,
   },
   {
     table: 'screen_card_codes',

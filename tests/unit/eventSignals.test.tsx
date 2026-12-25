@@ -1,11 +1,16 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { it, expect, vi } from 'vitest';
-import { ActivityPanel } from '@/app/(app)/sessions/[id]/edit/page-activity';
+import { ActivityPanel, PageActivity } from '@/app/(app)/sessions/[id]/edit/page-activity';
 import { POST } from '@/app/api/landing/[code]/feedback/[signal]/route';
 import { boardPhotos } from '@/lib/enrich/person/board-photos';
 import { feedbackSignals } from '@/lib/landing/signals';
 
-const m = vi.hoisted(() => ({ record: vi.fn(() => new Response()), read: vi.fn(), enabled: true }));
+const m = vi.hoisted(() => ({
+  record: vi.fn(() => new Response()),
+  read: vi.fn(),
+  enabled: true,
+  activity: false,
+}));
 vi.mock('server-only', () => ({}));
 vi.mock('@/lib/security/origin', () => ({
   sameOrigin: (r: Request) => r.headers.get('origin') === 'https://example.org',
@@ -18,6 +23,25 @@ vi.mock('@/lib/enrich/person/flag', () => ({ personEnrichOn: () => m.enabled }))
 vi.mock('@/lib/db/service', () => ({
   serviceClient: () => ({
     from: () => {
+      if (m.activity) {
+        const events = ['example_opened', 'booking_opened', 'linkedin_opened', 'page_useful'];
+        let head = false;
+        const q = {
+          eq: () => q,
+          is: () => q,
+          order: () => q,
+          select: (_: string, opts?: { head?: boolean }) => {
+            head = Boolean(opts?.head);
+            return q;
+          },
+          in: (_: string, types: string[]) =>
+            head ? { count: events.filter((e) => types.includes(e)).length } : q,
+          limit: () => ({
+            data: events.map((type) => ({ type, occurred_at: '2026-12-18T12:00:00Z' })),
+          }),
+        };
+        return q;
+      }
       const q = { eq: () => q, is: () => q, select: () => q, in: () => q, abortSignal: m.read };
       return q;
     },
@@ -112,5 +136,44 @@ it('keeps failed lookups visible and suppresses removed, queued and disabled pho
     });
     expect((await boardPhotos('rep', [lead], issues)).size).toBe(0);
     expect(issues.get('1')).toBe(expected);
+  }
+});
+
+it('shows failed copies in lead activity', () => {
+  expect(
+    renderToStaticMarkup(
+      <ActivityPanel
+        count={1}
+        last={null}
+        timezone="UTC"
+        events={[{ type: 'page_email_failed', occurred_at: '2026-12-24' }]}
+      />,
+    ),
+  ).toContain('Copy not sent. Please email the visitor.');
+});
+
+it('counts example, booking and LinkedIn clicks as taps and shows them in activity', async () => {
+  m.activity = true;
+  try {
+    const html = renderToStaticMarkup(
+      await PageActivity({
+        session: {
+          id: 'lead',
+          user_id: 'rep',
+          status: 'active',
+          view_count: 2,
+        } as Parameters<typeof PageActivity>[0]['session'],
+        userId: 'rep',
+        timezone: 'UTC',
+        hasLeadPage: true,
+      }),
+    );
+    expect(html).toContain('<b>3</b> taps');
+    expect(html).toContain('Opened example');
+    expect(html).toContain('Opened booking link');
+    expect(html).toContain('Opened LinkedIn link');
+    expect(html).toMatch(/<summary[^>]*>.*lucide-chevron-right.*Page activity/);
+  } finally {
+    m.activity = false;
   }
 });

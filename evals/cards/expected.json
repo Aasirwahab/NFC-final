@@ -1,0 +1,182 @@
+{
+  "card-01": {
+    "name": "Vexa Fintrel",
+    "name_latin": null,
+    "title": "Studio Lead",
+    "company": "Qorvath Loom",
+    "email": "hello@vexlune-card-01.example",
+    "phone": null,
+    "website": null
+  },
+  "card-02": {
+    "name": "Enro Vilthe",
+    "name_latin": null,
+    "title": "Operations",
+    "company": "Nivrel Dye",
+    "email": null,
+    "phone": "+1 202-555-0143",
+    "website": null
+  },
+  "card-03": {
+    "name": "Marqel Zneth",
+    "name_latin": null,
+    "title": null,
+    "company": "Fintrel Grid",
+    "email": null,
+    "phone": null,
+    "website": "vexlune-card-03.example"
+  },
+  "card-04": {
+    "name": "Fenqara Nolth",
+    "name_latin": null,
+    "title": "Print Maker",
+    "company": "Tilvori Press",
+    "email": "hello@vexlune-card-04.example",
+    "phone": null,
+    "website": null
+  },
+  "card-05": {
+    "name": "伏凛禾",
+    "name_latin": "Fu Linhe",
+    "title": "設計",
+    "company": "伏禾紙作",
+    "email": null,
+    "phone": null,
+    "website": null
+  },
+  "card-06": {
+    "name": "凪森ユレ",
+    "name_latin": "Yure Nagimori",
+    "title": "デザイン",
+    "company": "凪森インク舎",
+    "email": null,
+    "phone": null,
+    "website": "vexlune-card-06.example"
+  },
+  "card-07": {
+    "name": "Льорва Тирвел",
+    "name_latin": "Lyorva Tirvel",
+    "title": "Инженер",
+    "company": "Тирвел Карты",
+    "email": "hello@vexlune-card-07.example",
+    "phone": null,
+    "website": null
+  },
+  "card-08": {
+    "name": "لُورِفا نِثال",
+    "name_latin": "Loriva Nithal",
+    "title": "مشرفة",
+    "company": "دار نثالو",
+    "email": null,
+    "phone": "+1 202-555-0143",
+    "website": null
+  },
+  "card-09": {
+    "name": "레보닐 퀴르",
+    "name_latin": "Rebonil Kwireu",
+    "title": "기획",
+    "company": "퀴르잉크",
+    "email": null,
+    "phone": null,
+    "website": "vexlune-card-09.example"
+  },
+  "card-10": {
+    "name": "लोरिवा निथेल",
+    "name_latin": "Loriva Nithel",
+    "title": "संपादक",
+    "company": "वेल्थरा प्रेस",
+    "email": "hello@vexlune-card-10.example",
+    "phone": null,
+    "website": null
+  },
+  "card-11": {
+    "name": "ณีรวา เวลธิล",
+    "name_latin": "Nirawa Welthin",
+    "title": "ออกแบบ",
+    "company": "เวลธิลสตูดิโอ",
+    "email": null,
+    "phone": null,
+    "website": null
+  },
+  "card-12": {
+    "name": "Quenva Silth",
+    "name_latin": null,
+    "title": "Buyer",
+    "company": "Nivora Thread",
+    "email": null,
+    "phone": null,
+    "website": "vexlune-card-12.example"
+  },
+  "card-13": {
+    "name": "Tenvy Orqell",
+    "name_latin": null,
+    "title": null,
+    "company": null,
+    "email": "hello@vexlune-card-13.example",
+    "phone": null,
+    "website": null
+  },
+  "card-14": {
+    "name": "Brivon Tharel",
+    "name_latin": null,
+    "title": "Editor",
+    "company": "Quenthir Press",
+    "email": null,
+    "phone": "+1 202-555-0143",
+    "website": null
+  },
+  "card-15": {
+    "name": "Vionara Selth",
+    "name_latin": null,
+    "title": "Assembly Lead",
+    "company": "Querth Vessels",
+    "email": null,
+    "phone": null,
+    "website": "vexlune-card-15.example"
+  },
+  "card-16": {
+    "name": "Nelvex Othir",
+    "name_latin": null,
+    "title": "Researcher",
+    "company": "Marvixa Wood",
+    "email": "hello@vexlune-card-16.example",
+    "phone": null,
+    "website": null
+  },
+  "card-17": {
+    "name": "Trelvo Ister",
+    "name_latin": null,
+    "title": "Field Lead",
+    "company": "Quelvara Maps",
+    "email": null,
+    "phone": null,
+    "website": null
+  },
+  "card-18": {
+    "name": "Zilqor Rethe",
+    "name_latin": null,
+    "title": "Metalworker",
+    "company": "Vexlune Forge",
+    "email": null,
+    "phone": null,
+    "website": "vexlune-card-18.example"
+  },
+  "card-19": {
+    "name": "Rilvexa Nolth",
+    "name_latin": null,
+    "title": "Exhibitor",
+    "company": "Tilvori Press",
+    "email": "hello@vexlune-card-19.example",
+    "phone": null,
+    "website": null
+  },
+  "card-20": {
+    "name": "Ormathyl Venz",
+    "name_latin": null,
+    "title": "Studio Lead",
+    "company": "Ormathryl Studio",
+    "email": null,
+    "phone": null,
+    "website": null
+  }
+}

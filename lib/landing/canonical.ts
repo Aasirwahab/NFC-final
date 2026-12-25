@@ -1,4 +1,4 @@
-import { isValidCode, normaliseCode } from '@/lib/domain/codes';
+import { isLandingCode, normaliseCode } from '@/lib/domain/codes';
 
 /**
  * Where a card link that is not in canonical form (lower case, spaces, dashes) belongs, query
@@ -10,7 +10,7 @@ export function canonicalCardPath(
   query: Record<string, string | string[] | undefined>,
 ): string | null {
   const code = normaliseCode(raw);
-  if (raw === code || !isValidCode(code)) return null;
+  if (raw === code || !isLandingCode(code)) return null;
   const qs = new URLSearchParams();
   for (const [key, value] of Object.entries(query))
     for (const v of Array.isArray(value) ? value : value === undefined ? [] : [value])

@@ -29,45 +29,51 @@ export function shortProfile(url: string): string {
 /**
  * Recovery for a LinkedIn scan or search that came back empty. Whatever the rep already
  * typed is kept (a failure never clears it), they can paste the profile link themselves, and
- * a confirmed profile is shown plainly with a link they can open. It never takes or keeps a
+ * the profile is shown with its save status with a link they can open. It never takes or keeps a
  * photo, and never connects or opens anything on its own: the rep taps.
  */
 export function LinkedInScanDesk({
   status,
   value,
+  saved = false,
+  notice,
   onConfirm,
   onRetryScan,
   onChange,
 }: {
   status: ScanDeskStatus;
-  /** The LinkedIn field as it stands (typed, pasted or confirmed). */
+  /** The LinkedIn field as it stands (typed, pasted or scanned). */
   value: string;
+  saved?: boolean;
+  notice?: string;
   /** A valid profile link the rep chose: the parent stores it. */
   onConfirm: (url: string) => void;
   /** Offered after a failed scan; the parent opens its own camera input. */
   onRetryScan?: () => void;
-  /** Lets the rep change a confirmed profile; the parent clears or edits its field. */
+  /** Lets the rep change the profile; the parent clears or edits its field. */
   onChange?: () => void;
 }) {
   const inputId = useId();
   const errorId = useId();
-  const confirmed = linkedinFromPaste(value);
+  const profile = linkedinFromPaste(value);
   // The rep's draft starts from what they already typed and survives any failed attempt.
-  const [draft, setDraft] = useState(confirmed ? '' : value);
+  const [draft, setDraft] = useState(profile ? '' : value);
   const [invalid, setInvalid] = useState(false);
 
-  if (confirmed) {
+  if (profile) {
     return (
       <div
         className="border-line bg-surface mt-2 rounded-xl border px-3.5 py-3 text-[13px]"
         role="status"
-        data-scan-desk="confirmed"
+        data-scan-desk={saved ? 'saved' : 'local'}
       >
-        <p className="text-ink-2 font-medium">LinkedIn profile confirmed</p>
-        <p className="text-ink mt-0.5 text-[15px] break-all">{shortProfile(confirmed)}</p>
+        <p className="text-ink-2 font-medium">
+          {saved ? 'LinkedIn saved' : (notice ?? 'LinkedIn on this phone')}
+        </p>
+        <p className="text-ink mt-0.5 text-[15px] break-all">{shortProfile(profile)}</p>
         <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
           <a
-            href={confirmed}
+            href={profile}
             target="_blank"
             rel="noopener noreferrer"
             className="text-ink-2 underline underline-offset-2"

@@ -3,8 +3,7 @@ export const REP_THEMES = ['light', 'dark', 'auto'] as const;
 export type RepTheme = (typeof REP_THEMES)[number];
 
 export function parseRepTheme(value: string | undefined): RepTheme {
-  // Dark is the default (decision 2026-12-10); light and auto stay as choices in Setup.
-  return value === 'light' || value === 'auto' ? value : 'dark';
+  return value === 'dark' || value === 'auto' ? value : 'light';
 }
 
 export function repThemeCookie(theme: RepTheme, secure: boolean): string {

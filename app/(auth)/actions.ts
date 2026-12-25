@@ -6,7 +6,7 @@ import { REP_DEVICE_COOKIE } from '@/lib/domain/audience';
 import { APPROVAL_UNAVAILABLE_MESSAGE, INVITE_ONLY_MESSAGE } from '@/lib/auth/access-copy';
 import { emailMayUseApp } from '@/lib/auth/approval';
 import { isPwnedPassword, PWNED_PASSWORD_MESSAGE } from '@/lib/auth/pwned';
-import { safeNextPath } from '@/lib/auth/safe-next';
+import { invitePath, safeNextPath } from '@/lib/auth/safe-next';
 import { isStaffEmail } from '@/lib/auth/staff-check';
 import { createAuthClient } from '@/lib/db/server';
 import { env } from '@/lib/env';
@@ -23,6 +23,11 @@ import {
 
 function safeNext(value: FormDataEntryValue | null): string {
   return safeNextPath(value);
+}
+
+/** Someone invited to a team goes back to the invite; everyone else starts on Today. */
+function afterSignUp(formData: FormData): string {
+  return (env.TEAMS_ENABLED && invitePath(formData.get('next'))) || '/dashboard';
 }
 
 const SIGN_IN_BLOCKED = 'That email and password do not match an account.';
@@ -129,7 +134,7 @@ export async function signUpAction(
 
   if (!data.session) return signUpCodeSent(parsed.data.email);
 
-  redirect('/dashboard');
+  redirect(afterSignUp(formData));
 }
 
 /** The same words whether or not the address has an account (or the limit was hit). */
@@ -218,7 +223,7 @@ export async function verifySignUpCodeAction(
   _previous: AuthFormState,
   formData: FormData,
 ): Promise<AuthFormState> {
-  return verifyEmailCode(formData, 'email', '/dashboard');
+  return verifyEmailCode(formData, 'email', afterSignUp(formData));
 }
 
 /** Sends the sign-up code again, for a lost email or a rep who left before entering it. */
@@ -268,7 +273,8 @@ export async function updatePasswordAction(
 
 export async function signOutAction() {
   const supabase = await createAuthClient();
-  await supabase.auth.signOut();
+  const { error } = await supabase.auth.signOut();
+  if (error) throw new Error('Sign out failed');
   // On a shared device the next person's tap must not be mistaken for this rep's own.
   (await cookies()).delete(REP_DEVICE_COOKIE);
   redirect('/sign-in');

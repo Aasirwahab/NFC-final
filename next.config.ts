@@ -23,8 +23,7 @@ const cspReportOnly = [
 
 /**
  * Enforced: the directives that cannot break Next's inline scripts, the Cal.com embed
- * (an iframe and scripts, governed by script-src/frame-src, which stay report-only) or
- * Supabase (connect-src, also report-only). Our forms post to our own origin.
+ * (which needs scripts and frames) or Supabase (connect-src). Our forms post to our own origin.
  */
 const cspEnforced = [
   "object-src 'none'",
@@ -33,12 +32,35 @@ const cspEnforced = [
   "frame-ancestors 'none'",
 ].join('; ');
 
+const captureFramePolicy = {
+  key: 'Content-Security-Policy',
+  value: cspEnforced + '; frame-src https://app.cal.com',
+};
+
+// These documents retain their CSP when Next navigates to Capture:
+const captureDocuments = [
+  // Rep pages share the app shell and link to capture, Today, or other rep pages.
+  '/:capture(dashboard|sessions|people|settings|events|cards|autopilot|welcome)/:path*',
+  // Sign-in and account forms lead to Today, directly or through sign-in.
+  '/:auth(sign-in|sign-up|update-password|forgot-password|confirm-email|awaiting-approval)',
+  // Accepting a team invite leads to Settings, then anywhere in the rep app.
+  '/join/:path*',
+  // The staff console links to the rep app in its layout.
+  '/ops/:section(access|scorecard|team)?',
+  '/ops/:section(users|cards|batches)/:id',
+  '/ops/batches/:id/print',
+  // The landing layout links to sign-in. The comparison page links back to home.
+  '/',
+  '/insignar/:path*',
+  '/vs/digital-business-cards',
+];
+
 export const securityHeaders = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
-  { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=()' },
+  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
   { key: 'Content-Security-Policy', value: cspEnforced },
   { key: 'Content-Security-Policy-Report-Only', value: cspReportOnly },
 ];
@@ -47,14 +69,47 @@ const nextConfig: NextConfig = {
   // Do not advertise the framework in an X-Powered-By header.
   poweredByHeader: false,
 
+  logging: {
+    incomingRequests: {
+      ignore: [
+        /^\/api\/setup-agent\//,
+        /^\/api\/autopilot\/mailbox\/(?:google|microsoft)\/callback(?=[/?]|$)/,
+        /^\/(?:u|join|report|api\/autopilot\/unsubscribe)\//,
+      ],
+    },
+  },
+
+  outputFileTracingIncludes: {
+    '/ops': ['./app/[(]ops[)]/ops/event-check-card.jpg'],
+  },
+
   async headers() {
     return [
       { source: '/:path*', headers: securityHeaders },
-      // Only the rep editor needs audio. Public card pages keep microphone disabled.
-      {
-        source: '/sessions/:id/edit',
+      // A client-side sign-in retains the policy of the original document.
+      ...[
+        '/',
+        '/:entry(sign-in|sign-up|update-password|forgot-password|confirm-email|awaiting-approval|ops|insignar|privacy|how-it-works|facts|vs)/:path*',
+      ].map((source) => ({
+        source,
         headers: [
           { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=()' },
+        ],
+      })),
+      {
+        source:
+          '/:rep(dashboard|sessions|people|settings|events|cards|autopilot|welcome|join)/:path*',
+        headers: [
+          { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=()' },
+        ],
+      },
+      ...captureDocuments.map((source) => ({ source, headers: [captureFramePolicy] })),
+      // The address of these two is the key to them.
+      {
+        source: '/:private(join|report)/:path*',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],
       },
     ];

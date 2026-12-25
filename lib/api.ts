@@ -1,7 +1,9 @@
 import 'server-only';
 import { NextResponse } from 'next/server';
 import { repMayUseApp } from '@/lib/auth/approval';
+import { usesSingleApiAuth } from '@/lib/auth/single-auth-routes';
 import { getRep, type RepIdentity } from '@/lib/db/server';
+import { reportRepRouteCrash } from '@/lib/crash-report';
 
 /**
  * Shared route-handler plumbing.
@@ -32,8 +34,8 @@ export function fail(code: string, status: number, extra?: Record<string, unknow
 export function withRep<Args extends unknown[]>(
   handler: (rep: RepIdentity, request: Request, ...args: Args) => Promise<Response>,
 ) {
-  return async (request: Request, ...args: Args): Promise<Response> => {
-    const rep = await getRep();
+  async function handle(request: Request, args: Args, authHeaders?: Headers): Promise<Response> {
+    const rep = authHeaders ? await getRep(authHeaders) : await getRep();
     if (!rep) return fail('unauthenticated', 401);
     // Invitation-only early access: signed in is not enough.
     const approval = await repMayUseApp(rep.confirmedEmail ?? '');
@@ -43,17 +45,35 @@ export function withRep<Args extends unknown[]>(
     try {
       return await handler(rep, request, ...args);
     } catch (error) {
-      // Never leak an internal message to a client. The log keeps the detail.
-      console.error(
-        JSON.stringify({
-          event: 'route_error',
-          path: new URL(request.url).pathname,
-          userId: rep.userId,
-          error: error instanceof Error ? error.message : String(error),
-        }),
-      );
+      void reportRepRouteCrash(error, request);
       return fail('internal_error', 500);
     }
+  }
+
+  return async (request: Request, ...args: Args): Promise<Response> => {
+    if (
+      !usesSingleApiAuth(
+        new URL(request.url).pathname,
+        request.method,
+        process.env.API_SINGLE_AUTH === 'true',
+      )
+    ) {
+      return handle(request, args);
+    }
+
+    const authHeaders = new Headers();
+    const response = await handle(request, args, authHeaders);
+    if (authHeaders.keys().next().done) return response;
+
+    // Next merges the route's cookie writes. Carry the auth cache headers
+    // onto the response too, without reading or buffering the body.
+    const headers = new Headers(response.headers);
+    authHeaders.forEach((value, key) => headers.set(key, value));
+    return new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
   };
 }
 

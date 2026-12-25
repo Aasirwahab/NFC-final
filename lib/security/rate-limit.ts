@@ -45,6 +45,7 @@ export const LIMITS = {
   /** POST /api/chat */
   chat: { tokens: 10, window: '1 m' },
   /** POST /api/landing/[code]/email */
+  offerPerCard: { tokens: 3, window: '24 h' },
   landingEmail: { tokens: 3, window: '1 h' },
   /** Public contact and request operations, keyed independently by IP and card. */
   prospectAnswers: { tokens: 30, window: '1 m' },
@@ -63,7 +64,11 @@ export const LIMITS = {
   /** POST /api/insignar/pilot: requests whose body does not parse, per IP. */
   pilotMalformed: { tokens: 20, window: '1 h' },
   /** Photographing a business card: its own budget, so lookups as you type never block a scan. */
+  speech: { tokens: 20, window: '10 m' },
   cardScan: { tokens: 20, window: '10 m' },
+  /** Best-effort browser timing, in its own per-rep bucket. */
+  timing: { tokens: 60, window: '1 m' },
+  browserCrash: { tokens: 5, window: '1 m' },
   /** GET /api/landing/[code]/status — polled every 3-8s by the crafting state, per IP and card. */
   landingStatus: { tokens: 60, window: '1 m' },
   /** The same route per IP across cards: an outer cap high enough for a room on one venue Wi-Fi. */
@@ -84,6 +89,8 @@ export const LIMITS = {
   /** The same actions per IP + email: slows guessing one account's password. */
   authSignInEmail: { tokens: 5, window: '15 m' },
   authSignUpEmail: { tokens: 5, window: '15 m' },
+  /** GET /report/[token], per IP: a manager's shared event report. */
+  sharedReport: { tokens: 60, window: '1 m' },
   /** Emailed codes, per email alone (any IP): many IPs cannot share out the guessing of one code. */
   authCodeEmail: { tokens: 10, window: '15 m' },
 } as const satisfies Record<string, { tokens: number; window: `${number} ${'m' | 'h' | 's'}` }>;

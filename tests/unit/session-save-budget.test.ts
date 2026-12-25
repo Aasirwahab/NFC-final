@@ -4,10 +4,17 @@ const ID = '11111111-1111-4111-8111-111111111111';
 const mocks = vi.hoisted(() => ({
   limit: vi.fn(),
   jobs: [] as unknown[],
+  deletionMarker: null as { session_id: string } | null,
   rpc: vi.fn(),
   kick: vi.fn(),
   after: vi.fn((fn: () => unknown) => void fn()),
   disabled: false,
+  env: {
+    TIMINGS_ENABLED: false,
+    EMAIL_FINDER_ENABLED: false,
+    ANYMAIL_FINDER_API_KEY: 'dummy',
+    WORKER_SECRET: 'made-up-key-only-for-local-tests',
+  },
   session: { id: '11111111-1111-4111-8111-111111111111' } as {
     id: string;
     card_id?: string | null;
@@ -17,20 +24,24 @@ const mocks = vi.hoisted(() => ({
   } | null,
   nullChecks: [] as [string, unknown][],
 }));
+vi.mock('@/lib/env', () => ({ env: mocks.env }));
 vi.mock('@/lib/ai/models', () => ({ enrichmentDisabled: () => mocks.disabled }));
 vi.mock('@/lib/enrich/person/flag', () => ({ personEnrichOn: () => false }));
 vi.mock('@/lib/auth/approval', () => ({ repMayUseApp: async () => true }));
 vi.mock('@/lib/db/server', () => ({ getRep: async () => ({ userId: 'u1', email: 'a@b.co' }) }));
 vi.mock('@/lib/db/service', () => ({
   serviceClient: () => ({
-    from: () => {
+    from: (table: string) => {
       const q = {
         select: () => q,
         eq: () => q,
         in: () => q,
         is: (column: string, value: unknown) => (mocks.nullChecks.push([column, value]), q),
         limit: async () => ({ data: mocks.jobs, error: null }),
-        maybeSingle: async () => ({ data: mocks.session, error: null }),
+        maybeSingle: async () => ({
+          data: table === 'deleted_session_markers' ? mocks.deletionMarker : mocks.session,
+          error: null,
+        }),
       };
       return q;
     },
@@ -49,6 +60,8 @@ import { PATCH } from '@/app/api/sessions/[id]/route';
 import { PUT as editPitch } from '@/app/api/sessions/[id]/pitch/route';
 import { POST as approvePitch } from '@/app/api/sessions/[id]/pitch/approve/route';
 import { POST as regeneratePitch } from '@/app/api/sessions/[id]/re-enrich/route';
+import { issueScanReceipt } from '@/lib/enrich/email/scan-receipt';
+import { OFFLINE_OWNER_HEADER } from '@/lib/offline/contract';
 import { sessionDetailsSchema } from '@/lib/schemas/sessions';
 
 const liveJob = (revision: number) => ({
@@ -77,7 +90,9 @@ const patch = (details: Record<string, unknown>) =>
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.jobs = [];
+  mocks.deletionMarker = null;
   mocks.disabled = false;
+  mocks.env.EMAIL_FINDER_ENABLED = false;
   mocks.session = { id: ID };
   mocks.nullChecks = [];
   mocks.rpc.mockResolvedValue({ data: { id: ID }, error: null });
@@ -343,3 +358,103 @@ describe('pitch publication and regeneration', () => {
     );
   });
 });
+
+it('lets a conversational offline join replay reach the writer after its source was deleted', async () => {
+  const joinedId = '22222222-2222-4222-8222-222222222222';
+  mocks.session = null;
+  mocks.deletionMarker = { session_id: ID };
+  mocks.rpc.mockResolvedValue({ data: { joinedId }, error: null });
+  const response = await PATCH(
+    new Request('http://localhost/api/sessions/' + ID, {
+      method: 'PATCH',
+      headers: { [OFFLINE_OWNER_HEADER]: 'u1' },
+      body: JSON.stringify({
+        offline: { expected_revision: 1, save_id: ID },
+        join_capture: joinedId,
+        capture_run: true,
+        problems: ['Pricing'],
+      }),
+    }),
+    { params: Promise.resolve({ id: ID }) },
+  );
+  expect(await response.json()).toEqual({ revision: 2, joinedId });
+  expect(mocks.rpc).toHaveBeenCalledWith(
+    'save_captured_details',
+    expect.objectContaining({ p_join: joinedId }),
+  );
+  expect(mocks.limit).not.toHaveBeenCalled();
+});
+
+it.each([{ finder_card: true }, { finder_profile: true }])(
+  'ignores obsolete finder flags %j',
+  async (flag) => {
+    mocks.env.EMAIL_FINDER_ENABLED = true;
+    mocks.disabled = true;
+    expect(
+      (
+        await patch({
+          ...flag,
+          prospect_name: 'Ada Example',
+          prospect_website: 'example.test',
+          linkedin_url: 'https://www.linkedin.com/in/ada-example',
+        })
+      ).status,
+    ).toBe(200);
+    expect(mocks.after).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  ['matching scan', 'u1', ID, 'Ada Example', 'example.test', 0, true],
+  ['other rep', 'u2', ID, 'Ada Example', 'example.test', 0, false],
+  [
+    'other session',
+    'u1',
+    '22222222-2222-4222-8222-222222222222',
+    'Ada Example',
+    'example.test',
+    0,
+    false,
+  ],
+  ['changed name', 'u1', ID, 'Another Person', 'example.test', 0, false],
+  ['changed domain', 'u1', ID, 'Ada Example', 'other.test', 0, false],
+  ['expired', 'u1', ID, 'Ada Example', 'example.test', 601_000, false],
+] as const)(
+  'requires a valid scan receipt for %s',
+  async (_label, owner, id, name, website, delay, canQueue) => {
+    vi.useFakeTimers();
+    try {
+      mocks.env.EMAIL_FINDER_ENABLED = true;
+      mocks.disabled = true;
+      const receipt = issueScanReceipt(owner, id, { name, website });
+      await vi.advanceTimersByTimeAsync(delay);
+      mocks.rpc.mockResolvedValueOnce({
+        data: {
+          id: ID,
+          details_revision: 1,
+          prospect_name: 'Ada Example',
+          prospect_website: 'example.test',
+        },
+        error: null,
+      });
+      expect(
+        (
+          await patch({
+            prospect_name: 'Ada Example',
+            prospect_website: 'example.test',
+            scan_receipt: receipt,
+          })
+        ).status,
+      ).toBe(200);
+      const finderCalls = mocks.rpc.mock.calls.filter(([rpc]) => rpc === 'enqueue_email_finder');
+      if (canQueue) {
+        expect(finderCalls).toHaveLength(1);
+        expect(finderCalls[0]?.[1]).toMatchObject({ p_session_id: ID, p_require_profile: false });
+      } else {
+        expect(finderCalls).toHaveLength(0);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);

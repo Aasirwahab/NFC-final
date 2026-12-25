@@ -1,11 +1,6 @@
 import type { Niche } from '@/lib/db/rep';
 
-/**
- * The problem chips on the capture form. An event's own areas and problems come first. A
- * card with none (filed under "Unsorted", or an event with no problems set up) falls back
- * to the rep's playbook problems, so the rep can still tick what the prospect raised and
- * the pitch has something real to be written around (council 2026-10-30). PURE.
- */
+/** Whether the event gives the rep any topics to choose from. PURE. */
 export function eventHasProblems(niches: Niche[]): boolean {
   return niches.some((n) => n.problems.length > 0);
 }
@@ -64,15 +59,25 @@ export function nichesFit(selected: string[]): boolean {
   return joinNiches(selected) === selected.join(NICHE_SEPARATOR);
 }
 
-/** Chips for every ticked area, without repeats. With none ticked, the playbook fallback applies. PURE. */
+/** Capture chips start with the rep’s topics, then use the selected event areas. PURE. */
 export function chipProblemsForAll(
   niches: Niche[],
   selected: string[],
   fallback: string[],
 ): string[] {
-  if (selected.length === 0) return chipProblems(niches, '', fallback);
-  return [...new Set(selected.flatMap((name) => chipProblems(niches, name, fallback)))];
+  const seen = new Set<string>();
+  return [...fallback, ...selected.flatMap((name) => chipProblems(niches, name, []))]
+    .map((topic) => topic.trim())
+    .filter((topic) => {
+      const key = topic.toLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, CHIPS_SHOWN_IN_CAPTURE);
 }
+
+export const CHIPS_SHOWN_IN_CAPTURE = 6;
 
 /** The most problems a rep can tick: the page is written around them, and too many blur it. */
 export const MAX_TICKED_PROBLEMS = 5;

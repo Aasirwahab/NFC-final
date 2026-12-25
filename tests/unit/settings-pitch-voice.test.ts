@@ -3,6 +3,7 @@ import { savePitchVoiceAction } from '@/app/(app)/settings/actions';
 
 const mocks = vi.hoisted(() => ({ before: vi.fn(), update: vi.fn(), rpc: vi.fn() }));
 vi.mock('@/lib/db/server', () => ({ requireRep: async () => ({ userId: 'rep-1' }) }));
+vi.mock('@/lib/env', () => ({ env: { PITCH_V14_ENABLED: false } }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('@/lib/db/service', () => ({
   serviceClient: () => ({
@@ -58,4 +59,13 @@ it('reports an error and leaves review as it was when enabling fails', async () 
   expect(mocks.update).not.toHaveBeenCalledWith(
     expect.objectContaining({ review_before_live: true }),
   );
+});
+
+it('ignores a writing sample while the new styles are switched off', async () => {
+  mocks.before.mockResolvedValue({ data: { review_before_live: false } });
+  const form = new FormData();
+  form.set('pitch_tone', 'mine');
+  form.set('pitch_sample', 'x');
+  expect(await savePitchVoiceAction({}, form)).toEqual({ saved: true });
+  expect(mocks.update).toHaveBeenCalledWith(expect.not.objectContaining({ pitch_sample: 'x' }));
 });

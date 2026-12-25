@@ -35,7 +35,7 @@ const MESSAGES: Record<string, string> = {
   invalid_request: 'Check the fields and try again.',
 };
 
-function message(caught: unknown): string {
+export function showcaseMessage(caught: unknown): string {
   if (caught instanceof ApiError && MESSAGES[caught.message]) return MESSAGES[caught.message]!;
   return 'Could not save that. Try again.';
 }
@@ -93,7 +93,9 @@ export function ShowcaseForm({
       router.refresh();
     } catch (caught) {
       setError(
-        caught instanceof Error && !(caught instanceof ApiError) ? caught.message : message(caught),
+        caught instanceof Error && !(caught instanceof ApiError)
+          ? caught.message
+          : showcaseMessage(caught),
       );
     } finally {
       setBusy(false);
@@ -414,7 +416,7 @@ function QuoteForm({ quote }: { quote: ShowcaseQuote | null }) {
       setNote('Saved.');
       router.refresh();
     } catch (caught) {
-      setError(message(caught));
+      setError(showcaseMessage(caught));
     } finally {
       setBusy(false);
     }
@@ -427,7 +429,7 @@ function QuoteForm({ quote }: { quote: ShowcaseQuote | null }) {
       await apiSend('/api/profile/showcase/quote', 'DELETE');
       router.refresh();
     } catch (caught) {
-      setError(message(caught));
+      setError(showcaseMessage(caught));
     } finally {
       setBusy(false);
     }

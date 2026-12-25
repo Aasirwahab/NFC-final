@@ -56,6 +56,15 @@ function rows(sessions: BoardSession[]) {
 }
 const one = (over: Partial<BoardSession> = {}, id = 'x') => rows([session(id, over)])[0]!;
 
+it('shows a readable profile handle in People when the lead has no name or company', () => {
+  const lead = one({
+    prospect_name: null,
+    prospect_company: null,
+    linkedin_url: 'https://www.linkedin.com/in/example-badge-413',
+  });
+  expect(lead.name).toBe('example badge 413');
+});
+
 const unknown = (): Partial<BoardSession> => ({
   prospect_name: null,
   prospect_company: null,
@@ -106,11 +115,11 @@ describe('peopleLeads: pipeline priority', () => {
 });
 
 describe('peopleLeads: booked, replied, dropped', () => {
-  it('booked: Waiting group, Booked with the time, no meeting line, no attention', () => {
+  it('booked: Waiting group, Booked with the time, meeting line, no attention', () => {
     const lead = one({ bookings: [booking('rescheduled')] });
     expect(lead.group).toBe('waiting');
     expect(lead.status).toMatch(/^Booked · .*9 Dec · 18:00$/);
-    expect(lead.meeting).toBeNull();
+    expect(lead.meeting).toMatch(/9 Dec · 18:00$/);
     expect(lead.attention).toBe(false);
   });
 

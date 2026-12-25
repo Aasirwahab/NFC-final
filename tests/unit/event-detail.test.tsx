@@ -3,14 +3,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const results = vi.hoisted(() => vi.fn());
 const db = vi.hoisted(() => ({
-  listEvents: vi.fn(),
+  getEvent: vi.fn(),
+  listSessions: vi.fn(),
   getProfile: vi.fn(),
+  listPlaybookProblems: vi.fn(async () => []),
   listEventDetailSessions: vi.fn(),
 }));
 vi.mock('@/lib/db/rep', () => db);
 vi.mock('@/lib/db/results', () => ({ resultsForEvent: results }));
+const team = vi.hoisted(() => vi.fn(async (): Promise<object | null> => null));
+vi.mock('@/lib/env', () => ({ env: {} }));
+vi.mock('@/lib/db/team', () => ({ teamEventState: team }));
 vi.mock('@/lib/db/server', () => ({ requireRep: async () => ({ userId: 'rep' }) }));
 vi.mock('next/navigation', () => ({
+  useRouter: () => ({}),
   notFound: () => {
     throw new Error('NOT_FOUND');
   },
@@ -296,16 +302,20 @@ describe('event detail page', () => {
   const id = 'd0593ee1-abce-40b2-98df-5a789d1dc5d8';
   const now = new Date('2026-12-10T12:00:00Z');
 
-  function render(eventDate: string | null, sessions: unknown[], others: unknown[] = []) {
-    const event = { id, name: 'Fleet Summit', event_date: eventDate };
+  function render(eventDate: string | null, sessions: unknown[], tab?: string) {
+    const event = { id, name: 'Fleet Summit', event_date: eventDate, niches: [] };
     results.mockResolvedValue({
       event,
       results: eventResults({ sessions: [], events: [], bookings: [], ratings: [] }),
     });
-    db.listEvents.mockResolvedValue([event, ...others]);
+    db.getEvent.mockResolvedValue(event);
+    db.listSessions.mockResolvedValue(sessions);
     db.getProfile.mockResolvedValue({ timezone: 'Asia/Dubai', review_before_live: false });
     db.listEventDetailSessions.mockResolvedValue(sessions);
-    return EventDetailPage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) });
+    return EventDetailPage({
+      params: Promise.resolve({ id }),
+      searchParams: Promise.resolve({ tab }),
+    });
   }
   const row = (registered_at: string, overrides: Partial<FunnelSession> = {}) => ({
     ...lead(overrides),
@@ -321,16 +331,34 @@ describe('event detail page', () => {
     return () => vi.useRealTimers();
   });
 
-  it('shows LIVE for the active event, the date for any other', async () => {
+  it('adds the team parts only for a team member, and the report only for a manager', async () => {
+    const page = async (state: object | null) => {
+      team.mockResolvedValueOnce(state);
+      return renderToStaticMarkup(await render('2026-12-10', []));
+    };
+    const state = { team: 'Example Fleet', role: 'rep', teamEventId: null, private: 2 };
+    expect(await page(null)).not.toMatch(/Only you see|Shared with|>Team</);
+    expect(await page(state)).toContain('Only you see this event');
+    const shared = await page({ ...state, teamEventId: 'shared-1' });
+    expect(shared).toContain('2 people are still private');
+    expect(shared).not.toContain('/events/team/');
+    expect(await page({ ...state, role: 'manager', teamEventId: 'shared-1' })).toContain(
+      '/events/team/shared-1',
+    );
+    team.mockRejectedValueOnce(new Error('down'));
+    expect(renderToStaticMarkup(await render('2026-12-10', []))).toContain('People met');
+  });
+
+  it('shows the date and keeps the chart scoped to the local event day', async () => {
     const live = renderToStaticMarkup(await render('2026-12-10', []));
-    expect(live).toContain('Live');
-    expect(live).toContain('01 Today · People met');
-    expect(live).not.toContain('10 Dec 2026');
+    expect(live).toContain('Today · People met');
+    expect(live).toContain('10 Dec 2026');
 
     const past = renderToStaticMarkup(await render('2026-11-01', []));
     expect(past).not.toContain('Event live');
     expect(past).toContain('1 Nov 2026');
-    expect(past).toContain('01 People met');
+    expect(past).toContain('People met');
+    expect(past).not.toContain('Today · People met');
   });
 
   it('counts today in the rep timezone and labels the hours', async () => {
@@ -363,18 +391,42 @@ describe('event detail page', () => {
     const html = renderToStaticMarkup(await render('2026-12-10', []));
     expect(html).toContain(`href="/people?event=${id}"`);
     expect(html).toContain(`href="/api/events/${id}/export"`);
-    expect(html).toContain('0</span>');
+    expect(html).not.toContain('<dt>Met</dt>');
   });
 
-  it('keeps the pilot results closed', async () => {
+  it('keeps the hourly chart and funnel folded', async () => {
     const html = renderToStaticMarkup(
       await render('2026-12-10', [
         row('2026-12-10T05:30:00Z'),
         row('2026-12-10T05:40:00Z', { details_completed_at: null }),
       ]),
     );
-    expect(html).toMatch(/<details[^>]*><summary[^>]*><span>03 Pilot results/);
+    expect(html).toMatch(/<details[^>]*><summary[^>]*>Hourly chart and funnel/);
     expect(html).not.toMatch(/<details[^>]* open/);
     expect(html).not.toContain('no live page yet');
+  });
+  it('keeps Prepare read-only and shows capture and event people on Live', async () => {
+    const prepare = renderToStaticMarkup(await render('2026-12-10', [], 'prepare'));
+    expect(prepare).toContain('Cards you aim to hand out');
+    expect(prepare).not.toContain('<input');
+    expect(prepare).not.toContain('Hourly chart and funnel');
+    const live = renderToStaticMarkup(
+      await render(
+        '2026-12-10',
+        [
+          {
+            ...row('2026-12-10T05:30:00Z'),
+            prospect_name: 'Ari Test',
+            followup_sent_at: now.toISOString(),
+          },
+        ],
+        'live',
+      ),
+    );
+    expect(live).toContain('Capture someone');
+    expect(live).toContain('Ari Test');
+    expect(live).toContain('>Sent<');
+    expect(live).not.toContain('Hourly chart and funnel');
+    expect(db.listSessions).toHaveBeenCalledWith('rep', { eventId: id, board: true });
   });
 });
