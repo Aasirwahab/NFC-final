@@ -181,7 +181,7 @@ it('keeps one Cal listener and calls the latest callback across calendar rerende
   renderCalendar({ ...embed.props, onBooked: first });
   hooks.layout.forEach((effect) => effect());
   const cleanup = hooks.effects[0]!();
-  await vi.waitFor(() => expect(hooks.cal).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(hooks.cal).toHaveBeenCalledWith('on', expect.anything()));
   const listener = hooks.cal.mock.calls[0]![1];
   hooks.index = 0;
   hooks.layout = [];
@@ -196,6 +196,7 @@ it('keeps one Cal listener and calls the latest callback across calendar rerende
   cleanup?.();
   expect(hooks.cal.mock.calls).toEqual([
     ['on', listener],
+    ['ui', { hideEventTypeDetails: true }],
     ['off', listener],
   ]);
 });

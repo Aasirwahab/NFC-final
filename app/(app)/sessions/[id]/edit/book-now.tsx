@@ -299,6 +299,8 @@ function CaptureCalendar({
           },
         };
         send('on', listener);
+        // Two people are looking at one phone: the dates first, not the event's description.
+        send('ui', { hideEventTypeDetails: true });
         unsubscribe = () => send('off', listener);
       })
       .catch(() => {});
