@@ -160,7 +160,7 @@ returns jsonb language sql stable set search_path = public, pg_temp as $$
       ) a(priority, address)
       where length(address) <= 254 and address ~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$'
       order by priority limit 1),
-    'name', btrim(s.prospect_name), 'company', s.prospect_company,
+    'name', coalesce(btrim(s.prospect_name), ''), 'company', s.prospect_company,
     'phone', coalesce(nullif(btrim(s.prospect_phone), ''),
       case when s.prospect_consent_at is not null then s.prospect_submitted_phone end),
     'title', x.job_title, 'nextStep', x.next_step,
@@ -195,7 +195,9 @@ returns jsonb language sql stable set search_path = public, pg_temp as $$
   ) meetings
   where s.id = p_session_id and s.user_id = p_user_id and s.status = 'active'
     and s.erasure_requested_at is null and s.details_completed_at is not null
-    and nullif(btrim(s.prospect_name), '') is not null and meetings.items is not null
+    -- A scanned LinkedIn is a real person before anyone types their name.
+    and coalesce(nullif(btrim(s.prospect_name), ''), nullif(btrim(s.linkedin_url), '')) is not null
+    and meetings.items is not null
     and not public.crm_withdrawn(s.id);
 $$;
 
@@ -365,7 +367,7 @@ returns jsonb language sql stable set search_path = public, pg_temp as $$
   with connection as (
     select user_id, generation, status, connected_at from public.crm_connections where user_id = p_user_id
   ), leads as (
-    select s.id, s.prospect_name as name, coalesce(x.sent,false) as sent, x.job_title, x.next_step,
+    select s.id, coalesce(nullif(btrim(s.prospect_name), ''), 'No name yet') as name, coalesce(x.sent,false) as sent, x.job_title, x.next_step,
       case when not coalesce(x.earlier,false) and (s.registered_at < c.connected_at or exists (
         select 1 from public.joined_lead_captures j where j.session_id = s.id
            and j.captured_at < c.connected_at))

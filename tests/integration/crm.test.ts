@@ -725,6 +725,28 @@ describe('HubSpot jobs against Postgres and the fake HTTP edge', () => {
     expect((await summary(guessed)).leads[0]?.state).toBe('email');
   });
 
+  it('counts a LinkedIn-only person with no name, and never sends HubSpot a blank name', async () => {
+    await connect();
+    const id = await meet(null);
+    await db.query(
+      "update public.sessions set prospect_name = null, linkedin_url = 'https://www.linkedin.com/in/made-up-person' where id = $1",
+      [id],
+    );
+    const before = await summary();
+    expect(before.needsEmail).toBe(1);
+    expect(before.leads[0]).toMatchObject({ name: 'No name yet', state: 'email' });
+    expect(await stage()).toBe(0);
+    await db.query(
+      "update public.sessions set prospect_submitted_email = 'nameless@example.com', prospect_consent_at = now() where id = $1",
+      [id],
+    );
+    expect(await stage()).toBe(1);
+    await run();
+    const contact = fake.account().contacts.get('nameless@example.com');
+    expect(contact).toBeDefined();
+    expect(JSON.stringify(contact)).not.toContain('firstname');
+  });
+
   it('syncs a later joined encounter without implicitly backfilling the old meeting', async () => {
     const id = await meet();
     await db.query(

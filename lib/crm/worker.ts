@@ -45,7 +45,8 @@ export function meetingNote(facts: Work['facts'], meeting: Work['facts']['meetin
 function contactProperties(facts: Work['facts']): ContactProperties {
   const [first, ...last] = facts.name.split(/\s+/);
   return {
-    firstname: first,
+    // A blank name must never replace the one HubSpot already has.
+    ...(first ? { firstname: first } : {}),
     ...(last.length ? { lastname: last.join(' ') } : {}),
     ...(facts.company?.trim() ? { company: facts.company.trim() } : {}),
     ...(facts.phone?.trim() ? { phone: facts.phone.trim() } : {}),
