@@ -20,7 +20,8 @@ const SINGLE_AUTH_API: [methods: string[], path: RegExp][] = [
   ],
   [['GET', 'POST'], /^\/api\/sessions\/[^/]+\/email-finder$/],
   [['PUT', 'DELETE'], /^\/api\/sessions\/[^/]+\/pitch$/],
-  [['POST', 'DELETE'], /^\/api\/sessions\/[^/]+\/(?:booked|profile)$/],
+  [['GET', 'POST', 'DELETE'], /^\/api\/sessions\/[^/]+\/booked$/],
+  [['POST', 'DELETE'], /^\/api\/sessions\/[^/]+\/profile$/],
   [
     ['POST'],
     /^\/api\/sessions\/[^/]+\/(?:card|channel|event|followup\/(?:compose|met|sent)|pitch\/(?:approve|rating)|profile\/retry|re-enrich|release|requests\/[^/]+\/done|void|website)$/,

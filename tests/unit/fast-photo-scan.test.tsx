@@ -46,6 +46,7 @@ vi.mock('@/app/(app)/sessions/[id]/edit/run', () => ({
   useRun: () => ({
     owner: account.owner,
     next: advanceRun,
+    complete: advanceRun,
     record: recordRun,
     refresh: router.refresh,
     picture: account.picture,

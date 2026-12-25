@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { CaptureRun } from '@/app/(app)/sessions/[id]/edit/run';
-import { apiSend } from '@/lib/http/client';
+import { apiGet, apiSend } from '@/lib/http/client';
 
 // Drive only the owner's commits. Its loader returns distinct keyed forms as the server does.
 const hooks = vi.hoisted(() => ({
@@ -19,10 +19,14 @@ vi.mock('react', async (original) => ({
     const slot = hooks.index++;
     if (!(slot in hooks.state))
       hooks.state[slot] = typeof initial === 'function' ? initial() : initial;
-    return [hooks.state[slot], (v: unknown) => (hooks.state[slot] = v)];
+    return [
+      hooks.state[slot],
+      (value: unknown) =>
+        (hooks.state[slot] = typeof value === 'function' ? value(hooks.state[slot]) : value),
+    ];
   },
 }));
-vi.mock('@/lib/http/client', () => ({ apiSend: vi.fn() }));
+vi.mock('@/lib/http/client', () => ({ apiGet: vi.fn(), apiSend: vi.fn() }));
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -32,7 +36,7 @@ afterEach(() => {
   hooks.effects = [];
   hooks.run = null;
 });
-function setup(phone = false) {
+function setup(phone = false, offerBooking = true) {
   vi.useFakeTimers();
   const data = new Map<string, string>();
   vi.stubGlobal('sessionStorage', {
@@ -50,6 +54,7 @@ function setup(phone = false) {
       owner: 'test',
       initial: 'A',
       closePhone,
+      offerBooking,
       loadAction: phone ? undefined : loadAction,
       children: <input key="A" />,
     }).props;
@@ -57,6 +62,176 @@ function setup(phone = false) {
   vi.mocked(apiSend).mockResolvedValue({ id: 'B' });
   return { data, render, loadAction, history };
 }
+const syntheticBooking = {
+  booking: {
+    name: 'Sarah Example',
+    email: '',
+    link: { kind: 'external', href: 'https://calendar.example.test/intro' },
+  },
+};
+
+it.each([
+  { online: false, draft: false },
+  { online: true, draft: true },
+  { online: true, draft: false },
+  { online: true, draft: false, offerBooking: false },
+])(
+  'advances without a sheet when booking is unavailable (%j)',
+  async ({ online, draft, offerBooking = true }) => {
+    const { render } = setup(false, offerBooking);
+    vi.stubGlobal('navigator', { onLine: online });
+    vi.mocked(apiGet).mockResolvedValue({ booking: null });
+    render();
+    hooks.effects.forEach((effect) => effect());
+    await vi.advanceTimersByTimeAsync(1);
+    const stored = draft ? ({ id: 'A', revision: 1, fields: {}, photos: [] } as never) : null;
+    await render().value.complete('A', 'Sarah', stored);
+    expect(apiGet).toHaveBeenCalledTimes(online && !draft && offerBooking ? 1 : 0);
+    expect(render().children.props.children[2]).toBeNull();
+    expect(render().value.notice?.id).toBe('A');
+  },
+);
+
+it('suspends the capture form until Next person and uses the final joined id for booking and Undo', async () => {
+  const { render, loadAction } = setup();
+  const stop = vi.fn();
+  const getUserMedia = vi.fn(async () => ({
+    getTracks: () => [{ stop, addEventListener: vi.fn() }],
+  }));
+  vi.stubGlobal('navigator', { onLine: true, mediaDevices: { getUserMedia } });
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }));
+  vi.stubGlobal('window', new EventTarget());
+  vi.mocked(apiGet).mockResolvedValue(syntheticBooking);
+  render().value.enable(true);
+  render();
+  const cleanups = hooks.effects.map((effect) => effect() as unknown);
+  const stopCamera = cleanups.at(-1) as () => void;
+  await vi.advanceTimersByTimeAsync(1);
+  expect(getUserMedia).toHaveBeenCalledOnce();
+  const run = render().value;
+  await Promise.all([
+    run.complete('A', 'Sarah', null, false, 'joined'),
+    run.complete('A', 'Sarah', null, false, 'joined'),
+  ]);
+  expect(apiGet).toHaveBeenCalledOnce();
+  expect(apiGet).toHaveBeenCalledWith('/api/sessions/joined/booked', expect.anything());
+  const opened = render();
+  stopCamera();
+  expect(hooks.effects.at(-1)!()).toBeUndefined();
+  expect(stop).toHaveBeenCalledOnce();
+  expect(opened.children.props.children[1].props.mode).toBe('hidden');
+  expect(opened.children.props.children[2].props.id).toBe('joined');
+  expect(apiSend).not.toHaveBeenCalled();
+  await opened.children.props.children[2].props.onNext();
+  const advanced = render();
+  const restarted = hooks.effects.at(-1)!() as unknown as () => void;
+  await vi.advanceTimersByTimeAsync(1);
+  expect(getUserMedia).toHaveBeenCalledTimes(2);
+  restarted();
+  expect(advanced.children.props.children[1].props.mode).toBe('visible');
+  expect(advanced.children.props.children[1].props.children.key).toBe('B');
+  expect(advanced.value.notice?.id).toBe('joined');
+  await advanced.value.undo();
+  expect(loadAction.mock.calls).toEqual([['B'], ['joined']]);
+});
+
+it('ignores a late result when the capture run has ended', async () => {
+  const { render } = setup();
+  vi.stubGlobal('navigator', { onLine: true });
+  const pending = Promise.withResolvers<typeof syntheticBooking>();
+  vi.mocked(apiGet).mockReturnValue(pending.promise);
+  render();
+  hooks.effects.forEach((effect) => effect());
+  await vi.advanceTimersByTimeAsync(1);
+  const run = render().value;
+  const done = run.complete('A', 'Sarah');
+  run.finish();
+  pending.resolve(syntheticBooking);
+  await done;
+  expect(render().children.props.children[2]).toBeNull();
+  expect(apiSend).not.toHaveBeenCalled();
+});
+
+it('shows Saved during the booking check and moves on at 2.5 seconds on bad Wi-Fi', async () => {
+  const { render, loadAction } = setup();
+  vi.stubGlobal('navigator', { onLine: true });
+  const { apiGet: actualGet } =
+    await vi.importActual<typeof import('@/lib/http/client')>('@/lib/http/client');
+  vi.mocked(apiGet).mockImplementation(actualGet);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      (_path, { signal }: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          signal!.addEventListener('abort', () => reject(signal!.reason), { once: true });
+        }),
+    ),
+  );
+  render();
+  hooks.effects.forEach((effect) => effect());
+  await vi.advanceTimersByTimeAsync(1);
+  const done = render().value.complete('A', 'Sarah');
+  expect(render().value.notice?.id).toBe('A');
+  expect(render().value.count).toBe(1);
+  await vi.advanceTimersByTimeAsync(2499);
+  expect(loadAction).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  await done;
+  expect(loadAction).toHaveBeenCalledExactlyOnceWith('B');
+  expect(render().children.props.children[2]).toBeNull();
+});
+
+it('uses the booking link added or changed in Settings during the same run', async () => {
+  const { render } = setup();
+  vi.stubGlobal('navigator', { onLine: true });
+  vi.mocked(apiGet)
+    .mockResolvedValueOnce({ booking: null })
+    .mockResolvedValueOnce(syntheticBooking);
+  vi.mocked(apiSend).mockResolvedValueOnce({ id: 'B' }).mockResolvedValueOnce({ id: 'C' });
+  render();
+  hooks.effects.forEach((effect) => effect());
+  await vi.advanceTimersByTimeAsync(1);
+  await render().value.complete('A', 'Sarah');
+  expect(render().children.props.children[2]).toBeNull();
+  await render().value.complete('B', 'Alex');
+  const sheet = render().children.props.children[2].props;
+  expect(sheet.person.link).toEqual(syntheticBooking.booking.link);
+  await sheet.onNext();
+  const changedLink = { kind: 'cal', calLink: 'demo/intro' };
+  vi.mocked(apiGet).mockResolvedValueOnce({
+    booking: { ...syntheticBooking.booking, link: changedLink },
+  });
+  await render().value.complete('C', 'Sam');
+  expect(render().children.props.children[2].props.person.link).toEqual(changedLink);
+});
+
+it('applies background booking updates to their saved person and preserves a newer notice', async () => {
+  const { render, data } = setup();
+  vi.stubGlobal('navigator', { onLine: true });
+  vi.mocked(apiGet)
+    .mockResolvedValueOnce(syntheticBooking)
+    .mockResolvedValueOnce({ booking: null });
+  vi.mocked(apiSend).mockResolvedValueOnce({ id: 'B' }).mockResolvedValueOnce({ id: 'C' });
+  render();
+  hooks.effects.forEach((effect) => effect());
+  await vi.advanceTimersByTimeAsync(1);
+  await render().value.complete('A', 'Sarah', null, false, 'joined');
+  const sheet = render().children.props.children[2].props;
+  await sheet.onNext();
+  sheet.onSaved({ reachable: true });
+  expect(render().value.notice).toMatchObject({ id: 'joined' });
+  await render().value.complete('B', 'Alex', null, false);
+  sheet.onSaved({ booked: true });
+  expect(render().value.notice).toMatchObject({ id: 'B' });
+  expect(render().value.notice.booked).toBeUndefined();
+  render().value.showSummary();
+  const people = render().children.props.children[0].props.people;
+  expect(people).toEqual([
+    { id: 'joined', name: 'Sarah', reachable: true, booked: true },
+    { id: 'B', name: 'Alex', reachable: false },
+  ]);
+  expect(JSON.parse(data.get('insignar:run:test:A:people')!)).toEqual(people);
+});
 it('Undo reopens the same LinkedIn draft even after a slow sync finishes on the next person', async () => {
   const { render } = setup(true);
   const { offlineStore } = await import('@/lib/offline/store');

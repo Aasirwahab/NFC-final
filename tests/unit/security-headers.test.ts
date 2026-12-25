@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { unstable_getResponseFromNextConfig } from 'next/experimental/testing/server';
 import nextConfig from '../../next.config';
 
 async function allHeaders() {
@@ -39,6 +40,57 @@ describe('next.config security headers', () => {
   it('does not send an X-Powered-By header', () => {
     expect(nextConfig.poweredByHeader).toBe(false);
   });
+});
+it('allows the Cal frame on documents that can reach capture through client navigation', async () => {
+  const capture = [
+    '/dashboard',
+    '/sessions/sample/edit',
+    '/people',
+    '/settings/follow-up',
+    '/events/sample/results',
+    '/cards',
+    '/autopilot',
+    '/welcome/practice',
+    '/sign-in',
+    '/sign-up',
+    '/update-password',
+    '/forgot-password',
+    '/confirm-email',
+    '/awaiting-approval',
+    '/ops',
+    '/ops/access',
+    '/ops/cards/sample',
+    '/ops/batches/sample/print',
+    '/',
+    '/insignar/transcript',
+    '/vs/digital-business-cards',
+  ];
+  const other = [
+    '/privacy',
+    '/how-it-works',
+    '/facts',
+    '/help',
+    '/terms',
+    '/c/sample',
+    '/sample-follow-up',
+    '/u/sample',
+    '/api/sessions/sample/booked',
+    '/ops/cards/sample/written',
+  ];
+  await Promise.all(
+    [...capture, ...other].map(async (path) => {
+      const result = await unstable_getResponseFromNextConfig({
+        nextConfig,
+        url: 'https://insignar.example.test' + path,
+      });
+      const policy = result.headers.get('Content-Security-Policy');
+      expect(policy, path).toContain("frame-ancestors 'none'");
+      const frame = policy?.split('; ').find((directive) => directive.startsWith('frame-src'));
+      expect(frame, path).toBe(
+        capture.includes(path) ? 'frame-src https://app.cal.com' : undefined,
+      );
+    }),
+  );
 });
 it('scopes the microphone exception to rep pages after the default deny rule', async () => {
   const rules = await nextConfig.headers!();

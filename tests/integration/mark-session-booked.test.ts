@@ -172,21 +172,36 @@ const calWebhook = (db: Awaited<ReturnType<typeof createTestDb>>, uid: string, s
 const confirmed = async (db: Awaited<ReturnType<typeof createTestDb>>, s: string) =>
   (await rows(db, s)).filter((r) => r.status === 'confirmed').map((r) => r.provider);
 
-it('a Cal.com booking supersedes a by-hand mark, whichever arrives first', async () => {
-  const db = await createTestDb();
-  try {
-    const { userId, sessionId } = await setup(db);
-    // Mark first, webhook second: one live booking, the Cal.com one.
-    await mark(db, sessionId, userId);
-    await calWebhook(db, 'uid-a', sessionId);
-    expect(await confirmed(db, sessionId)).toEqual(['cal.com']);
-    // A replayed delivery changes nothing.
-    await calWebhook(db, 'uid-a', sessionId);
-    expect(await confirmed(db, sessionId)).toEqual(['cal.com']);
-  } finally {
-    await db.close();
-  }
-});
+it.each(['rep', 'webhook'])(
+  'keeps one row and one booking event when %s marks first',
+  async (first) => {
+    const db = await createTestDb();
+    try {
+      const { userId, sessionId } = await setup(db);
+      if (first === 'webhook') await calWebhook(db, 'uid-a', sessionId);
+      const id = await mark(db, sessionId, userId);
+      await calWebhook(db, 'uid-a', sessionId);
+      await calWebhook(db, 'uid-a', sessionId);
+      expect(
+        (
+          await db.query('select id, provider, status from bookings where session_id = $1', [
+            sessionId,
+          ])
+        ).rows,
+      ).toEqual([{ id, provider: 'cal.com', status: 'confirmed' }]);
+      expect(
+        (
+          await db.query(
+            "select type from session_events where session_id = $1 and type in ('booking_created', 'booking_opened')",
+            [sessionId],
+          )
+        ).rows,
+      ).toEqual([{ type: 'booking_created' }]);
+    } finally {
+      await db.close();
+    }
+  },
+);
 
 it('replaces a dated manual mark when host, attendee and start match without metadata', async () => {
   const db = await createTestDb();

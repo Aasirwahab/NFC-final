@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const m = vi.hoisted(() => ({ rpc: vi.fn() }));
-vi.mock('@/lib/db/service', () => ({ serviceClient: () => ({ rpc: m.rpc }) }));
+const m = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }));
+vi.mock('@/lib/db/service', () => ({ serviceClient: () => ({ rpc: m.rpc, from: m.from }) }));
 vi.mock('@/lib/db/server', () => ({
   getRep: async () => ({ userId: 'rep-1', confirmedEmail: 'a@b.test' }),
 }));
@@ -10,7 +10,8 @@ vi.mock('@/lib/env', () => ({
   env: { NEXT_PUBLIC_APP_URL: 'https://insignar.com', ALLOWED_ORIGINS: [] },
 }));
 
-import { DELETE, POST } from '@/app/api/sessions/[id]/booked/route';
+import { DELETE, GET, POST } from '@/app/api/sessions/[id]/booked/route';
+import { OFFLINE_OWNER_HEADER } from '@/lib/offline/contract';
 
 const id = '11111111-1111-4111-8111-111111111111';
 const booking = '22222222-2222-4222-8222-222222222222';
@@ -23,7 +24,62 @@ const del = (query = `?booking=${booking}`, headers: Record<string, string> = sa
 
 beforeEach(() => {
   m.rpc.mockReset();
+  m.from.mockReset();
   vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+describe('capture booking availability', () => {
+  const lead = {
+    prospect_name: 'Sarah Example',
+    prospect_email: 'sarah@example.test',
+    bookings: [],
+  };
+  const get = (owner = 'rep-1') =>
+    GET(new Request('http://t/x', { headers: { [OFFLINE_OWNER_HEADER]: owner } }), ctx);
+  function row(data: unknown) {
+    return {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(),
+      in: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data, error: null }),
+    };
+  }
+  it.each([null, '', 'http://example.test/book'])('skips link %s', async (booking_url) => {
+    m.from.mockReturnValueOnce(row({ booking_url }));
+    expect(await (await get()).json()).toEqual({ booking: null });
+    expect(m.from.mock.calls).toEqual([['profiles']]);
+  });
+  it.each([null, { ...lead, bookings: [{ id: booking }] }])(
+    'skips a missing lead or one already booked',
+    async (session) => {
+      m.from.mockReturnValueOnce(row({ booking_url: 'https://cal.com/rep/intro' }));
+      const sessions = row(session);
+      m.from.mockReturnValueOnce(sessions);
+      expect(await (await get()).json()).toEqual({ booking: null });
+      expect(sessions.eq.mock.calls).toEqual([
+        ['id', id],
+        ['user_id', 'rep-1'],
+        ['status', 'active'],
+      ]);
+      expect(sessions.in).toHaveBeenCalledWith('bookings.status', ['confirmed', 'rescheduled']);
+    },
+  );
+  it('returns only the details needed for the calendar and never writes a visit', async () => {
+    m.from.mockReturnValueOnce(row({ booking_url: 'https://cal.com/rep/intro' }));
+    m.from.mockReturnValueOnce(row({ ...lead, memorable_info: 'Private example' }));
+    expect(await (await get()).json()).toEqual({
+      booking: {
+        name: 'Sarah Example',
+        email: 'sarah@example.test',
+        link: { kind: 'cal', calOrigin: 'https://cal.com', calLink: 'rep/intro' },
+      },
+    });
+    expect(m.rpc).not.toHaveBeenCalled();
+    expect((await get('another-rep')).status).toBe(401);
+    expect(m.from.mock.calls).toEqual([['profiles'], ['sessions']]);
+  });
 });
 
 describe('POST /api/sessions/[id]/booked', () => {

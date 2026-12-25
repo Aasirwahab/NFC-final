@@ -18,7 +18,7 @@ const hooks = vi.hoisted(() => ({
   changed: false,
   effects: [] as (() => void)[],
   cleanup: new Map<number, () => void>(),
-  run: { owner: 'test-owner', busy: false, enable: vi.fn(), next: vi.fn(), record: vi.fn() },
+  run: { owner: 'test-owner', busy: false, enable: vi.fn(), complete: vi.fn(), record: vi.fn() },
   router: { refresh: vi.fn() },
 }));
 
@@ -205,7 +205,7 @@ describe('Phone capture', () => {
     expect(find(view(), ({ props }) => props['aria-label'] === 'Company')?.props.value).toBe(
       'My Typing',
     );
-    expect(hooks.run.next).not.toHaveBeenCalled();
+    expect(hooks.run.complete).not.toHaveBeenCalled();
     button(view(), choice)!.props.onClick();
     await vi.waitFor(() => expect(button(view(), choice)).toBeUndefined());
     const resolved = await offlineStore.get(lead.owner, lead.id);
@@ -346,7 +346,7 @@ describe('Phone capture', () => {
         [person.id, 1],
       ]);
       expect(store.mock.calls[1]?.[0].fields.prospect_email).toBe('attendee@example.test');
-      expect(hooks.run.next).toHaveBeenCalledWith(
+      expect(hooks.run.complete).toHaveBeenCalledWith(
         person.id,
         'example badge 413',
         expect.anything(),
@@ -372,7 +372,7 @@ describe('Phone capture', () => {
     pending.resolve(draft(store.mock.calls[0]![0]));
     await settled();
     expect(status(next())).toBeUndefined();
-    expect(hooks.run.next).not.toHaveBeenCalled();
+    expect(hooks.run.complete).not.toHaveBeenCalled();
     expect(store).toHaveBeenCalledOnce();
     // Undo temporarily hides a form while keeping its state. The status is ready on return.
     hooks.slots = original;

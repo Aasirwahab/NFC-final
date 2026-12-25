@@ -131,3 +131,11 @@ For rollback, switch off CRM first. Revoke access in HubSpot before retiring
 the app. The SQL rollback removes the local CRM records and job history.
 Contacts and notes already sent stay in HubSpot. Changing the encryption key
 requires reps to reconnect.
+
+### Booking during capture
+
+Apply `20261225080000_reconcile_capture_booking.sql` before deploying F17. It
+updates the seven-argument booking writer. On a test lead, confirm that a Cal.com
+webhook and a rep's booking mark count as one booking in either order. For
+rollback, restore the previous app build and the writer named in the migration's
+rollback notes. Keep the existing booking rows.

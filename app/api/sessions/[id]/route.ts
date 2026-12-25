@@ -155,7 +155,10 @@ async function saveSession(rep: RepIdentity, request: Request, context: PatchCon
   const parsed = sessionDetailsSchema.safeParse(body);
   let details = parsed.success ? parsed.data : null;
   const db = serviceClient();
-  if (!parsed.success && !offline) {
+  if (
+    !parsed.success &&
+    (!offline || (envelope.data.capture_run && envelope.data.capture_email_shared && !joining))
+  ) {
     // A row saved under older rules may hold a LinkedIn link or website that fails today's: an
     // unchanged value is let through so it cannot block an unrelated edit. This rep's own row only.
     if (failedOnlyOnLinks(parsed.error.issues)) {

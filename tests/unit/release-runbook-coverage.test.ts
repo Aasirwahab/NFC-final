@@ -25,6 +25,13 @@ describe('release runbooks cover every pending migration', () => {
     expect(pending.filter((name) => !text.includes(name))).toEqual([]);
   });
 
+  it('lists the rescheduled F17 migration once at its new version', () => {
+    expect(pending.filter((name) => name.endsWith('_reconcile_capture_booking'))).toEqual([
+      '20261225080000_reconcile_capture_booking',
+    ]);
+    expect(text).toContain('`20261225080000_reconcile_capture_booking.sql`');
+  });
+
   it('documents that step 33 is applied once', () => {
     expect(text).toMatch(/\*\*Step 33\*\*[^\n]+Apply it once[^\n]+objects already exist/);
   });

@@ -10,9 +10,11 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { createPerson, startPerson } from '@/lib/capture/phone-save';
+import { captureOptions, createPerson, startPerson } from '@/lib/capture/phone-save';
 import { hasContact } from '@/lib/capture/lead-validation';
 import { offlineStore, type Draft } from '@/lib/offline/store';
+import { apiGet } from '@/lib/http/client';
+import { BookNow, type BookingPerson, type BookingUpdate } from './book-now';
 import { PhonePerson } from './phone-person';
 import { CameraRun, type Picture } from './camera-run';
 import { RunSummary, type RunLead } from './run-summary';
@@ -33,11 +35,18 @@ type Run = {
   restart: () => void;
   enable: (active: boolean) => void;
   next: RecordSave;
+  complete: RecordSave;
   record: RecordSave;
   count: number;
   showSummary: () => void;
   undo: () => void;
-  notice: { id: string; name: string; phone?: boolean; photosKept?: boolean } | null;
+  notice: {
+    id: string;
+    name: string;
+    phone?: boolean;
+    photosKept?: boolean;
+    booked?: boolean;
+  } | null;
   revisiting: boolean;
   refresh: () => void;
   busy: boolean;
@@ -54,6 +63,7 @@ export function CaptureRun({
   initial,
   eventId,
   closePhone,
+  offerBooking = true,
   resumeCapture = true,
   loadAction: load,
   children,
@@ -62,10 +72,16 @@ export function CaptureRun({
   initial: string;
   eventId?: string;
   closePhone?: () => void;
+  offerBooking?: boolean;
   resumeCapture?: boolean;
   loadAction?: (id: string) => Promise<ReactNode>;
   children: ReactNode;
 }) {
+  const [booking, setBooking] = useState<{
+    id: string;
+    person: BookingPerson;
+    advance: () => Promise<void>;
+  } | null>(null);
   const [picture, display] = useState<Picture>('starting');
   const [camera] = useState(
     () =>
@@ -105,6 +121,7 @@ export function CaptureRun({
   const key = 'insignar:run:' + owner + ':' + initial;
   const finish = useCallback(() => {
     version.current++;
+    people.current = [];
     try {
       sessionStorage.removeItem(key);
       sessionStorage.removeItem(key + ':people');
@@ -113,6 +130,7 @@ export function CaptureRun({
   const record = useCallback<RecordSave>(
     (id, name, draft, reachable, joinedId) => {
       const target = joinedId ?? id;
+      const existing = people.current.find((person) => person.id === target);
       const saved: RunLead = {
         id: target,
         name,
@@ -124,8 +142,8 @@ export function CaptureRun({
             linkedin: draft?.fields.linkedin_url ?? '',
           }),
         ...(draft ? { phone: true, revision: draft.revision } : {}),
+        ...(existing?.booked ? { booked: true } : {}),
       };
-      const existing = people.current.some((person) => person.id === target);
       people.current = existing
         ? people.current
             .filter((person) => person.id !== id || id === target)
@@ -144,11 +162,23 @@ export function CaptureRun({
               phone: true,
               ...(draft.lastError === 'photos_kept' ? { photosKept: true } : {}),
             }
-          : { id: target, name },
+          : { id: target, name, booked: saved.booked },
       );
     },
     [key],
   );
+  function updateBooking(id: string, update: BookingUpdate) {
+    if (!people.current.some((person) => person.id === id)) return;
+    people.current = people.current.map((person) =>
+      person.id === id ? { ...person, ...update } : person,
+    );
+    setSavedPeople(people.current);
+    try {
+      sessionStorage.setItem(key + ':people', JSON.stringify(people.current));
+    } catch {}
+    if (update.booked)
+      notify((notice) => (notice?.id === id ? { ...notice, booked: true } : notice));
+  }
   useEffect(() => {
     if (!notice?.phone || !lastDraft.current) return;
     const { id, name, photosKept } = notice;
@@ -320,6 +350,44 @@ export function CaptureRun({
     },
     [key, owner, closePhone, eventId, record],
   );
+  async function complete(
+    id: string,
+    name: string,
+    draft?: Draft | null,
+    reachable?: boolean,
+    joinedId?: string,
+  ) {
+    if (working.current || booking || (previousId.current || current.current) !== id) return;
+    if (!offerBooking || draft || !navigator.onLine) {
+      return next(id, name, draft, reachable, joinedId);
+    }
+    record(id, name, draft, reachable, joinedId);
+    const token = version.current;
+    const finalId = joinedId ?? id;
+    working.current = true;
+    setBusy(true);
+    const result = await apiGet<{ booking: BookingPerson | null }>(
+      '/api/sessions/' + finalId + '/booked',
+      { ...captureOptions(owner), timeoutMs: 2500 },
+    ).catch(() => null);
+    working.current = false;
+    setBusy(false);
+    if (token !== version.current) return;
+    if (!result?.booking || !navigator.onLine) return next(id, name, draft, reachable, joinedId);
+    if (result.booking.email) updateBooking(finalId, { reachable: true });
+    setBooking({
+      id: finalId,
+      person: result.booking,
+      advance: async () => {
+        if (token === version.current) {
+          const saved = people.current.find((person) => person.id === finalId);
+          await next(id, name, draft, saved?.reachable ?? reachable, joinedId);
+          paused.current = false;
+        }
+        setBooking(null);
+      },
+    });
+  }
   const [restoring, setRestoring] = useState(true);
   const [recover, setRecover] = useState(false);
   useEffect(() => {
@@ -359,7 +427,7 @@ export function CaptureRun({
     };
   }, [key, next, refresh, closePhone, resumeCapture]);
   useEffect(() => {
-    if (!enabled || summary) return;
+    if (!enabled || summary || booking) return;
     resumeTimer.current = reset;
     let timer: ReturnType<typeof setTimeout>;
     function reset() {
@@ -400,7 +468,7 @@ export function CaptureRun({
       document.removeEventListener('pointerdown', reset);
       document.removeEventListener('keydown', reset);
     };
-  }, [camera, enabled, summary]);
+  }, [camera, enabled, summary, booking]);
   return (
     <RunContext.Provider
       value={{
@@ -415,6 +483,7 @@ export function CaptureRun({
         },
         restart: () => camera.restart(),
         next,
+        complete,
         record,
         count,
         showSummary: () => setSummary(true),
@@ -465,9 +534,19 @@ export function CaptureRun({
             previous
           )}
           {/* Suspend effects and retain every in-progress field while correcting the saved person. */}
-          <Activity mode={previous || summary ? 'hidden' : 'visible'}>
+          <Activity mode={previous || summary || booking ? 'hidden' : 'visible'}>
             {person ?? children}
           </Activity>
+          {booking && (
+            <BookNow
+              key={booking.id}
+              owner={owner}
+              id={booking.id}
+              person={booking.person}
+              onNext={booking.advance}
+              onSaved={(update) => updateBooking(booking.id, update)}
+            />
+          )}
         </>
       )}
     </RunContext.Provider>
