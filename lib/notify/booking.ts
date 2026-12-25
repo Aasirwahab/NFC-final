@@ -42,7 +42,7 @@ export function createNotifyBookingHandler(deps: NotifyBookingDeps): JobHandler 
       const name = lead.name?.trim();
       const first = name?.split(/\s+/)[0];
       const subject = `${name?.replace(/[\r\n]+/g, ' ') || 'Your lead'}: booking opened, not finished`;
-      const firstLine = `${first ? first + "'s" : 'Your lead’s'} booking page was opened at ${time} and no time was picked.`;
+      const firstLine = `${first ? first + "'s" : 'Your lead’s'} booking page was opened at ${time}. We have not seen a booking yet.`;
       const topics = lead.topics.map((topic) => topic.trim()).filter(Boolean);
       const calendar = 'Check your calendar first.';
       const about = topics.length ? `You talked about: ${topics.join(', ')}.` : '';

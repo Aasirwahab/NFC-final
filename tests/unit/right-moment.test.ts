@@ -107,7 +107,9 @@ it('emails the rep with neutral wording, a calendar check, topics and one app li
   const [email] = send.mock.calls[0]!;
   expect(email.to).toBe('rep@example.test');
   expect(email.subject).toBe('Sarah Chen: booking opened, not finished');
-  expect(email.text).toContain("Sarah's booking page was opened at 20:14 and no time was picked.");
+  expect(email.text).toContain(
+    "Sarah's booking page was opened at 20:14. We have not seen a booking yet.",
+  );
   expect(email.text).toContain('You talked about: pricing, setup.');
   expect(email.text).toContain('Check your calendar first');
   expect(email.html.match(/<a href=/g)).toHaveLength(1);
