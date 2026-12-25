@@ -53,12 +53,15 @@ function ResendButton() {
  */
 export function CodeStep({
   email,
+  next,
   sent,
   verifyAction,
   resendAction,
   onRestart,
 }: {
   email: string;
+  /** Where to go once the code is right; the action checks it. */
+  next?: string;
   sent: AuthFormState;
   verifyAction: AuthAction;
   resendAction: AuthAction;
@@ -83,6 +86,7 @@ export function CodeStep({
         className="flex flex-col gap-4"
       >
         <input type="hidden" name="email" value={email} />
+        {next ? <input type="hidden" name="next" value={next} /> : null}
         <Message state={shown} />
         <Field label="Code from the email" htmlFor="code" hint={`Sent to ${email}`}>
           <Input

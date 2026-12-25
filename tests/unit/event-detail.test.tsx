@@ -11,6 +11,9 @@ const db = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/db/rep', () => db);
 vi.mock('@/lib/db/results', () => ({ resultsForEvent: results }));
+const team = vi.hoisted(() => vi.fn(async (): Promise<object | null> => null));
+vi.mock('@/lib/env', () => ({ env: {} }));
+vi.mock('@/lib/db/team', () => ({ teamEventState: team }));
 vi.mock('@/lib/db/server', () => ({ requireRep: async () => ({ userId: 'rep' }) }));
 vi.mock('next/navigation', () => ({
   useRouter: () => ({}),
@@ -326,6 +329,24 @@ describe('event detail page', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(now);
     return () => vi.useRealTimers();
+  });
+
+  it('adds the team parts only for a team member, and the report only for a manager', async () => {
+    const page = async (state: object | null) => {
+      team.mockResolvedValueOnce(state);
+      return renderToStaticMarkup(await render('2026-12-10', []));
+    };
+    const state = { team: 'Example Fleet', role: 'rep', teamEventId: null, private: 2 };
+    expect(await page(null)).not.toMatch(/Only you see|Shared with|>Team</);
+    expect(await page(state)).toContain('Only you see this event');
+    const shared = await page({ ...state, teamEventId: 'shared-1' });
+    expect(shared).toContain('2 people are still private');
+    expect(shared).not.toContain('/events/team/');
+    expect(await page({ ...state, role: 'manager', teamEventId: 'shared-1' })).toContain(
+      '/events/team/shared-1',
+    );
+    team.mockRejectedValueOnce(new Error('down'));
+    expect(renderToStaticMarkup(await render('2026-12-10', []))).toContain('People met');
   });
 
   it('shows the date and keeps the chart scoped to the local event day', async () => {

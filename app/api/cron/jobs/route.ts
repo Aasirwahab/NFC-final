@@ -95,6 +95,10 @@ export async function GET(request: Request) {
     schedulerTick ? queue('queue_event_digests') : null,
     schedulerTick ? queue('queue_no_tap_followups') : null,
     emailConfigured() ? queue('queue_request_alerts') : null,
+    // SQL cannot read TEAMS_ENABLED, so it is told, within a minute of a change.
+    db.rpc('team_master', { p_on: Boolean(env.TEAMS_ENABLED) }).then(({ error }) => {
+      if (error) console.error(JSON.stringify({ event: 'team_master_failed', code: error.code }));
+    }),
     crmReady() ? stageCrm().catch(() => console.error('crm queue failed')) : null,
   ]);
 
@@ -130,6 +134,12 @@ export async function GET(request: Request) {
     let total = 0;
     let drained = false;
     let lost = false;
+    // Never holds up the retention purge: a failure is logged and tried again tomorrow.
+    const invites = await db.rpc('team_purge_invites');
+    if (invites.error)
+      console.error(
+        JSON.stringify({ event: 'team_invite_purge_failed', code: invites.error.code }),
+      );
     try {
       for (let call = 0; call < PURGE_MAX_CALLS; call++) {
         if (Date.now() - startedAt > PURGE_START_BY_MS) break;

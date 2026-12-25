@@ -35,8 +35,8 @@ export async function mayUseApp(
   return isApproved(normalise(email));
 }
 
-/** One indexed read on the unique email column. */
-async function isApprovedInDb(email: string): Promise<Approval> {
+/** One indexed read on the unique email column; with teams on, being on a team counts too. */
+async function isApprovedInDb(email: string, invited: boolean): Promise<Approval> {
   const { data, error } = await serviceClient()
     .from('early_access_requests')
     .select('approved_at')
@@ -46,12 +46,28 @@ async function isApprovedInDb(email: string): Promise<Approval> {
     console.error(JSON.stringify({ event: 'approval_lookup_failed', code: error.code }));
     return null;
   }
-  return Boolean(data?.approved_at);
+  if (data?.approved_at) return true;
+  return env.TEAMS_ENABLED ? isOnTeam(email, invited) : false;
+}
+
+/** `invited`: a live team invite is enough. It lets someone create the account that accepts it. */
+async function isOnTeam(email: string, invited: boolean): Promise<Approval> {
+  const { data, error } = await serviceClient().rpc('team_email_allowed', {
+    p_email: email,
+    p_invited: invited,
+  });
+  if (error) {
+    console.error(JSON.stringify({ event: 'team_approval_lookup_failed', code: error.code }));
+    return null;
+  }
+  return data === true;
 }
 
 /** For sign-up, where there is no render to share the answer with. */
 export const emailMayUseApp = (email: string | null | undefined) =>
-  mayUseApp(email, env.STAFF_EMAILS, isApprovedInDb);
+  mayUseApp(email, env.STAFF_EMAILS, (address) => isApprovedInDb(address, true));
 
 /** For a signed-in rep: asked once per render, however many places need it. */
-export const repMayUseApp = cache((email: string) => emailMayUseApp(email));
+export const repMayUseApp = cache((email: string) =>
+  mayUseApp(email, env.STAFF_EMAILS, (address) => isApprovedInDb(address, false)),
+);

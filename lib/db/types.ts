@@ -4,7 +4,7 @@
  * Run `npm run db:types` after changing anything in supabase/migrations/.
  * CI fails if this file is out of date with the migrations.
  *
- * Generated from 48 tables by scripts/gen-types.ts.
+ * Generated from 56 tables by scripts/gen-types.ts.
  */
 
 export type Json = string | number | boolean | null | { [key: string]: Json } | Json[];
@@ -2374,6 +2374,320 @@ export type Database = {
         };
         Relationships: [];
       };
+      team_event_links: {
+        Row: {
+          event_id: string;
+          team_event_id: string;
+          user_id: string;
+          linked_at: string;
+        };
+        Insert: {
+          event_id: string;
+          team_event_id: string;
+          user_id: string;
+          linked_at?: string;
+        };
+        Update: {
+          event_id?: string;
+          team_event_id?: string;
+          user_id?: string;
+          linked_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'team_event_links_event_id_fkey';
+            columns: ['event_id'];
+            isOneToOne: true;
+            referencedRelation: 'events';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'team_event_links_team_event_id_fkey';
+            columns: ['team_event_id'];
+            isOneToOne: false;
+            referencedRelation: 'team_events';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'team_event_links_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      team_events: {
+        Row: {
+          id: string;
+          team_id: string;
+          name: string;
+          event_date: string | null;
+          location: string | null;
+          stand_cost: number | null;
+          currency: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          team_id: string;
+          name: string;
+          event_date?: string | null;
+          location?: string | null;
+          stand_cost?: number | null;
+          currency?: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          team_id?: string;
+          name?: string;
+          event_date?: string | null;
+          location?: string | null;
+          stand_cost?: number | null;
+          currency?: string;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'team_events_team_id_fkey';
+            columns: ['team_id'];
+            isOneToOne: false;
+            referencedRelation: 'teams';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      team_invites: {
+        Row: {
+          id: string;
+          team_id: string;
+          email: string | null;
+          role: string;
+          token_hash: string;
+          invited_by: string;
+          created_at: string;
+          expires_at: string;
+          accepted_at: string | null;
+          accepted_by: string | null;
+          revoked_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          team_id: string;
+          email?: string | null;
+          role: string;
+          token_hash: string;
+          invited_by: string;
+          created_at?: string;
+          expires_at?: string;
+          accepted_at?: string | null;
+          accepted_by?: string | null;
+          revoked_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          team_id?: string;
+          email?: string | null;
+          role?: string;
+          token_hash?: string;
+          invited_by?: string;
+          created_at?: string;
+          expires_at?: string;
+          accepted_at?: string | null;
+          accepted_by?: string | null;
+          revoked_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'team_invites_accepted_by_fkey';
+            columns: ['accepted_by'];
+            isOneToOne: false;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'team_invites_invited_by_fkey';
+            columns: ['invited_by'];
+            isOneToOne: false;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'team_invites_team_id_fkey';
+            columns: ['team_id'];
+            isOneToOne: false;
+            referencedRelation: 'teams';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      team_leads: {
+        Row: {
+          session_id: string;
+          team_event_id: string;
+          user_id: string;
+          added_at: string;
+        };
+        Insert: {
+          session_id: string;
+          team_event_id: string;
+          user_id: string;
+          added_at?: string;
+        };
+        Update: {
+          session_id?: string;
+          team_event_id?: string;
+          user_id?: string;
+          added_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'team_leads_session_id_fkey';
+            columns: ['session_id'];
+            isOneToOne: true;
+            referencedRelation: 'sessions';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'team_leads_team_event_id_fkey';
+            columns: ['team_event_id'];
+            isOneToOne: false;
+            referencedRelation: 'team_events';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'team_leads_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      team_members: {
+        Row: {
+          team_id: string;
+          user_id: string;
+          role: string;
+          joined_at: string;
+          left_at: string | null;
+        };
+        Insert: {
+          team_id: string;
+          user_id: string;
+          role: string;
+          joined_at?: string;
+          left_at?: string | null;
+        };
+        Update: {
+          team_id?: string;
+          user_id?: string;
+          role?: string;
+          joined_at?: string;
+          left_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'team_members_team_id_fkey';
+            columns: ['team_id'];
+            isOneToOne: false;
+            referencedRelation: 'teams';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'team_members_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      team_report_links: {
+        Row: {
+          id: string;
+          team_event_id: string;
+          token_hash: string;
+          created_by: string;
+          topics: string[];
+          created_at: string;
+          expires_at: string;
+          revoked_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          team_event_id: string;
+          token_hash: string;
+          created_by: string;
+          topics?: string[];
+          created_at?: string;
+          expires_at?: string;
+          revoked_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          team_event_id?: string;
+          token_hash?: string;
+          created_by?: string;
+          topics?: string[];
+          created_at?: string;
+          expires_at?: string;
+          revoked_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'team_report_links_created_by_fkey';
+            columns: ['created_by'];
+            isOneToOne: false;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'team_report_links_team_event_id_fkey';
+            columns: ['team_event_id'];
+            isOneToOne: false;
+            referencedRelation: 'team_events';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      team_switch: {
+        Row: {
+          only_row: boolean;
+          is_on: boolean;
+        };
+        Insert: {
+          only_row?: boolean;
+          is_on?: boolean;
+        };
+        Update: {
+          only_row?: boolean;
+          is_on?: boolean;
+        };
+        Relationships: [];
+      };
+      teams: {
+        Row: {
+          id: string;
+          name: string;
+          enabled: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          enabled?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          enabled?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       weekly_digests: {
         Row: {
           user_id: string;
@@ -2403,6 +2717,37 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      team_staff_create: { Args: { p_name: string; p_email: string }; Returns: string };
+      team_staff_switch: { Args: { p_team: string; p_on: boolean }; Returns: boolean };
+      team_email_allowed: { Args: { p_email: string; p_invited: boolean }; Returns: boolean };
+      team_mine: { Args: { p_user: string }; Returns: Json };
+      team_invite: {
+        Args: { p_actor: string; p_email: string; p_role: string; p_hash: string };
+        Returns: string;
+      };
+      team_invite_cancel: { Args: { p_actor: string; p_invite: string }; Returns: boolean };
+      team_invite_preview: { Args: { p_hash: string; p_email: string }; Returns: Json };
+      team_join: { Args: { p_user: string; p_hash: string }; Returns: string };
+      team_remove: { Args: { p_actor: string; p_user: string }; Returns: boolean };
+      team_share_event: {
+        Args: { p_user: string; p_event: string; p_earlier: boolean };
+        Returns: string;
+      };
+      team_event_state: { Args: { p_user: string; p_event: string }; Returns: Json };
+      team_events_for: { Args: { p_actor: string }; Returns: Json };
+      team_report: { Args: { p_actor: string; p_team_event: string }; Returns: Json };
+      team_stand_cost: {
+        Args: { p_actor: string; p_team_event: string; p_cost: number | null; p_currency: string };
+        Returns: undefined;
+      };
+      team_report_share: {
+        Args: { p_actor: string; p_team_event: string; p_hash: string; p_topics: string[] };
+        Returns: string;
+      };
+      team_master: { Args: { p_on: boolean }; Returns: undefined };
+      team_purge_invites: { Args: Record<never, never>; Returns: number };
+      team_report_unshare: { Args: { p_actor: string; p_team_event: string }; Returns: undefined };
+      team_report_open: { Args: { p_hash: string }; Returns: Json };
       crm_consume_state: { Args: { p_user_id: string; p_nonce: string }; Returns: boolean };
       crm_connect: {
         Args: { p_user_id: string; p_nonce: string; p_account_id: string; p_cipher: string };

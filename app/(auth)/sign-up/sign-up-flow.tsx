@@ -9,18 +9,19 @@ import { resendSignUpCodeAction, signUpAction, verifySignUpCodeAction } from '..
 import { CodeStep, Message, Submit } from '../code-step';
 
 /** Create the account, then confirm the address with the emailed code. */
-export function SignUpFlow() {
+export function SignUpFlow({ next }: { next?: string }) {
   const [attempt, setAttempt] = useState(0);
-  return <SignUpSteps key={attempt} onRestart={() => setAttempt((n) => n + 1)} />;
+  return <SignUpSteps key={attempt} next={next} onRestart={() => setAttempt((n) => n + 1)} />;
 }
 
-function SignUpSteps({ onRestart }: { onRestart: () => void }) {
+function SignUpSteps({ next, onRestart }: { next?: string; onRestart: () => void }) {
   const [state, action] = useActionState(signUpAction, {});
 
   if (state.sentTo) {
     return (
       <CodeStep
         email={state.sentTo}
+        next={next}
         sent={state}
         verifyAction={verifySignUpCodeAction}
         resendAction={resendSignUpCodeAction}
@@ -31,6 +32,7 @@ function SignUpSteps({ onRestart }: { onRestart: () => void }) {
 
   return (
     <form action={action} className="flex flex-col gap-4">
+      {next ? <input type="hidden" name="next" value={next} /> : null}
       <Field
         label="Your name"
         hint="Prospects see this on the page their card opens."

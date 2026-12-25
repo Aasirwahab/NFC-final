@@ -112,6 +112,7 @@ export const stoppedText: Record<string, string> = {
   recipient_changed: 'Recipient details changed',
   sent_by_hand: 'You wrote yourself',
   met_in_person: 'Met in person',
+  left_team: 'You left the team',
 };
 
 /** "9:00", "tomorrow at 9:00", "Thu 14 Jan at 9:00", in the rep's zone. */

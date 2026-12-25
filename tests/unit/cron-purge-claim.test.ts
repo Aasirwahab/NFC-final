@@ -67,6 +67,17 @@ beforeEach(() => {
 });
 
 describe('cron retention purge lease', () => {
+  it('clears old team invites with the purge, and tells the database the teams switch', async () => {
+    m.lease.mockResolvedValue('token');
+    await call();
+    expect(m.rpc).toHaveBeenCalledWith('team_master', { p_on: false });
+    expect(m.rpc.mock.calls.filter(([name]) => name === 'team_purge_invites')).toHaveLength(1);
+    m.rpc.mockClear();
+    m.held.mockResolvedValue(true);
+    await call();
+    expect(m.rpc.mock.calls.map(([name]) => name)).not.toContain('team_purge_invites');
+  });
+
   const purges = () => m.rpc.mock.calls.filter(([name]) => name === 'purge_expired_sessions');
   const batches = (sizes: (number | Error | 'error')[]) =>
     m.rpc.mockImplementation(async (name: string) => {

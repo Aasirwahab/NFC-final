@@ -52,7 +52,7 @@ const nextConfig: NextConfig = {
       ignore: [
         /^\/api\/setup-agent\//,
         /^\/api\/autopilot\/mailbox\/(?:google|microsoft)\/callback(?=[/?]|$)/,
-        /^\/(?:u|api\/autopilot\/unsubscribe)\//,
+        /^\/(?:u|join|report|api\/autopilot\/unsubscribe)\//,
       ],
     },
   },
@@ -78,6 +78,14 @@ const nextConfig: NextConfig = {
         source: '/:rep(dashboard|sessions|people|settings|events|cards)/:path*',
         headers: [
           { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=()' },
+        ],
+      },
+      // The address of these two is the key to them.
+      {
+        source: '/:private(join|report)/:path*',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],
       },
     ];
