@@ -254,6 +254,51 @@ const SEEDS: Seed[] = [
     sql: (x) => `insert into public.crm_exported (session_id) values (${q(x.s)})`,
     childOfSession: true,
   },
+  {
+    // One row for everyone, made by the migration: whether TEAMS_ENABLED is on.
+    table: 'team_switch',
+    sql: () => 'insert into public.team_switch default values on conflict do nothing',
+  },
+  // Teams: service-only, no policy. A rep reads their team through functions that check membership.
+  {
+    table: 'teams',
+    sql: (x) => `insert into public.teams (id, name) values (md5('team${x.n}')::uuid, 'T${x.n}')`,
+  },
+  {
+    table: 'team_members',
+    sql: (x) =>
+      `insert into public.team_members (team_id, user_id, role) values (md5('team${x.n}')::uuid, ${q(x.u)}, 'manager')`,
+  },
+  {
+    table: 'team_invites',
+    sql: (x) =>
+      `insert into public.team_invites (team_id, email, role, token_hash, invited_by)
+       values (md5('team${x.n}')::uuid, 'invited${x.n}@example.com', 'rep', md5('t${x.n}') || md5('u${x.n}'), ${q(x.u)})`,
+  },
+  {
+    table: 'team_events',
+    sql: (x) =>
+      `insert into public.team_events (id, team_id, name) values (md5('shared${x.n}')::uuid, md5('team${x.n}')::uuid, 'E')`,
+  },
+  {
+    table: 'team_event_links',
+    sql: (x) =>
+      `insert into public.team_event_links (event_id, team_event_id, user_id)
+       values (${q(x.e)}, md5('shared${x.n}')::uuid, ${q(x.u)})`,
+  },
+  {
+    table: 'team_leads',
+    sql: (x) =>
+      `insert into public.team_leads (session_id, team_event_id, user_id)
+       values (${q(x.s)}, md5('shared${x.n}')::uuid, ${q(x.u)})`,
+    childOfSession: true,
+  },
+  {
+    table: 'team_report_links',
+    sql: (x) =>
+      `insert into public.team_report_links (team_event_id, token_hash, created_by)
+       values (md5('shared${x.n}')::uuid, md5('r${x.n}') || md5('s${x.n}'), ${q(x.u)})`,
+  },
   // Global, staff-only tables: no owner column, no policy; the API roles must see nothing.
   {
     table: 'early_access_requests',

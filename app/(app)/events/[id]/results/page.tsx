@@ -13,6 +13,7 @@ import {
   listSessions,
 } from '@/lib/db/rep';
 import { resultsForEvent } from '@/lib/db/results';
+import { teamEventState } from '@/lib/db/team';
 import { boardDateContext, boardLeadState, peopleHref } from '@/lib/rep/board';
 import { eventCounts, eventPhase, formatEventDate } from '@/lib/rep/events';
 import {
@@ -32,6 +33,7 @@ import { isUuid } from '@/lib/domain/ids';
 import { DotNumber, FunnelBars, HourlyDots } from '../../event-detail';
 import { PilotResults } from '../../pilot-results';
 import { LeadAttention } from '../../../lead-attention';
+import { TeamShare } from '../../team-share';
 import styles from '../../../signal.module.css';
 
 export const metadata = { title: 'Event' };
@@ -46,9 +48,14 @@ export default async function EventDetailPage({
   const rep = await requireRep();
   const { id } = await params;
   if (!isUuid(id)) notFound();
-  const { tab } = await searchParams;
+  const { tab, share } = await searchParams;
   const phase = tab === 'prepare' || tab === 'live' ? tab : 'results';
-  const [event, profile] = await Promise.all([getEvent(rep.userId, id), getProfile(rep.userId)]);
+  const [event, profile, team] = await Promise.all([
+    getEvent(rep.userId, id),
+    getProfile(rep.userId),
+    // Null for anyone not on a team. A failed read hides the team parts, never the rep's own event.
+    teamEventState(rep.userId, id).catch(() => null),
+  ]);
   if (!event) notFound();
 
   const review = profile?.review_before_live ?? false;
@@ -86,7 +93,13 @@ export default async function EventDetailPage({
               {key[0]!.toUpperCase() + key.slice(1)}
             </Link>
           ))}
+          {team?.role === 'manager' && team.teamEventId ? (
+            <Link href={`/events/team/${team.teamEventId}`}>Team</Link>
+          ) : null}
         </nav>
+        {team && phase !== 'live' ? (
+          <TeamShare id={id} state={team} failed={share === 'failed'} />
+        ) : null}
         {content}
       </div>
     </PageSlide>

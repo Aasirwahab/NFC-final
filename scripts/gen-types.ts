@@ -63,6 +63,25 @@ type Relationship = {
  * handful of declarations it replaces.
  */
 const FUNCTIONS = `    {
+      team_staff_create: { Args: { p_name: string; p_email: string }; Returns: string };
+      team_staff_switch: { Args: { p_team: string; p_on: boolean }; Returns: boolean };
+      team_email_allowed: { Args: { p_email: string; p_invited: boolean }; Returns: boolean };
+      team_mine: { Args: { p_user: string }; Returns: Json };
+      team_invite: { Args: { p_actor: string; p_email: string; p_role: string; p_hash: string }; Returns: string };
+      team_invite_cancel: { Args: { p_actor: string; p_invite: string }; Returns: boolean };
+      team_invite_preview: { Args: { p_hash: string; p_email: string }; Returns: Json };
+      team_join: { Args: { p_user: string; p_hash: string }; Returns: string };
+      team_remove: { Args: { p_actor: string; p_user: string }; Returns: boolean };
+      team_share_event: { Args: { p_user: string; p_event: string; p_earlier: boolean }; Returns: string };
+      team_event_state: { Args: { p_user: string; p_event: string }; Returns: Json };
+      team_events_for: { Args: { p_actor: string }; Returns: Json };
+      team_report: { Args: { p_actor: string; p_team_event: string }; Returns: Json };
+      team_stand_cost: { Args: { p_actor: string; p_team_event: string; p_cost: number | null; p_currency: string }; Returns: undefined };
+      team_report_share: { Args: { p_actor: string; p_team_event: string; p_hash: string; p_topics: string[] }; Returns: string };
+      team_master: { Args: { p_on: boolean }; Returns: undefined };
+      team_purge_invites: { Args: Record<never, never>; Returns: number };
+      team_report_unshare: { Args: { p_actor: string; p_team_event: string }; Returns: undefined };
+      team_report_open: { Args: { p_hash: string }; Returns: Json };
       crm_consume_state: { Args: { p_user_id: string; p_nonce: string }; Returns: boolean };
       crm_connect: { Args: { p_user_id: string; p_nonce: string; p_account_id: string; p_cipher: string }; Returns: boolean };
       crm_disconnect: { Args: { p_user_id: string; p_generation: string }; Returns: Database['public']['Tables']['crm_connections']['Row'] | null };

@@ -78,6 +78,14 @@ describe('migrations', () => {
       'showcase_quote',
       'staff_alerts',
       'staff_audit_log',
+      'team_event_links',
+      'team_events',
+      'team_invites',
+      'team_leads',
+      'team_members',
+      'team_report_links',
+      'team_switch',
+      'teams',
       'weekly_digests',
     ]);
   });

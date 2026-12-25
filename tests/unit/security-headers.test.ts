@@ -99,7 +99,7 @@ it('scopes the microphone exception to rep pages after the default deny rule', a
     '/:path*',
     '/',
     '/:entry(sign-in|sign-up|update-password|forgot-password|confirm-email|awaiting-approval|ops|insignar|privacy|how-it-works|facts|vs)/:path*',
-    '/:rep(dashboard|sessions|people|settings|events|cards)/:path*',
+    '/:rep(dashboard|sessions|people|settings|events|cards|autopilot|welcome|join)/:path*',
   ]);
   expect(policies[1]?.headers[0]?.value).toContain('microphone=(self)');
 });

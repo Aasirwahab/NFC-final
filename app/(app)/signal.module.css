@@ -3118,6 +3118,10 @@ details[open] > .portfolioSummary svg {
   background: var(--signal-tile);
 }
 
+.eventSwitch:has(a:nth-child(4)) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .eventSwitch a {
   display: grid;
   min-height: 44px;
@@ -4467,4 +4471,24 @@ ul.workCard:empty {
 
 .shell ul.workList > li {
   border-radius: 0;
+}
+
+/* The phone's own picker, laid over a pill. */
+.pillSelect {
+  position: relative;
+}
+
+.pillSelect select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  font-size: 16px;
+  opacity: 0;
+}
+
+.shell .pillSelect:focus-within {
+  outline: 2px solid var(--signal-ink);
+  outline-offset: 2px;
 }

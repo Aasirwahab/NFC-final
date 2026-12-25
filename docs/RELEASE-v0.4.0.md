@@ -147,3 +147,32 @@ rollback notes. Keep the existing booking rows.
 | `20261224190000_right_moment` | Apply once before deploying, with `RIGHT_MOMENT_ENABLED=false`. | Regenerate database types. Check the service-only functions, session erasure, appointment suppression and the rep-local email cap with synthetic leads. Review the privacy wording before enabling. |
 
 For rollback, turn off `RIGHT_MOMENT_ENABLED` first. The worker finishes queued booking alerts quietly. Restore the previous app before using the SQL rollback notes. The rollback removes the return history, notification settings and booking alert history. Confirm bookings in the calendar before messaging when their completion cannot be verified through the Cal.com webhook.
+
+### Teams and the manager's event report
+
+| Migration                  | Order and checks                                                                                                                                                                                                                                                                                                                 | Rollback                                                                                                                                  |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `20261225090000_teams.sql` | After HubSpot, with `TEAMS_ENABLED` unset. Additive: eight service-only tables, their functions, and one trigger each on `sessions`, `autopilot_sends` and `auth.users`. `autopilot_claim_send` is wrapped, with the same signature. The triggers briefly lock those tables (`lock_timeout = '5s'`). No existing row is changed. | Unset `TEAMS_ENABLED` and redeploy. The embedded rollback then drops the teams, invites and shared links; leads and events are untouched. |
+
+Regenerate types with `npm run db:types`. Two switches, both off by default: `TEAMS_ENABLED` for
+the deployment, and one per team at `/ops/team`. Staff create a team there with its first manager,
+who must already have a confirmed account. Everything else happens in Settings, Team.
+
+Before turning it on: update the privacy notice for reps on a team, and check in staging that
+proxy and hosting logs leave out `/join/*` and `/report/*`, because the address is the key. Then
+try it with two made-up reps: invite, join, meet someone, read the report, open a shared link
+signed out, turn it off, remove the rep.
+
+The database cannot read `TEAMS_ENABLED`, so the jobs cron passes it on every minute, and staff
+switching a team on passes it on at once. After switching it off, capture can go on being counted
+for up to a minute; nothing shows it. If the cron is not running, nothing changes.
+
+App access that comes only from a team ends with the membership or the team's switch. That person
+can then sign out and email us, but cannot export or reach the deletion request in the app.
+
+Rules the database keeps: only people certainly saved in a shared event after it was shared count,
+unless the rep adds the others. A phone's own time is believed only when the server can confirm it; a removed rep loses the team at once and their unsent automatic messages
+to its leads stop; the last manager cannot leave. The report counts live leads, so it shrinks when
+leads are erased, deleted or reach the retention limit. A removed rep keeps, in their own account,
+the leads they captured. Deleting that account removes those leads from the report too. Deleting the
+account of a team's only manager leaves the team without one; staff then create a new team.

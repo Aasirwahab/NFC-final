@@ -217,6 +217,13 @@ export const serverEnvSchema = z
         .default('false')
         .transform((v) => v === 'true'),
     ),
+    /** Teams: a manager's event report. Off = no menu item, page, link or invite; staff also switch each team on. */
+    TEAMS_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
     CRM_ENABLED: blankAsUnset(
       z
         .enum(['true', 'false'])

@@ -43,8 +43,10 @@ const captureDocuments = [
   '/:capture(dashboard|sessions|people|settings|events|cards|autopilot|welcome)/:path*',
   // Sign-in and account forms lead to Today, directly or through sign-in.
   '/:auth(sign-in|sign-up|update-password|forgot-password|confirm-email|awaiting-approval)',
+  // Accepting a team invite leads to Settings, then anywhere in the rep app.
+  '/join/:path*',
   // The staff console links to the rep app in its layout.
-  '/ops/:section(access|scorecard)?',
+  '/ops/:section(access|scorecard|team)?',
   '/ops/:section(users|cards|batches)/:id',
   '/ops/batches/:id/print',
   // The landing layout links to sign-in. The comparison page links back to home.
@@ -72,7 +74,7 @@ const nextConfig: NextConfig = {
       ignore: [
         /^\/api\/setup-agent\//,
         /^\/api\/autopilot\/mailbox\/(?:google|microsoft)\/callback(?=[/?]|$)/,
-        /^\/(?:u|api\/autopilot\/unsubscribe)\//,
+        /^\/(?:u|join|report|api\/autopilot\/unsubscribe)\//,
       ],
     },
   },
@@ -95,12 +97,21 @@ const nextConfig: NextConfig = {
         ],
       })),
       {
-        source: '/:rep(dashboard|sessions|people|settings|events|cards)/:path*',
+        source:
+          '/:rep(dashboard|sessions|people|settings|events|cards|autopilot|welcome|join)/:path*',
         headers: [
           { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=()' },
         ],
       },
       ...captureDocuments.map((source) => ({ source, headers: [captureFramePolicy] })),
+      // The address of these two is the key to them.
+      {
+        source: '/:private(join|report)/:path*',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
     ];
   },
 

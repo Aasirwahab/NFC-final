@@ -89,6 +89,8 @@ export const LIMITS = {
   /** The same actions per IP + email: slows guessing one account's password. */
   authSignInEmail: { tokens: 5, window: '15 m' },
   authSignUpEmail: { tokens: 5, window: '15 m' },
+  /** GET /report/[token], per IP: a manager's shared event report. */
+  sharedReport: { tokens: 60, window: '1 m' },
   /** Emailed codes, per email alone (any IP): many IPs cannot share out the guessing of one code. */
   authCodeEmail: { tokens: 10, window: '15 m' },
 } as const satisfies Record<string, { tokens: number; window: `${number} ${'m' | 'h' | 's'}` }>;

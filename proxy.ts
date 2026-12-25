@@ -73,6 +73,12 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  const teams = process.env.TEAMS_ENABLED === 'true';
+  // With teams off these two are addresses like any other nobody uses.
+  if (!teams && /^\/(?:join|report)(?:\/|$)/.test(path)) {
+    return NextResponse.rewrite(new URL('/page-not-found', request.url), { status: 404 });
+  }
+
   // A bad session id is a 404 from the first byte (see isMalformedSessionPath).
   if (isMalformedSessionPath(path)) {
     return NextResponse.rewrite(new URL('/page-not-found', request.url), { status: 404 });
@@ -117,7 +123,11 @@ export async function proxy(request: NextRequest) {
 
   const { pathname } = request.nextUrl;
 
-  if (!user && PROTECTED_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
+  if (
+    !user &&
+    (pathname.startsWith('/join/') ||
+      PROTECTED_PREFIXES.some((prefix) => pathname.startsWith(prefix)))
+  ) {
     const url = request.nextUrl.clone();
     url.pathname = SIGN_IN;
     // Keep the query too: the staff write callback carries the sticker's serial number.

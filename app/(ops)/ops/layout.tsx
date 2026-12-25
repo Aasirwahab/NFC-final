@@ -3,6 +3,7 @@ import { signOutAction } from '@/app/(auth)/actions';
 import { Wordmark } from '@/components/brand';
 import { SignOutButton } from '@/components/sign-out-button';
 import { requireStaff } from '@/lib/auth/staff';
+import { env } from '@/lib/env';
 
 /**
  * The operator console. Staff only: anyone else gets a 404 from requireStaff(),
@@ -32,6 +33,14 @@ export default async function OpsLayout({ children }: LayoutProps<'/ops'>) {
             >
               Access
             </Link>
+            {env.TEAMS_ENABLED ? (
+              <Link
+                href="/ops/team"
+                className="text-ink-3 text-[12px] underline underline-offset-2"
+              >
+                Teams
+              </Link>
+            ) : null}
             <Link href="/dashboard" className="text-ink-3 text-[12px] underline underline-offset-2">
               Rep app
             </Link>
