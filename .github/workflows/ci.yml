@@ -4,7 +4,7 @@ name: CI
 #   1. typecheck · lint · unit      (domain and quality gate)
 #   2. secret-leak check            (service role absent from the client bundle)
 #   3. raw-fetch check              (no fetch outside lib/http)
-#   4. migrate · smoke              (db push, /api/health, one real /c/[code] render)
+#   4. migrate · smoke              (disposable Supabase, health and seeded card)
 #
 # Gates 2 and 3 exist because both are one-character mistakes with unbounded blast
 # radius — the key that bypasses every RLS policy, and the SSRF surface. Neither is
@@ -12,9 +12,7 @@ name: CI
 
 on:
   workflow_dispatch:
-  push:
-    branches: ['**']
-  pull_request:
+  workflow_call:
 
 permissions:
   contents: read
