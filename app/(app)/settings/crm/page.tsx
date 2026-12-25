@@ -40,64 +40,69 @@ export default async function CrmPage({
     <PageSlide>
       <div className={styles.settingsScreen}>
         <ScreenHeader back={{ href: '/settings', label: 'Settings' }} title="CRM" />
-        {ready && (!connection || reconnect) ? (
-          <a className={buttonStyles({})} href="/api/crm/hubspot/connect">
-            {reconnect ? 'Reconnect HubSpot' : 'Connect HubSpot'}
-          </a>
-        ) : (
-          <p className={styles.tile}>
-            {reconnect ? 'Reconnect HubSpot' : connection ? 'HubSpot connected' : 'Not connected'}
-          </p>
-        )}
-        {message ? (
-          <p role="status" className="text-ink-2 text-sm">
-            {message}
-          </p>
-        ) : null}
-        {summary && connection ? (
-          <>
-            <p className="text-ink-2 text-sm">
-              {summary.sent} sent · {summary.needsEmail} needs an email
+        <div className="flex flex-col items-start gap-4">
+          {ready && (!connection || reconnect) ? (
+            <a className={buttonStyles({ className: 'w-full' })} href="/api/crm/hubspot/connect">
+              {reconnect ? 'Reconnect HubSpot' : 'Connect HubSpot'}
+            </a>
+          ) : (
+            <p className={`${styles.tile} w-full`}>
+              {reconnect ? 'Reconnect HubSpot' : connection ? 'HubSpot connected' : 'Not connected'}
             </p>
-            {summary.leads.length ? (
-              <div className={styles.settingsCard}>
-                {summary.leads.map(
-                  ({ id, name, state }) =>
-                    state && (
-                      <SettingsRow
-                        key={id}
-                        href={'/sessions/' + id + '/edit'}
-                        title={name}
-                        subtitle={leadCopy[state]}
-                        warning={leadCopy[state]}
-                      />
-                    ),
-                )}
-              </div>
-            ) : null}
-            {ready && !reconnect && summary.earlier > 0 ? (
-              <form action={sendEarlier}>
+          )}
+          {message ? (
+            <p role="status" className="text-ink-2 text-sm">
+              {message}
+            </p>
+          ) : null}
+          {summary && connection ? (
+            <>
+              <p className="text-ink-2 text-sm">
+                {summary.sent} sent
+                {summary.needsEmail
+                  ? ` · ${summary.needsEmail} ${summary.needsEmail === 1 ? 'needs' : 'need'} an email`
+                  : ''}
+              </p>
+              {summary.leads.length ? (
+                <div className={`${styles.settingsCard} w-full`}>
+                  {summary.leads.map(
+                    ({ id, name, state }) =>
+                      state && (
+                        <SettingsRow
+                          key={id}
+                          href={'/sessions/' + id + '/edit'}
+                          title={name}
+                          subtitle={leadCopy[state]}
+                          warning={leadCopy[state]}
+                        />
+                      ),
+                  )}
+                </div>
+              ) : null}
+              {ready && !reconnect && summary.earlier > 0 ? (
+                <form action={sendEarlier}>
+                  <input type="hidden" name="generation" value={connection.generation} />
+                  <Button type="submit" variant="secondary">
+                    Send my earlier people ({summary.earlier})
+                  </Button>
+                </form>
+              ) : null}
+              <form action={disconnect}>
                 <input type="hidden" name="generation" value={connection.generation} />
-                <Button type="submit" variant="secondary">
-                  Send my earlier people ({summary.earlier})
+                <Button type="submit" variant="ghost">
+                  Disconnect
                 </Button>
               </form>
-            ) : null}
-            <form action={disconnect} className="mt-4">
-              <input type="hidden" name="generation" value={connection.generation} />
-              <Button type="submit" variant="ghost">
-                Disconnect
-              </Button>
-            </form>
-          </>
-        ) : (
-          <p className="text-ink-2 text-sm">
-            Send new contacts and meeting notes to HubSpot.{' '}
-            <Link href="/privacy" className="underline">
-              Privacy notice
-            </Link>
-          </p>
-        )}
+            </>
+          ) : (
+            <p className="text-ink-2 text-sm">
+              Send new contacts and meeting notes to HubSpot.{' '}
+              <Link href="/privacy" className="underline">
+                Privacy notice
+              </Link>
+            </p>
+          )}
+        </div>
       </div>
     </PageSlide>
   );
