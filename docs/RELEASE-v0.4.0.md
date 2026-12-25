@@ -110,3 +110,24 @@ leaves stock unchanged. Follow the migration's rollback notes to preserve mailed
 ### Private setup drafts
 
 After the offer migration, apply `20261224170000_setup_ai.sql` once before deploying the new welcome screen. Regenerate with `npm run db:types`. Test approval, failure rollback and account deletion in staging. Leave `SETUP_AGENT_ENABLED=false` until cross-family review and verification that every proxy, hosting log and analytics collector excludes `/api/setup-agent/*` including the path. Disable the switch first for rollback, revoke outstanding hashes, restore the previous app, then use the migration rollback notes if necessary. Dropping the columns loses pending agent drafts.
+
+### HubSpot CRM
+
+With CRM off, apply `20261224180000_hubspot.sql` once and regenerate database types.
+Deploy with `CRM_ENABLED=false`. Arrange independent review of the OAuth flow,
+data boundary and migration. Register the HTTPS redirect
+`/api/crm/hubspot/callback` and the OAuth, contacts read and contacts write scopes
+in the test HubSpot app. Verify connect, renew, backfill, note update, withdrawal
+and disconnect with synthetic contacts on a real phone. Check that callback
+query strings are excluded from proxy and hosting logs.
+
+Set `CRM_SECRET_KEY` (at least 32 characters), `HUBSPOT_CLIENT_ID` and
+`HUBSPOT_CLIENT_SECRET` before enabling CRM. `CRM_FAKE` is for local tests only.
+Use the existing jobs cron to stage CRM work. Monitor queue lag and synthetic
+429 and timeout recovery. If the outcome of a note create cannot be confirmed,
+the worker looks for that note without issuing a second create.
+
+For rollback, switch off CRM first. Revoke access in HubSpot before retiring
+the app. The SQL rollback removes the local CRM records and job history.
+Contacts and notes already sent stay in HubSpot. Changing the encryption key
+requires reps to reconnect.

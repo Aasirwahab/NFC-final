@@ -1,6 +1,8 @@
 import { after, NextResponse } from 'next/server';
 import { alert } from '@/lib/alert';
 import { env } from '@/lib/env';
+import { crmReady } from '@/lib/crm/runtime';
+import { stageCrm } from '@/lib/crm/store';
 import { serviceClient } from '@/lib/db/service';
 import { emailConfigured } from '@/lib/email/mailer';
 import { kickWorkers } from '@/lib/jobs/kick';
@@ -93,6 +95,7 @@ export async function GET(request: Request) {
     schedulerTick ? queue('queue_event_digests') : null,
     schedulerTick ? queue('queue_no_tap_followups') : null,
     emailConfigured() ? queue('queue_request_alerts') : null,
+    crmReady() ? stageCrm().catch(() => console.error('crm queue failed')) : null,
   ]);
 
   for (const job of reaped.filter((j) => j.outcome === 'dead')) {

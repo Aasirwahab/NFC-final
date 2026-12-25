@@ -588,6 +588,7 @@ describe('write guards', () => {
       'clear_finder_profile_confirmation', // profile invalidation removes its dependent finder row
       'clear_stale_found_email', // AFTER trigger under the caller's session write
       'clear_capture_email_consent', // BEFORE trigger updates only NEW under the session write
+      'crm_forget', // AFTER trigger scrubs dependent CRM rows and jobs under the caller's write
       'mark_permanent_session_removal', // AFTER trigger writes only an ID marker under the session row change
       'jobs_sync_enrichment', // trigger: mirrors a job's status into enrichment_status, no prospect data
       'queue_event_digests',

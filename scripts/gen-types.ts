@@ -62,6 +62,15 @@ type Relationship = {
  * handful of declarations it replaces.
  */
 const FUNCTIONS = `    {
+      crm_consume_state: { Args: { p_user_id: string; p_nonce: string }; Returns: boolean };
+      crm_connect: { Args: { p_user_id: string; p_nonce: string; p_account_id: string; p_cipher: string }; Returns: boolean };
+      crm_disconnect: { Args: { p_user_id: string; p_generation: string }; Returns: Database['public']['Tables']['crm_connections']['Row'] | null };
+      crm_stage: { Args: { p_user_id?: string; p_generation?: string }; Returns: number };
+      crm_fence: { Args: { p_job_id: string; p_worker: string; p_generation: string }; Returns: Json };
+      crm_progress: { Args: { p_job_id: string; p_worker: string; p_generation: string; p_version: string | null; p_change: Json }; Returns: boolean };
+      crm_summary: { Args: { p_user_id: string; p_session_id?: string }; Returns: Json };
+      crm_save_details: { Args: { p_user_id: string; p_session_id: string; p_title: string; p_next_step: string }; Returns: boolean };
+      crm_retry: { Args: { p_user_id: string; p_session_id: string }; Returns: boolean };
       autopilot_record_signal: {
         Args: { p_session_id: string; p_user_id: string; p_signal: 'replied' | 'bounced'; p_kind?: 'first' | 'nudge'; p_version?: number };
         Returns: boolean;
