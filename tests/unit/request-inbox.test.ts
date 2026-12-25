@@ -18,7 +18,8 @@ it('keeps a request in the rep inbox after booking until the request is closed',
     status: 'active',
     user_id: 'rep-1',
     prospect_name: 'Visitor',
-    cards: { code: 'ABCDEFGH' },
+    cards: { code: 'ABCDEFGH' } as { code: string } | null,
+    digital: null as { code: string } | null,
     events: { name: 'Expo' },
     bookings: [] as { status: string }[],
     prospect_requests: [request],
@@ -26,7 +27,9 @@ it('keeps a request in the rep inbox after booking until the request is closed',
   from.mockImplementation((table: string) => {
     const filters = new Map<string, string>();
     return {
-      select() {
+      select(columns: string) {
+        if (table === 'sessions')
+          expect(columns).toContain('digital:cards!cards_lead_page_session_id_fkey(code)');
         return this;
       },
       eq(column: string, value: string) {
@@ -54,7 +57,10 @@ it('keeps a request in the rep inbox after booking until the request is closed',
   });
 
   const inbox = () => listProspectRequests('rep-1');
-  expect(await inbox()).toMatchObject([{ id: request.id }]);
+  expect(await inbox()).toMatchObject([{ id: request.id, pagePath: '/c/ABCDEFGH' }]);
+  session.cards = null;
+  session.digital = { code: 'A'.repeat(32) };
+  expect(await inbox()).toMatchObject([{ id: request.id, pagePath: '/c/' + session.digital.code }]);
   session.bookings.push({ status: 'confirmed' });
   expect(await inbox()).toMatchObject([{ id: request.id }]);
   expect(await listProspectRequests('other-rep')).toEqual([]);

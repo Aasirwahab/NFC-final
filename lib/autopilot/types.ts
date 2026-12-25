@@ -102,6 +102,7 @@ export type Facts = {
     capture_email_shared?: boolean;
     prospect_submitted_email: string | null;
     prospect_consent_at: string | null;
+    email_copy_only?: boolean;
     callback_requested?: boolean;
     prospect_website: string | null;
     problems: string[] | null;

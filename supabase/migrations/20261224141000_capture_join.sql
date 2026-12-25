@@ -65,9 +65,13 @@ create table public.joined_lead_captures (
   save_id uuid not null,
   captured_at timestamptz not null,
   event_id uuid references public.events(id) on delete set null,
-  details jsonb not null
+  details jsonb not null,
+  -- Only the first join freezes the original meeting, before aggregation.
+  original_topics text[]
 );
 create index joined_lead_captures_session on public.joined_lead_captures(session_id, captured_at);
+create unique index joined_lead_captures_original on public.joined_lead_captures(session_id)
+  where original_topics is not null;
 create index joined_lead_captures_event on public.joined_lead_captures(event_id);
 alter table public.joined_lead_captures enable row level security;
 revoke all on public.joined_lead_captures from public, anon, authenticated;
@@ -136,6 +140,9 @@ begin
   -- Handed-out cards stay tied to the recipient. An offline photo may have
   -- already synced a blank lead by the time the rep can read its contact text.
   if source.details_revision = p_expected_revision and source.card_id is null
+     -- A private edit has its own version and is not part of p_details.
+     -- The summary column arrives later in the release migration sequence.
+     and not coalesce((to_jsonb(source)->'needs_summary') ?| array['asked', 'worry', 'next'], false)
      and not exists (select 1 from public.cards where lead_page_session_id = source.id)
      and source.followup_sent_at is null and source.followup_outcome is null
      and source.first_viewed_at is null
@@ -241,8 +248,10 @@ begin
       target.details_revision,p_save_id,true);
   end if;
   perform public.review_saved_capture_email(target.id, p_user_id, p_details);
-  insert into public.joined_lead_captures(source_id, session_id, save_id, captured_at, event_id, details)
-    values (source.id, target.id, p_save_id, source.registered_at, source.event_id, p_details);
+  insert into public.joined_lead_captures(source_id, session_id, save_id, captured_at, event_id, details, original_topics)
+    values (source.id, target.id, p_save_id, source.registered_at, source.event_id, p_details,
+      case when not exists (select 1 from public.joined_lead_captures where session_id = target.id)
+        then coalesce(target.problems, '{}'::text[]) end);
   delete from public.sessions where id = source.id;
   return jsonb_build_object('joinedId', target.id);
 end $$;

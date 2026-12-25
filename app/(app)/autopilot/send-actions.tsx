@@ -203,8 +203,13 @@ export function MessageActions({
   stop?: boolean;
   sendNow?: boolean;
 }) {
-  const { busy, error, run } = useAction(target);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<Target | null>(null);
+  const { busy, error, run } = useAction(editing ?? target);
+  const changed =
+    editing &&
+    (editing.version !== target.version ||
+      editing.sessionId !== target.sessionId ||
+      editing.kind !== target.kind);
   const field = `${target.sessionId}-${target.kind}`;
 
   if (!editing)
@@ -238,7 +243,7 @@ export function MessageActions({
             type="button"
             variant="secondary"
             disabled={busy}
-            onClick={() => setEditing(true)}
+            onClick={() => setEditing(target)}
           >
             Edit
           </Button>
@@ -251,12 +256,13 @@ export function MessageActions({
       className="grid gap-3"
       onSubmit={async (event) => {
         event.preventDefault();
+        if (changed || busy) return;
         const form = new FormData(event.currentTarget);
         const saved = await run('edit', {
           subject: String(form.get('subject') ?? ''),
           body: String(form.get('body') ?? ''),
         });
-        if (saved) setEditing(false);
+        if (saved) setEditing(null);
       }}
     >
       <Field label="Subject" htmlFor={`${field}-subject`}>
@@ -278,12 +284,18 @@ export function MessageActions({
           required
         />
       </Field>
-      <Problem text={error} />
+      <Problem
+        text={
+          changed
+            ? 'This message changed while you were editing. Copy any edits you want to keep, then cancel to review the latest version.'
+            : error
+        }
+      />
       <div className="flex gap-2">
-        <Button type="submit" disabled={busy}>
+        <Button type="submit" disabled={busy || Boolean(changed)}>
           {busy ? 'Saving…' : 'Save'}
         </Button>
-        <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
+        <Button type="button" variant="ghost" disabled={busy} onClick={() => setEditing(null)}>
           Cancel
         </Button>
       </div>

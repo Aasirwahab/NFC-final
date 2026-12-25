@@ -58,10 +58,10 @@ function transport(stop: AbortSignal): SyncTransport {
         throw error;
       }
     },
-    async create({ id, owner, captured_at, eventId, fields, pending }) {
+    async create({ id, owner, captured_at, eventId, fields, pending, joinedTo }) {
       // The first sync already created the source before it got the duplicate
       // offer. A retried join may have deleted it before the phone got its ACK.
-      if ((pending?.fields ?? fields).join_capture) return;
+      if (joinedTo || (pending?.fields ?? fields).join_capture) return;
       const data = await write<{ id?: unknown }>('/api/sessions', 'POST', owner, {
         session_id: id,
         captured_at,
@@ -77,9 +77,12 @@ function transport(stop: AbortSignal): SyncTransport {
         await offlineStore.update(owner, id, (d) => ({ ...d, eventId: undefined }));
       }
     },
-    async save({ id, owner }, { fields, token, expected }) {
+    async save({ id, owner, joinedTo }, { fields, token, expected }) {
+      // A lost join acknowledgement replays the original operation on the source.
+      // Only a reviewed edit with the live destination revision goes to the target.
+      const target = fields.join_capture ? id : (joinedTo ?? id);
       const data = await write<{ revision?: unknown; joinedId?: unknown }>(
-        `/api/sessions/${encodeURIComponent(id)}`,
+        `/api/sessions/${encodeURIComponent(target)}`,
         'PATCH',
         owner,
         {

@@ -74,6 +74,70 @@ it.each(['account', 'write'])(
   },
 );
 
+it('reviews edits made during a join against the destination, retaining photos after reload', async () => {
+  const { startOfflineSync } = await import('@/lib/offline/browser');
+  const { offlineStore } = await import('@/lib/offline/store');
+  const owner = 'rep';
+  const target = crypto.randomUUID();
+  const source = await offlineStore.putDraft({
+    id: crypto.randomUUID(),
+    owner,
+    captured_at: new Date().toISOString(),
+    fields: { prospect_name: 'Sarah', capture_run: true, join_capture: target },
+    photos: [{ purpose: 'card', blob: new Blob(['photo']) }],
+  });
+  const saves: string[] = [];
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/offline-account')) return Response.json({ owner });
+    saves.push(url);
+    if (saves.length === 1) {
+      await offlineStore.putDraft({
+        ...source,
+        fields: { ...source.fields, prospect_name: 'Sarah Lee' },
+      });
+      return Response.json({ revision: 1, joinedId: target });
+    }
+    const body = JSON.parse(String(init?.body));
+    expect(body.offline.expected_revision).toBe(7);
+    expect(body.join_capture).toBeUndefined();
+    return Response.json({ revision: 8 });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  const onSettled = vi.fn();
+  const runner = startOfflineSync({ onSettled });
+  try {
+    await vi.waitFor(() => expect(onSettled).toHaveBeenCalled());
+  } finally {
+    runner.stop();
+  }
+  vi.resetModules();
+  const { offlineStore: restored } = await import('@/lib/offline/store');
+  const conflict = (await restored.get(owner, source.id))!;
+  expect(conflict).toMatchObject({
+    joinedTo: target,
+    state: 'needs_attention',
+    lastError: 'lead_changed',
+    fields: { prospect_name: 'Sarah Lee' },
+  });
+  expect(saves).toEqual(['/api/sessions/' + source.id]);
+  await restored.putDraft(conflict, { expected: 7, replaceExpected: true });
+  const reloaded = await import('@/lib/offline/browser');
+  const retry = reloaded.startOfflineSync();
+  try {
+    await vi.waitFor(async () =>
+      expect(await restored.get(owner, source.id)).toMatchObject({
+        joinedTo: target,
+        lastError: 'photos_kept',
+        serverRevision: 8,
+      }),
+    );
+    expect(saves).toEqual(['/api/sessions/' + source.id, '/api/sessions/' + target]);
+    expect(await conflict.photos[0]!.blob.text()).toBe('photo');
+  } finally {
+    retry.stop();
+  }
+});
+
 it('aborts the in-flight fetch on stop and does not start the next draft', async () => {
   const { startOfflineSync } = await import('@/lib/offline/browser');
   const { offlineStore } = await import('@/lib/offline/store');

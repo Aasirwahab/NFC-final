@@ -262,9 +262,8 @@ begin
     else '{}'::text[]
   end;
   v_conversational := cardinality(v_problems) > 0 or v_custom_problems is not null;
-  if not v_conversational and v_session.card_id is not null then
-    raise exception 'details_missing' using errcode = 'P0001';
-  end if;
+  -- A card can hold private contact details before a conversation. Keep
+  -- details_completed_at null so its visitor still sees the rep's portfolio.
 
   update public.sessions s
      set prospect_name    = nullif(p_details->>'prospect_name', ''),

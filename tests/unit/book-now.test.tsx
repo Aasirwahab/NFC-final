@@ -4,6 +4,8 @@ import { BookNow, type BookingPerson } from '@/app/(app)/sessions/[id]/edit/book
 import { CalCalendar } from '@/components/cal-calendar';
 import { parseBookingUrl } from '@/lib/booking/link';
 import { ApiError, apiGet, apiSend } from '@/lib/http/client';
+import { decide } from '@/lib/autopilot/decide';
+import { baseFacts } from '../helpers/autopilot';
 
 const hooks = vi.hoisted(() => ({
   slots: [] as unknown[],
@@ -87,10 +89,10 @@ function setup({
   return { view, onNext, onSaved, dispose };
 }
 
-function enterEmail(view: ReturnType<typeof setup>['view']) {
+function enterEmail(view: ReturnType<typeof setup>['view'], email = 'sarah@example.test') {
   button(view(), 'Pick a time')!.props.onClick();
   find(view(), (element) => element.type === 'input')!.props.onChange({
-    target: { value: 'sarah@example.test' },
+    target: { value: email },
   });
   return find(view(), (element) => element.type === 'form')!.props.onSubmit;
 }
@@ -112,7 +114,29 @@ it('can skip or dismiss and only advances once', () => {
   expect(apiSend).not.toHaveBeenCalled();
 });
 
-it('saves the shared email through capture before rendering the prefilled Cal calendar', async () => {
+it('keeps a personal address on hold after abandoning the calendar', async () => {
+  const { view } = setup();
+  vi.mocked(apiGet).mockResolvedValue({ current: { details_revision: 2, prospect_email: null } });
+  vi.mocked(apiSend).mockResolvedValue({});
+  enterEmail(view, 'tom.smith@gmail.com')({ preventDefault: vi.fn() });
+  await vi.waitFor(() => expect(calendar(view())).toBeDefined());
+  modal(view()).props.onCancel({ preventDefault: vi.fn() });
+  expect(apiSend).toHaveBeenCalledOnce();
+  const session = vi.mocked(apiSend).mock.calls[0]![2] as {
+    prospect_email: string;
+    capture_email_shared?: boolean;
+  };
+  expect(session.prospect_email).toBe('tom.smith@gmail.com');
+  expect(
+    decide('first', baseFacts({ session }), {
+      now: Date.parse('2027-01-12T10:00:00Z'),
+      approved: true,
+      seesReplies: false,
+    }),
+  ).toMatchObject({ action: 'hold', reason: 'personal_address' });
+});
+
+it('saves only a booking address before rendering the prefilled Cal calendar', async () => {
   const { view } = setup();
   const save = Promise.withResolvers<unknown>();
   vi.mocked(apiGet).mockResolvedValue({ current: { details_revision: 2, prospect_email: null } });
@@ -126,7 +150,6 @@ it('saves the shared email through capture before rendering the prefilled Cal ca
       'PATCH',
       {
         prospect_email: 'sarah@example.test',
-        capture_email_shared: true,
         capture_run: true,
         offline: { expected_revision: 2, save_id: expect.any(String) },
       },

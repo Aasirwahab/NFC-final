@@ -36,7 +36,7 @@ export function chooseAddress(
   session: Facts['session'],
 ): { email: string; own: boolean; callback?: boolean } | null {
   const submitted = session.prospect_submitted_email?.trim();
-  if (submitted && session.prospect_consent_at)
+  if (submitted && session.prospect_consent_at && !session.email_copy_only)
     return { email: submitted, own: true, callback: session.callback_requested };
   const saved = session.prospect_email?.trim();
   return saved ? { email: saved, own: Boolean(session.capture_email_shared) } : null;
@@ -95,8 +95,12 @@ export function nameIsDoubtful(name: string | null, email: string): boolean {
 
 /** ella@ or e.moss@ for Ella Moss. A forwarded link can bring in someone else's address. */
 function addressNamesThem(name: string | null, email: string): boolean {
-  const local = plain(email.split('@')[0]);
-  return nameWords(name).some((word) => word.length >= 3 && local.includes(word));
+  const local = plain(email.split('@')[0]).split('+')[0]!;
+  const parts = local.split(/[._-]+/);
+  const words = nameWords(name);
+  if (words.some((word) => word.length >= 3 && parts.includes(word))) return true;
+  // Allow a full joined name, never a substring or a plus alias.
+  return words.length > 1 && words.join('') === local;
 }
 
 export function decide(

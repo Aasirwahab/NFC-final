@@ -435,7 +435,7 @@ describe('2. what they agreed to', () => {
       open();
       expect(await post()).toEqual(saved);
       expect(await agreed()).toEqual([
-        { consent_version: version, source, consent_at: expect.any(String) },
+        { consent_version: version, source, consent_at: expect.any(String), email_supplied: true },
       ]);
       const { rows } = await s.db.query<{ same: boolean }>(
         `select (e.meta ->> 'consent_at')::timestamptz = s.prospect_consent_at as same

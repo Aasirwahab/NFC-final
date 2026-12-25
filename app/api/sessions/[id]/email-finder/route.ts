@@ -14,7 +14,7 @@ export const GET = withRep(async (rep, _request, context: Context) => {
   const { data, error } = await serviceClient()
     .from('lead_email_finder')
     .select(
-      'status, email, job_id, sessions!inner(status,user_id,erasure_requested_at,prospect_email,prospect_submitted_email,prospect_requests(channel),card_leads(id)), jobs(status)',
+      'status, email, job_id, sessions!inner(status,user_id,erasure_requested_at,prospect_email,prospect_submitted_email,prospect_requests(channel),card_leads!card_leads_session_id_fkey(id)), jobs(status)',
     )
     .eq('session_id', id)
     .eq('user_id', rep.userId)

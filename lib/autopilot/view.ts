@@ -127,11 +127,13 @@ const SEND_FIELDS =
   'session_id, kind, state, reason, due_at, limit_deferred, send_now_version, version, subject, body, to_email, sessions!inner(prospect_name, prospect_company, linkedin_url, prospect_email, prospect_phone, prospect_submitted_phone)';
 
 export async function listSends(userId: string, now: number) {
-  const rows = readMany(
-    'autopilot sends read',
-    await serviceClient()
+  // Read every page before sorting by due time. A newer hold must never hide a scheduled send.
+  const rows: (Row & { id: string; created_at: string })[] = [];
+  const pageSize = 500;
+  for (;;) {
+    let read = serviceClient()
       .from('autopilot_sends')
-      .select(SEND_FIELDS)
+      .select('id,created_at,' + SEND_FIELDS)
       .eq('user_id', userId)
       .or(
         'state.in.(planned,held,failed),and(state.eq.sending,send_now_version.not.is.null),and(state.eq.stopped,reason.eq.bounced)',
@@ -139,10 +141,14 @@ export async function listSends(userId: string, now: number) {
       .eq('sessions.user_id', userId)
       .eq('sessions.status', 'active')
       .is('sessions.erasure_requested_at', null)
-      .order('created_at', { ascending: false })
-      .limit(500)
-      .returns<Row[]>(),
-  );
+      .order('id')
+      .limit(pageSize);
+    if (rows.length) read = read.gt('id', rows.at(-1)!.id);
+    const page = readMany('autopilot sends read', await read.returns<typeof rows>());
+    rows.push(...page);
+    if (page.length < pageSize) break;
+  }
+  rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
   const sends = sortSends(rows, now);
   const byId = new Map(
     rows.filter(({ kind }) => kind === 'first').map((row) => [row.session_id, row.sessions]),

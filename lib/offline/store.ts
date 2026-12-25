@@ -234,6 +234,9 @@ export function createOfflineStore(
         const nextRevision = (revision ?? 0) + 1;
         if (
           (receipt === undefined ? revision !== entry?.revision : !!entry) ||
+          // Once joined, a stale form must not overwrite the acknowledgement before
+          // compare-and-remove. Only an explicit destination conflict can be edited.
+          (entry?.joinedTo && entry.lastError !== 'lead_changed') ||
           (entry && entry.captured_at !== captured_at) ||
           (operation?.replaceExpected && entry?.lastError !== 'lead_changed')
         ) {
@@ -248,7 +251,8 @@ export function createOfflineStore(
         const next: Draft = {
           owner,
           id,
-          fields,
+          fields: entry?.joinedTo ? { ...fields, join_capture: undefined } : fields,
+          joinedTo: entry?.joinedTo,
           photos,
           captured_at,
           revision: nextRevision,

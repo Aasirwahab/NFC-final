@@ -270,17 +270,37 @@ it('invalidates an already claimed enrichment job when the lead clears its conve
   ).toEqual([{ status: 'dead', last_error: 'no_conversation' }]);
 });
 
-it('rejects a conversation-free save once the card has been connected', async () => {
+it('keeps contact details private on a connected card without a topic', async () => {
   const { userId, codes } = await seedFixture(db, { cards: 1 });
   const id = await createLead(userId);
-  await bind(id, userId, codes[0]!);
-  await expect(save(id, userId, { memorable_info: 'Private note' })).rejects.toMatchObject({
-    code: 'P0001',
-    message: 'details_missing',
+  const code = codes[0]!;
+  await bind(id, userId, code);
+  const details = {
+    prospect_name: 'Ana',
+    prospect_phone: '+447700900123',
+    memorable_info: 'Private note',
+  };
+  expect((await save(id, userId, details, true)).rows[0]).toMatchObject({
+    ...details,
+    details_completed_at: null,
+    enrichment_status: 'pending',
+    generated_pitch: null,
   });
   expect(
-    (await db.query('select memorable_info from public.sessions where id = $1', [id])).rows,
-  ).toEqual([{ memorable_info: null }]);
+    (await db.query("select id from public.jobs where session_id = $1 and type = 'enrich'", [id]))
+      .rows,
+  ).toEqual([]);
+  expect(await pageGate(code)).toMatchObject({ kind: 'no_details' });
+  const page = await resolveCode(code, null);
+  expect(page).toMatchObject({ audience: 'owner', sessionId: id });
+  for (const value of Object.values(details)) expect(JSON.stringify(page)).not.toContain(value);
+  await save(id, userId, { ...details, custom_problems: 'Late deliveries' }, true);
+  await db.query("update public.sessions set generated_pitch = 'Old pitch' where id = $1", [id]);
+  expect((await save(id, userId, details)).rows[0]).toMatchObject({
+    generated_pitch: null,
+    details_completed_at: null,
+  });
+  expect(await pageGate(code)).toMatchObject({ kind: 'no_details' });
 });
 
 it('rejects ineligible ownership, screen, voided, and assigned cards', async () => {

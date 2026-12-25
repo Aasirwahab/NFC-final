@@ -317,6 +317,7 @@ describe('migrations', () => {
       'complete_job',
       'fail_job',
       'reap_jobs',
+      'autopilot_recover_stale',
       'restart_job',
       'yield_job',
       'complete_enrichment',

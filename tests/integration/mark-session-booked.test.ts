@@ -240,10 +240,10 @@ it('replaces a dated manual mark when host, attendee and start match without met
 });
 
 it.each([
-  { secondMark: 'none', startsAt: '2026-12-26T10:00:00Z' },
+  { secondMark: 'none', startsAt: new Date(Date.now() + 86_400_000).toISOString() },
   { secondMark: 'none', startsAt: null },
-  { secondMark: 'undated', startsAt: '2026-12-26T10:00:00Z' },
-  { secondMark: 'same slot', startsAt: '2026-12-26T10:00:00Z' },
+  { secondMark: 'undated', startsAt: new Date(Date.now() + 86_400_000).toISOString() },
+  { secondMark: 'same slot', startsAt: new Date(Date.now() + 86_400_000).toISOString() },
 ] as const)(
   'matches one undated manual mark with start $startsAt and second mark $secondMark',
   async ({ secondMark, startsAt }) => {
@@ -261,8 +261,8 @@ it.each([
         [sessionId, otherSession],
       );
       await mark(db, sessionId, userId);
-      const ambiguous = secondMark !== 'none';
-      if (ambiguous)
+      const ambiguous = secondMark !== 'none' || startsAt === null;
+      if (secondMark !== 'none')
         await mark(db, otherSession, userId, secondMark === 'same slot' ? startsAt! : undefined);
       await db.query(
         `select public.record_booking('undated-match', 'confirmed', null, $1,
@@ -281,7 +281,7 @@ it.each([
         },
       ]);
       expect(await confirmed(db, sessionId)).toEqual([ambiguous ? 'manual' : 'cal.com']);
-      expect(await confirmed(db, otherSession)).toEqual(ambiguous ? ['manual'] : []);
+      expect(await confirmed(db, otherSession)).toEqual(secondMark === 'none' ? [] : ['manual']);
     } finally {
       await db.close();
     }

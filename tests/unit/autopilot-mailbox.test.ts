@@ -23,6 +23,25 @@ vi.mock('@/lib/env', () => ({ env: m.env }));
 vi.mock('@/lib/db/service', () => ({
   serviceClient: () => ({
     from: () => ({
+      select: () => ({
+        eq: () => ({ maybeSingle: async () => ({ data: { ...m.saved[0] }, error: null }) }),
+      }),
+      update: (patch: Record<string, unknown>) => {
+        const filters = new Map<string, unknown>();
+        const query = {
+          eq(key: string, value: unknown) {
+            filters.set(key, value);
+            return query;
+          },
+          async select() {
+            const row = m.saved[0]!;
+            const matches = [...filters].every(([key, value]) => row[key] === value);
+            if (matches) Object.assign(row, patch);
+            return { data: matches ? [row] : [], error: null };
+          },
+        };
+        return query;
+      },
       upsert: async (row: Record<string, unknown>) => {
         m.saved.push(row);
         return { error: m.saveError ? { message: m.saveError } : null };
@@ -31,7 +50,13 @@ vi.mock('@/lib/db/service', () => ({
   }),
 }));
 
-import { availableProviders, connectFake, finishConnect, startConnect } from '@/lib/mailbox';
+import {
+  availableProviders,
+  connectFake,
+  finishConnect,
+  openMailbox,
+  startConnect,
+} from '@/lib/mailbox';
 
 const message: MailMessage = {
   from: { name: 'Sam Rivera', address: 'sam@examplefleet.co.uk' },
@@ -173,6 +198,25 @@ describe('signing in', () => {
     });
     expect(JSON.stringify(m.saved)).not.toMatch(/access-1|refresh-1/);
     expect(m.saved[0]!.refresh_token_cipher).toMatch(/^v1\./);
+  });
+
+  it('does not disconnect a rotated mailbox when the old token is rejected late', async () => {
+    const { url, cookie } = startConnect(rep, 'google')!;
+    const state = new URL(url).searchParams.get('state')!;
+    const initial = answering(200, { ...good, expires_in: 1 });
+    await finishConnect(rep, 'google', { code: 'c', state, cookie }, initial.http);
+    const late = openMailbox(rep, async () => {
+      const rotate = answering(200, { ...good, refresh_token: 'new-refresh' });
+      expect(await openMailbox(rep, rotate.http)).toBeTruthy();
+      return { status: 400, json: { error: 'invalid_grant' } };
+    });
+    await expect(late).rejects.toThrow('mailbox changed during refresh');
+    expect(m.saved[0]?.status).toBe('connected');
+    m.saved[0]!.access_expires_at = new Date(0).toISOString();
+    await expect(
+      openMailbox(rep, answering(400, { error: 'invalid_grant' }).http),
+    ).resolves.toBeNull();
+    expect(m.saved[0]?.status).toBe('disconnected');
   });
 
   it('refuses a wrong state, another rep, a late or a missing cookie, before any call', async () => {

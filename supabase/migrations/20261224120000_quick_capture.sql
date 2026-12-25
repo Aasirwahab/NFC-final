@@ -220,6 +220,7 @@ begin
   -- No personal data here; it is erased with the lead.
   insert into public.session_events (session_id, type, meta)
   values (p_session_id, 'contact_captured', jsonb_build_object(
+    'email_supplied', p_email is not null,
     'consent_version', p_consent_version, 'consent_at', now(), 'source', p_source));
   return 'saved';
 end $fn$;

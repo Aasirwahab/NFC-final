@@ -107,6 +107,16 @@ beforeEach(() => {
   };
 });
 
+it('continues explicit event capture only for the event that owns the session', async () => {
+  for (const captureEvent of ['example-event', 'other', undefined]) {
+    const page = await LeadPage({
+      params: Promise.resolve({ id }),
+      searchParams: Promise.resolve({ captureEvent }),
+    });
+    expect(page.props.eventId).toBe(captureEvent === 'example-event' ? captureEvent : undefined);
+  }
+});
+
 async function leadPage() {
   const stream = await renderToReadableStream(
     await LeadPage({

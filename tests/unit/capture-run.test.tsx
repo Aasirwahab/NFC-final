@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { CaptureRun } from '@/app/(app)/sessions/[id]/edit/run';
-import { apiGet, apiSend } from '@/lib/http/client';
+import { apiGet, apiSend, NetworkError } from '@/lib/http/client';
 
 // Drive only the owner's commits. Its loader returns distinct keyed forms as the server does.
 const hooks = vi.hoisted(() => ({
@@ -26,7 +26,11 @@ vi.mock('react', async (original) => ({
     ];
   },
 }));
-vi.mock('@/lib/http/client', () => ({ apiGet: vi.fn(), apiSend: vi.fn() }));
+vi.mock('@/lib/http/client', async (original) => ({
+  ...(await original<typeof import('@/lib/http/client')>()),
+  apiGet: vi.fn(),
+  apiSend: vi.fn(),
+}));
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -36,7 +40,7 @@ afterEach(() => {
   hooks.effects = [];
   hooks.run = null;
 });
-function setup(phone = false, offerBooking = true) {
+function setup(phone = false, offerBooking = true, eventId?: string) {
   vi.useFakeTimers();
   const data = new Map<string, string>();
   vi.stubGlobal('sessionStorage', {
@@ -53,6 +57,7 @@ function setup(phone = false, offerBooking = true) {
     return CaptureRun({
       owner: 'test',
       initial: 'A',
+      eventId,
       closePhone,
       offerBooking,
       loadAction: phone ? undefined : loadAction,
@@ -312,6 +317,42 @@ it('keeps the same next form and recovery id while undo edits only A', async () 
   expect(history.pushState).not.toHaveBeenCalled();
   expect(history.replaceState).not.toHaveBeenCalled();
 });
+it('files every new person in the chosen event before opening the form', async () => {
+  const { render, loadAction } = setup(false, false, 'selected');
+  vi.stubGlobal('navigator', { onLine: true });
+  for (const [previous, id] of [
+    ['A', 'B'],
+    ['B', 'C'],
+  ] as const) {
+    vi.mocked(apiSend).mockResolvedValueOnce({ id }).mockResolvedValueOnce({});
+    await render().value.next(previous, 'Saved');
+    expect(apiSend).toHaveBeenLastCalledWith(
+      '/api/sessions/' + id + '/event',
+      'POST',
+      { event_id: 'selected' },
+      expect.anything(),
+    );
+    expect(loadAction).toHaveBeenLastCalledWith(id);
+  }
+});
+
+it('retains the event and created id on the phone if filing times out', async () => {
+  const { render, loadAction } = setup(false, false, 'selected');
+  vi.stubGlobal('navigator', { onLine: true });
+  render();
+  hooks.effects.forEach((f) => f());
+  await vi.advanceTimersByTimeAsync(1);
+  vi.mocked(apiSend)
+    .mockResolvedValueOnce({ id: 'B' })
+    .mockRejectedValueOnce(new NetworkError(true));
+  await render().value.next('A', 'First');
+  expect(loadAction).not.toHaveBeenCalled();
+  expect(render().children.props.children[1].props.children.props.person).toMatchObject({
+    id: 'B',
+    eventId: 'selected',
+  });
+});
+
 it('expires Undo after six seconds', async () => {
   const { render } = setup();
   await render().value.next('A', 'First');

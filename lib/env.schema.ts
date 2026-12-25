@@ -288,6 +288,8 @@ export const serverEnvSchema = z
     // Set by Vercel on every deployment. Absent locally.
     VERCEL: blankAsUnset(z.string().optional()),
     VERCEL_ENV: blankAsUnset(z.enum(['production', 'preview', 'development']).optional()),
+    VERCEL_URL: blankAsUnset(z.string().optional()),
+    VERCEL_AUTOMATION_BYPASS_SECRET: blankAsUnset(z.string().optional()),
 
     /**
      * Retention (§23): sessions with no activity for this many months are deleted

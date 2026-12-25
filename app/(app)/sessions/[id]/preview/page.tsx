@@ -4,6 +4,7 @@ import { ScreenHeader } from '../../../screen-header';
 import { notFound } from 'next/navigation';
 import { ProspectView } from '@/app/c/[code]/prospect-view';
 import { previewForRep, shownPitch } from '@/lib/db/landing';
+import { hasContact } from '@/lib/landing/capture';
 import { ensureLeadPage } from '@/lib/db/lead-page';
 import { firstEmailLinks } from '@/lib/followup/first-email';
 import { env } from '@/lib/env';
@@ -49,8 +50,9 @@ export default async function PreviewPage({ params }: PageProps<'/sessions/[id]/
 
   const code = await ensureLeadPage(rep.userId, id);
   const link = firstEmailLinks(env.NEXT_PUBLIC_APP_URL, code, null).page;
-  const [resolved, { data: rating }] = await Promise.all([
+  const [resolved, contactKnown, { data: rating }] = await Promise.all([
     previewForRep(rep.userId, id, code),
+    hasContact(id),
     stored.generated_pitch
       ? serviceClient()
           .from('pitch_ratings')
@@ -118,7 +120,7 @@ export default async function PreviewPage({ params }: PageProps<'/sessions/[id]/
               data-rep-preview
               className={`${prospectFonts} border-line shadow-lifted mt-3 overflow-hidden rounded-[28px] border`}
             >
-              <ProspectView resolved={resolved} preview />
+              <ProspectView resolved={resolved} preview contactKnown={contactKnown} />
             </div>
           </>
         ) : null}
@@ -222,7 +224,7 @@ export default async function PreviewPage({ params }: PageProps<'/sessions/[id]/
         data-rep-preview
         className={`${prospectFonts} border-line shadow-lifted mt-3 overflow-hidden rounded-[28px] border`}
       >
-        <ProspectView resolved={resolved} preview />
+        <ProspectView resolved={resolved} preview contactKnown={contactKnown} />
       </div>
       {!stored.card_id && <ConnectCard id={id} title={title} />}
     </div>

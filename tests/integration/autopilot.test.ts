@@ -420,6 +420,54 @@ describe('planning', () => {
     },
   );
 
+  it('does not use an offer copy as permission at reservation or dispatch, even after a phone-only edit', async () => {
+    // The planning suite retains earlier sends for duplicate-recipient checks.
+    const email = 'tom.smith.copyonly@gmail.com';
+    const id = await meet(rep, { prospect_email: email });
+    await db.query(
+      'update sessions set prospect_submitted_email=prospect_email, prospect_consent_at=now() where id=$1',
+      [id],
+    );
+    await rawPlan(id);
+    await dueNow(id);
+    const sendRow = await row(id);
+    expect(sendRow).toMatchObject({ state: 'planned', to_email: email });
+    const { address, connectionId } = await connection(rep.userId);
+    const facts = (await store.facts(id, rep.userId, 'first'))!;
+    const claim = {
+      sendId: sendRow.id,
+      userId: rep.userId,
+      version: sendRow.version,
+      detailsRevision: facts.session.details_revision,
+      to: email,
+      from: address,
+      connectionId,
+      attemptId: crypto.randomUUID(),
+      snapshot: facts.send_snapshot,
+    };
+    expect(await store.claim(claim)).toBe('claimed');
+    await db.query(
+      `insert into session_events(session_id,type,occurred_at,meta)
+      select id,'contact_captured',prospect_consent_at,'{"consent_version":"offer-copy-2026-12-24","source":"prospect_page","email_supplied":true}'::jsonb from sessions where id=$1`,
+      [id],
+    );
+    expect(await store.claim({ ...claim, dispatch: true })).toBe('changed');
+    await store.finish(sendRow.id, rep.userId, claim.attemptId, 'not_sent');
+    await db.query(
+      `with updated as (
+      update sessions set prospect_submitted_phone='+447700900123', prospect_consent_at=now() where id=$1 returning id,prospect_consent_at)
+      insert into session_events(session_id,type,occurred_at,meta)
+      select id,'contact_captured',prospect_consent_at,'{"consent_version":"other","email_supplied":false}'::jsonb from updated`,
+      [id],
+    );
+    const fresh = (await store.facts(id, rep.userId, 'first'))!;
+    expect(fresh.session).toMatchObject({ email_copy_only: true, prospect_consent_at: null });
+    expect(await store.claim({ ...claim, snapshot: fresh.send_snapshot })).toBe('changed');
+    await rawPlan(id);
+    expect(await row(id)).toMatchObject({ state: 'held', reason: 'personal_address' });
+    expect(mails()).toBe(0);
+  });
+
   it('replans an old Christmas slot before attempting to send', async () => {
     const id = await meet();
     await plan(id);
@@ -671,6 +719,35 @@ describe('sending', () => {
     // Nothing about it can send again: not the same job, not a new plan.
     expect(await send(id)).toMatchObject({ kind: 'done' });
     expect(await plan(id)).toEqual({ kind: 'none' });
+    expect(mails()).toBe(1);
+  });
+
+  it('recovers a dead final attempt independently of the send job', async () => {
+    const id = await meet();
+    await plan(id);
+    await dueNow(id);
+    const sendId = (await row(id)).id;
+    await db.query(
+      `update jobs set status='running', attempts=max_attempts, locked_by='last-worker',
+       locked_at=now()-interval '12 minutes' where payload->>'send_id'=$1`,
+      [sendId],
+    );
+    const dying = makeDeps({
+      store: { ...store, finish: async () => Promise.reject(new Error('process killed')) },
+    });
+    await expect(send(id, 'first', dying, true)).rejects.toThrow('process killed');
+    await db.query('select * from public.reap_jobs(600)');
+    expect(await one("select status from jobs where payload->>'send_id'=$1", [sendId])).toEqual({
+      status: 'dead',
+    });
+    expect(await rpc('autopilot_recover_stale', {})).toBe(0);
+    await db.query(
+      "update autopilot_sends set sending_at=now()-interval '11 minutes' where id=$1",
+      [sendId],
+    );
+    expect(await rpc('autopilot_recover_stale', {})).toBe(1);
+    expect(await rpc('autopilot_recover_stale', {})).toBe(0);
+    expect(await row(id)).toMatchObject({ state: 'failed', reason: 'unsure' });
     expect(mails()).toBe(1);
   });
 

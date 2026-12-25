@@ -505,13 +505,11 @@ as $fn$
                            then s.capture_email_reviewed else s.rep_email is not null end,
       'capture_email_shared', s.capture_email_shared_at is not null,
       'prospect_submitted_email', s.prospect_submitted_email,
-      'prospect_consent_at', s.prospect_consent_at,
-      'callback_requested', nullif(btrim(s.prospect_submitted_email), '') is not null and exists (
-        select 1 from public.session_events e
-         where e.session_id = s.id and e.type = 'contact_captured'
-           and e.meta->>'source' = 'prospect_page'
-           and e.meta->>'consent_version' = 'offer-reply-2026-12-24'
-           and e.occurred_at = s.prospect_consent_at),
+      'email_copy_only', coalesce(consent.version = 'offer-copy-2026-12-24', false),
+      'prospect_consent_at', case when consent.version is distinct from 'offer-copy-2026-12-24'
+                                  then s.prospect_consent_at end,
+      'callback_requested', nullif(btrim(s.prospect_submitted_email), '') is not null
+        and coalesce(consent.source = 'prospect_page' and consent.version = 'offer-reply-2026-12-24', false),
       'prospect_website', s.prospect_website,
       'problems', to_jsonb(s.problems),
       'has_typed_conversation', nullif(btrim(s.custom_problems), '') is not null,
@@ -577,6 +575,15 @@ as $fn$
                  where x.session_id = s.id and x.kind = 'first') end
   ) as data
   from s cross join addresses a
+  -- A phone-only save keeps the old email. It cannot change what that address was given for.
+  left join lateral (
+    select e.meta->>'source' as source, e.meta->>'consent_version' as version
+      from public.session_events e
+     where e.session_id = s.id and e.type = 'contact_captured'
+       and e.occurred_at <= s.prospect_consent_at
+       and e.meta->>'email_supplied' is distinct from 'false'
+     order by e.occurred_at desc, e.id desc limit 1
+  ) consent on true
   )
   select data || jsonb_build_object(
     'send_snapshot', encode(sha256(convert_to((data - 'send')::text, 'UTF8')), 'hex'))

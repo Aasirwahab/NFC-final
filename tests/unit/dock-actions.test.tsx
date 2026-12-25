@@ -82,7 +82,7 @@ it('retries filing in the selected event without creating another lead', async (
     ['/api/sessions/fictional/event', 'POST', { event_id: 'event-id' }, { timeoutMs: 4000 }],
     ['/api/sessions/fictional/event', 'POST', { event_id: 'event-id' }, { timeoutMs: 4000 }],
   ]);
-  expect(push).toHaveBeenCalledExactlyOnceWith('/sessions/fictional/edit');
+  expect(push).toHaveBeenCalledExactlyOnceWith('/sessions/fictional/edit?captureEvent=event-id');
 });
 
 it('retains the created id and event if signal drops while filing', async () => {
