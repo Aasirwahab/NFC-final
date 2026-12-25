@@ -170,6 +170,10 @@ function LeadDetailsForm({
   booking,
   hot = false,
   navigation,
+  hubspotCopy,
+  hubspotSent,
+  hubspotRetry,
+  hubspotDetails,
   activity,
   requests,
   folds,
@@ -215,6 +219,10 @@ function LeadDetailsForm({
   hot?: boolean;
   /** The tab the server chose: ?tab= if given, else Follow up when there is something to follow up. */
   navigation?: React.ReactNode;
+  hubspotCopy?: string;
+  hubspotSent?: boolean;
+  hubspotRetry?: React.ReactNode;
+  hubspotDetails?: React.ReactNode;
   activity?: React.ReactNode;
   requests?: React.ReactNode;
   folds?: React.ReactNode;
@@ -1472,7 +1480,8 @@ function LeadDetailsForm({
     if (
       !confirm(
         'Delete this contact completely?\n\nTheir details, page, messages and any booking are ' +
-          'removed for good. Use this when someone asks to be forgotten. The card stops working.',
+          'removed for good. Use this when someone asks to be forgotten. The card stops working.' +
+          (hubspotSent ? '\n\nTheir HubSpot records stay there.' : ''),
       )
     ) {
       return;
@@ -1752,6 +1761,8 @@ function LeadDetailsForm({
                 </p>
               </div>
             </div>
+            {hubspotCopy && <p className={s.label}>{hubspotCopy}</p>}
+            {hubspotRetry}
             {photoActions}
             {requests}
             {lead}
@@ -1902,6 +1913,7 @@ function LeadDetailsForm({
             </button>
             <details id="more" className={s.panel}>
               <summary>More</summary>
+              {hubspotDetails}
               <div id="connect-card">{!editing && card}</div>
               {children}
               <button

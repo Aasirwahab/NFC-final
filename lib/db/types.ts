@@ -4,7 +4,7 @@
  * Run `npm run db:types` after changing anything in supabase/migrations/.
  * CI fails if this file is out of date with the migrations.
  *
- * Generated from 44 tables by scripts/gen-types.ts.
+ * Generated from 48 tables by scripts/gen-types.ts.
  */
 
 export type Json = string | number | boolean | null | { [key: string]: Json } | Json[];
@@ -666,6 +666,165 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: 'users';
             referencedColumns: ['id'];
+          },
+        ];
+      };
+      crm_connections: {
+        Row: {
+          user_id: string;
+          generation: string;
+          provider: string;
+          account_id: string;
+          token_cipher: string;
+          status: string;
+          connected_at: string;
+          refresh_until: string | null;
+          last_staged_at: string | null;
+        };
+        Insert: {
+          user_id: string;
+          generation?: string;
+          provider?: string;
+          account_id: string;
+          token_cipher: string;
+          status?: string;
+          connected_at?: string;
+          refresh_until?: string | null;
+          last_staged_at?: string | null;
+        };
+        Update: {
+          user_id?: string;
+          generation?: string;
+          provider?: string;
+          account_id?: string;
+          token_cipher?: string;
+          status?: string;
+          connected_at?: string;
+          refresh_until?: string | null;
+          last_staged_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'crm_connections_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: true;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      crm_exported: {
+        Row: {
+          session_id: string;
+        };
+        Insert: {
+          session_id: string;
+        };
+        Update: {
+          session_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'crm_exported_session_id_fkey';
+            columns: ['session_id'];
+            isOneToOne: true;
+            referencedRelation: 'sessions';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      crm_oauth: {
+        Row: {
+          user_id: string;
+          nonce: string;
+          expires_at: string;
+          consumed: boolean;
+        };
+        Insert: {
+          user_id: string;
+          nonce: string;
+          expires_at: string;
+          consumed?: boolean;
+        };
+        Update: {
+          user_id?: string;
+          nonce?: string;
+          expires_at?: string;
+          consumed?: boolean;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'crm_oauth_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: true;
+            referencedRelation: 'users';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      crm_sync: {
+        Row: {
+          session_id: string;
+          user_id: string;
+          earlier: boolean;
+          job_title: string | null;
+          next_step: string | null;
+          contact_id: string | null;
+          contact_attempt: string | null;
+          notes: Json;
+          settled_version: string | null;
+          reason: string | null;
+          retry_version: string | null;
+          retry_started_at: string | null;
+          failures: number;
+          sent: boolean;
+        };
+        Insert: {
+          session_id: string;
+          user_id: string;
+          earlier?: boolean;
+          job_title?: string | null;
+          next_step?: string | null;
+          contact_id?: string | null;
+          contact_attempt?: string | null;
+          notes?: Json;
+          settled_version?: string | null;
+          reason?: string | null;
+          retry_version?: string | null;
+          retry_started_at?: string | null;
+          failures?: number;
+          sent?: boolean;
+        };
+        Update: {
+          session_id?: string;
+          user_id?: string;
+          earlier?: boolean;
+          job_title?: string | null;
+          next_step?: string | null;
+          contact_id?: string | null;
+          contact_attempt?: string | null;
+          notes?: Json;
+          settled_version?: string | null;
+          reason?: string | null;
+          retry_version?: string | null;
+          retry_started_at?: string | null;
+          failures?: number;
+          sent?: boolean;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'crm_sync_session_id_fkey';
+            columns: ['session_id'];
+            isOneToOne: true;
+            referencedRelation: 'sessions';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'crm_sync_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'crm_connections';
+            referencedColumns: ['user_id'];
           },
         ];
       };
@@ -1701,6 +1860,7 @@ export type Database = {
           done_at: string | null;
           created_at: string;
           alert_sent_at: string | null;
+          crm_request_order: number | null;
         };
         Insert: {
           id?: string;
@@ -1716,6 +1876,7 @@ export type Database = {
           done_at?: string | null;
           created_at?: string;
           alert_sent_at?: string | null;
+          crm_request_order?: number | null;
         };
         Update: {
           id?: string;
@@ -1731,6 +1892,7 @@ export type Database = {
           done_at?: string | null;
           created_at?: string;
           alert_sent_at?: string | null;
+          crm_request_order?: number | null;
         };
         Relationships: [
           {
@@ -2241,6 +2403,36 @@ export type Database = {
     };
     Views: Record<never, never>;
     Functions: {
+      crm_consume_state: { Args: { p_user_id: string; p_nonce: string }; Returns: boolean };
+      crm_connect: {
+        Args: { p_user_id: string; p_nonce: string; p_account_id: string; p_cipher: string };
+        Returns: boolean;
+      };
+      crm_disconnect: {
+        Args: { p_user_id: string; p_generation: string };
+        Returns: Database['public']['Tables']['crm_connections']['Row'] | null;
+      };
+      crm_stage: { Args: { p_user_id?: string; p_generation?: string }; Returns: number };
+      crm_fence: {
+        Args: { p_job_id: string; p_worker: string; p_generation: string };
+        Returns: Json;
+      };
+      crm_progress: {
+        Args: {
+          p_job_id: string;
+          p_worker: string;
+          p_generation: string;
+          p_version: string | null;
+          p_change: Json;
+        };
+        Returns: boolean;
+      };
+      crm_summary: { Args: { p_user_id: string; p_session_id?: string }; Returns: Json };
+      crm_save_details: {
+        Args: { p_user_id: string; p_session_id: string; p_title: string; p_next_step: string };
+        Returns: boolean;
+      };
+      crm_retry: { Args: { p_user_id: string; p_session_id: string }; Returns: boolean };
       autopilot_record_signal: {
         Args: {
           p_session_id: string;

@@ -19,6 +19,7 @@ import { createEventDigestHandler } from '@/lib/notify/digest';
 import { productionEventDigestDeps } from '@/lib/notify/digest-deps';
 import { productionNotifyTapDeps } from '@/lib/notify/deps';
 import { createNotifyTapHandler } from '@/lib/notify/tap';
+import { crmReady } from '@/lib/crm/runtime';
 import type { Handlers } from './types';
 
 /**
@@ -134,6 +135,15 @@ const emailFinderHandlers: Handlers = emailFinderOn()
     }
   : {};
 
+const crm: Handlers = crmReady()
+  ? {
+      crm_sync: async (context) => {
+        const { runCrm } = await import('@/lib/crm/worker-store');
+        await runCrm(context);
+      },
+    }
+  : {};
+
 export const handlers: Handlers = enrichEnabled
   ? {
       enrich: (context) => createEnrichHandler(productionEnrichDeps())(context),
@@ -145,6 +155,7 @@ export const handlers: Handlers = enrichEnabled
       profile_fetch: profileFetch,
       ...autopilot,
       ...emailFinderHandlers,
+      ...crm,
     }
   : {
       notify_tap: notifyTap,
@@ -155,4 +166,5 @@ export const handlers: Handlers = enrichEnabled
       profile_fetch: profileFetch,
       ...autopilot,
       ...emailFinderHandlers,
+      ...crm,
     };

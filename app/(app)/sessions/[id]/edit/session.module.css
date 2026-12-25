@@ -432,7 +432,9 @@
 }
 .channels button {
   padding: 0 2px;
+  flex: 1 1 auto;
   font-size: 13px;
+  white-space: nowrap;
 }
 .stats span {
   text-align: center;

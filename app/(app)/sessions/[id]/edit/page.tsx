@@ -1,3 +1,7 @@
+import { crmSummary } from '@/lib/crm/store';
+import { leadCopy } from '@/lib/crm/types';
+import { retryCrm, saveCrmDetails } from '@/app/(app)/settings/crm/actions';
+import { Button } from '@/components/ui/button';
 import { LEGACY_PAGE } from '@/lib/landing/page-switches';
 import { hasSavedLead } from '@/lib/capture/lead-validation';
 import { speechModel } from '@/lib/capture/speech';
@@ -141,6 +145,7 @@ async function renderSession(
 
   const session = stored ?? (await getSessionForRep(rep.userId, id));
   if (!session) notFound();
+  const saved = hasSavedLead(session);
 
   const [
     event,
@@ -157,6 +162,7 @@ async function renderSession(
     autopilotSettings,
     autopilotSend,
     autopilotConnection,
+    crm,
   ] = await Promise.all([
     getEvent(rep.userId, session.event_id),
     listEvents(rep.userId),
@@ -198,8 +204,10 @@ async function renderSession(
     env.AUTOPILOT_ENABLED ? getAutopilotSettings(rep.userId) : null,
     env.AUTOPILOT_ENABLED ? leadSend(rep.userId, id, session.prospect_email) : null,
     env.AUTOPILOT_ENABLED ? getConnection(rep.userId) : null,
+    saved ? crmSummary(rep.userId, id) : null,
   ]);
 
+  const crmLead = crm?.leads[0];
   const shared = [
     ...(session.prospect_submitted_email
       ? [{ label: 'Email', value: session.prospect_submitted_email }]
@@ -232,7 +240,6 @@ async function renderSession(
   const prefs = parseFollowupPrefs(profile?.followup_prefs);
   const preferred = requestChannels.find((c) => c === session.preferred_channel) ?? null;
   const fallback = effectiveChannel({ asked: ask?.channel ?? null, preferred, prefs });
-  const saved = hasSavedLead(session);
   const talked = hasConversation(session);
   const initialTab = resolveTab(
     typeof tabParam === 'string' ? tabParam : null,
@@ -502,6 +509,50 @@ async function renderSession(
     <DetailsForm
       key={id}
       navigation={peopleNavigation}
+      hubspotCopy={
+        crmLead?.state
+          ? leadCopy[crmLead.state]
+          : crmLead?.earlier
+            ? 'Earlier person'
+            : crm && !crm.connection
+              ? 'HubSpot not connected'
+              : undefined
+      }
+      hubspotSent={crm?.copied}
+      hubspotRetry={
+        crmLead?.state === 'no_answer' &&
+        crm?.connection?.status === 'connected' && (
+          <form action={retryCrm.bind(null, id)}>
+            <Button type="submit" variant="secondary">
+              Try again
+            </Button>
+          </form>
+        )
+      }
+      hubspotDetails={
+        saved &&
+        crm?.connection?.status === 'connected' &&
+        crmLead && (
+          <form action={saveCrmDetails.bind(null, id)} className="grid gap-3">
+            <label>
+              Job title
+              <input name="title" defaultValue={crmLead.job_title ?? ''} maxLength={120} />
+            </label>
+            <label>
+              Agreed next step
+              <textarea
+                name="next"
+                defaultValue={crmLead.next_step ?? ''}
+                maxLength={500}
+                rows={2}
+              />
+            </label>
+            <Button type="submit" variant="secondary">
+              Save HubSpot details
+            </Button>
+          </form>
+        )
+      }
       canRewrite={!enrichmentDisabled()}
       showPitch={LEGACY_PAGE}
       pageOffer={resolved?.offer}

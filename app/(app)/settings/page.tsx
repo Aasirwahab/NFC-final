@@ -3,6 +3,7 @@ import { isStaffEmail } from '@/lib/auth/staff-check';
 import { requireRep } from '@/lib/db/server';
 import { getProfile, getSetupProgress } from '@/lib/db/rep';
 import { env } from '@/lib/env';
+import { crmConnection } from '@/lib/crm/store';
 import { setupSteps } from '@/lib/rep/onboarding';
 import { emailConfigured } from '@/lib/email/mailer';
 import { ScreenHeader } from '../screen-header';
@@ -15,7 +16,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function SettingsPage() {
   const rep = await requireRep();
-  const profile = await getProfile(rep.userId);
+  const [profile, crm] = await Promise.all([getProfile(rep.userId), crmConnection(rep.userId)]);
   const progress = await getSetupProgress(rep.userId, profile);
   const steps = setupSteps(profile, progress);
   const done = steps.filter((step) => step.done).length;
@@ -80,6 +81,20 @@ export default async function SettingsPage() {
         <div className={styles.settingsCard}>
           <SettingsRow href="/events" title="Events" subtitle="Prep, people and results" />
           <SettingsRow href="/cards" title="NFC cards" subtitle="Stock, assigned, lost" />
+          {env.CRM_ENABLED ? (
+            <SettingsRow
+              href="/settings/crm"
+              title="CRM"
+              subtitle={
+                crm?.status === 'connected'
+                  ? 'HubSpot connected'
+                  : crm
+                    ? 'Reconnect'
+                    : 'Not connected'
+              }
+              warning={crm?.status === 'reconnect' ? 'Reconnect' : undefined}
+            />
+          ) : null}
         </div>
 
         <h2 className={styles.label}>Account</h2>

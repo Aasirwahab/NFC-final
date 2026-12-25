@@ -210,6 +210,21 @@ export const serverEnvSchema = z
         .default('false')
         .transform((v) => v === 'true'),
     ),
+    CRM_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+    CRM_SECRET_KEY: blankAsUnset(z.string().min(32).optional()),
+    CRM_FAKE: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
+    HUBSPOT_CLIENT_ID: blankAsUnset(z.string().trim().optional()),
+    HUBSPOT_CLIENT_SECRET: blankAsUnset(z.string().optional()),
     // Send-only mailbox sign-in. A provider with either value missing is not offered.
     GOOGLE_MAIL_CLIENT_ID: blankAsUnset(z.string().optional()),
     GOOGLE_MAIL_CLIENT_SECRET: blankAsUnset(z.string().optional()),
@@ -250,6 +265,7 @@ export const serverEnvSchema = z
     EXA_API_KEY: blankAsUnset(z.string().optional()),
 
     // Set by Vercel on every deployment. Absent locally.
+    VERCEL: blankAsUnset(z.string().optional()),
     VERCEL_ENV: blankAsUnset(z.enum(['production', 'preview', 'development']).optional()),
 
     /**
@@ -450,6 +466,20 @@ export const serverEnvSchema = z
         path: ['SEARCH_FALLBACK2_API_KEY'],
         message: 'required when SEARCH_FALLBACK2_PROVIDER is set',
       });
+    }
+
+    if (vars.CRM_ENABLED && !vars.CRM_SECRET_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CRM_SECRET_KEY'],
+        message: 'required when CRM_ENABLED is true',
+      });
+    }
+    if (
+      vars.CRM_FAKE &&
+      (vars.VERCEL_ENV !== undefined || vars.VERCEL !== undefined || vars.NODE_ENV === 'production')
+    ) {
+      ctx.addIssue({ code: 'custom', path: ['CRM_FAKE'], message: 'local and test only' });
     }
 
     if (vars.AUTOPILOT_ENABLED && !vars.AUTOPILOT_SECRET_KEY) {

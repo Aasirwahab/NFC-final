@@ -232,6 +232,28 @@ const SEEDS: Seed[] = [
       `insert into public.email_finder_suppressions (user_id, identity_hash)
        values (${q(x.u)}, encode(sha256(convert_to('fixture-${x.n}', 'UTF8')), 'hex'))`,
   },
+  {
+    table: 'crm_oauth',
+    sql: (x) =>
+      `insert into public.crm_oauth (user_id, nonce, expires_at)
+       values (${q(x.u)}, 'nonce-${x.n}', now() + interval '5 minutes')`,
+  },
+  {
+    table: 'crm_connections',
+    sql: (x) =>
+      `insert into public.crm_connections (user_id, account_id, token_cipher)
+       values (${q(x.u)}, '${x.n}', 'v1.test-fixture')`,
+  },
+  {
+    table: 'crm_sync',
+    sql: (x) => `insert into public.crm_sync (session_id, user_id) values (${q(x.s)}, ${q(x.u)})`,
+    childOfSession: true,
+  },
+  {
+    table: 'crm_exported',
+    sql: (x) => `insert into public.crm_exported (session_id) values (${q(x.s)})`,
+    childOfSession: true,
+  },
   // Global, staff-only tables: no owner column, no policy; the API roles must see nothing.
   {
     table: 'early_access_requests',

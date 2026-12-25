@@ -161,6 +161,11 @@ export default function PrivacyPage() {
           </li>
           <li>Transactional email, only when you ask us to send you something</li>
           <li>Calendar booking, only if you book a meeting</li>
+          <li>
+            The rep’s HubSpot account, if they connect it. HubSpot receives business contact details
+            and a meeting note with the event, date, selected topics, agreed next step and follow-up
+            status. Copies already in HubSpot stay there after removal from INSIGNAR.
+          </li>
         </ul>
         <p>
           {/* §23: the sub-processor list is needed for the notice now and for customer DPAs later. */}
