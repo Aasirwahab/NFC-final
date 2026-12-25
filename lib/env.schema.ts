@@ -198,6 +198,13 @@ export const serverEnvSchema = z
         .default('false')
         .transform((v) => v === 'true'),
     ),
+    /** Rep-only lead summary and edits. Needs migration 20261225100000. */
+    NEEDS_SUMMARY_ENABLED: blankAsUnset(
+      z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
+    ),
     /** Autopilot: follow-ups that go by themselves from the rep's own mailbox. Off = nothing changes. */
     AUTOPILOT_ENABLED: blankAsUnset(
       z

@@ -10,6 +10,8 @@ import {
 import { remember } from '@/lib/capture/phone-owner';
 import { offlineStore, type KeptPhoto } from '@/lib/offline/store';
 import { EditPage } from './edit-page';
+import { NeedsSummary } from './needs-summary';
+import type { NeedsSummaryView } from '@/lib/rep/needs-summary-view';
 import Link from 'next/link';
 import { ShareEmail } from './share-email';
 import { JoinCapture } from './join-capture';
@@ -175,6 +177,7 @@ function LeadDetailsForm({
   hubspotRetry,
   hubspotDetails,
   activity,
+  needsSummary,
   requests,
   folds,
   pitch,
@@ -224,6 +227,7 @@ function LeadDetailsForm({
   hubspotRetry?: React.ReactNode;
   hubspotDetails?: React.ReactNode;
   activity?: React.ReactNode;
+  needsSummary?: NeedsSummaryView | null;
   requests?: React.ReactNode;
   folds?: React.ReactNode;
   pitch?: string | null;
@@ -1766,6 +1770,19 @@ function LeadDetailsForm({
             {photoActions}
             {requests}
             {lead}
+            {needsSummary && (
+              <NeedsSummary
+                summary={needsSummary}
+                sessionId={session.id}
+                revision={session.details_revision}
+                onTopics={() => {
+                  check(true);
+                  setEditing(true);
+                  setTopics(true);
+                  requestAnimationFrame(() => publicNote.current?.focus());
+                }}
+              />
+            )}
             <section className={s.panel} id="page">
               {showPitch ? (
                 <>

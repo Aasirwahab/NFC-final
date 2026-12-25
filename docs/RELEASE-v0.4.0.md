@@ -147,3 +147,13 @@ rollback notes. Keep the existing booking rows.
 | `20261224190000_right_moment` | Apply once before deploying, with `RIGHT_MOMENT_ENABLED=false`. | Regenerate database types. Check the service-only functions, session erasure, appointment suppression and the rep-local email cap with synthetic leads. Review the privacy wording before enabling. |
 
 For rollback, turn off `RIGHT_MOMENT_ENABLED` first. The worker finishes queued booking alerts quietly. Restore the previous app before using the SQL rollback notes. The rollback removes the return history, notification settings and booking alert history. Confirm bookings in the calendar before messaging when their completion cannot be verified through the Cal.com webhook.
+
+### Needs summary
+
+| Migration                          | When                                                                            | Checks                                                                                                                                                                                                   |
+| ---------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `20261225100000_needs_summary.sql` | Apply once before enabling `NEEDS_SUMMARY_ENABLED`. The switch defaults to off. | On synthetic leads, check source wording, stale plans, Save and Clear on two phones, owner isolation, erasure and retention. Confirm the prospect page, HubSpot and the team report exclude rep wording. |
+
+For rollback switch off `NEEDS_SUMMARY_ENABLED` and restore the previous app.
+Keep the nullable column to retain rep edits. The migration lists the SQL for
+permanent removal, which also deletes the saved wording.

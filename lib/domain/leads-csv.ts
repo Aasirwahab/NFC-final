@@ -112,6 +112,7 @@ export const LEAD_FIELDS_NEVER_EXPORTED: Record<string, string> = {
   first_view_source: 'only counted per event on the results page (NFC vs QR), not shown per lead',
   chat_response_count: 'only counted per event on the results page, not shown per lead',
   memorable_info: "the rep's private note never leaves the app (spec 4, 23.1)",
+  needs_summary: 'private wording for the lead page',
   id: 'internal identifier',
   user_id: 'internal identifier',
   session_id: 'internal identifier',

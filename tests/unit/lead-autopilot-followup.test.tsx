@@ -13,6 +13,8 @@ const m = vi.hoisted(() => ({
     PERSON_ENRICH_ENABLED: true,
     APIFY_TOKEN: 'unused-test-token',
     NEXT_PUBLIC_APP_URL: 'https://example.test',
+    NEEDS_SUMMARY_ENABLED: false,
+    PLAN_PITCH_ENABLED: false,
   },
 }));
 vi.mock('@/lib/env', () => ({ env: m.flags }));
@@ -28,6 +30,21 @@ vi.mock('@/lib/db/server', () => ({ requireRep: async () => ({ userId: 'rep' }) 
 vi.mock('@/lib/db/service', () => ({
   serviceClient: () => ({
     from: (table: string) => {
+      if (
+        ['chat_messages', 'card_leads', 'session_events'].includes(table) &&
+        m.flags.NEEDS_SUMMARY_ENABLED
+      ) {
+        const unavailable = async () => ({ data: null, error: { code: 'test_offline' } });
+        const query = {
+          select: () => query,
+          eq: () => query,
+          in: () => query,
+          order: () => query,
+          not: () => query,
+          limit: unavailable,
+        };
+        return query;
+      }
       if (!['bookings', 'joined_lead_captures', 'lead_profile'].includes(table))
         throw new Error(`Unexpected read of ${table}`);
       const result = { data: [], error: null };
@@ -73,9 +90,12 @@ const url = 'https://www.linkedin.com/in/made-up-lead';
 
 beforeEach(() => {
   m.flags.FOLLOWUP_COMPOSER_ENABLED = true;
+  m.flags.NEEDS_SUMMARY_ENABLED = false;
+  m.flags.PLAN_PITCH_ENABLED = false;
   m.profileRow = null;
   m.session = {
     id,
+    user_id: 'rep',
     status: 'active',
     event_id: 'example-event',
     details_revision: 1,
@@ -87,7 +107,7 @@ beforeEach(() => {
   };
 });
 
-async function followup() {
+async function leadPage() {
   const stream = await renderToReadableStream(
     await LeadPage({
       params: Promise.resolve({ id }),
@@ -95,9 +115,44 @@ async function followup() {
     }),
   );
   await stream.allReady;
-  const html = await new Response(stream).text();
+  return new Response(stream).text();
+}
+
+async function followup() {
+  const html = await leadPage();
   return html.match(/<section id="follow".*?(?=<section[^>]*><h2[^>]*>Talked about)/)?.[0] ?? '';
 }
+
+it('keeps the Plan fold with F20 off and shows saved facts before their page with F20 on', async () => {
+  m.flags.PLAN_PITCH_ENABLED = true;
+  m.session.research = {
+    plan_details_revision: 1,
+    plan: {
+      their_real_problem: 'A delivery handoff',
+      why_now: null,
+      constraints: ['Keep the existing schedule'],
+      best_service: 'Delivery support',
+      angle: 'Start with the handoff',
+      usable_context: [],
+      never_mention: ['Hidden side project'],
+      intent: 'unknown',
+      next_step: 'Ask who owns dispatch.',
+    },
+  };
+  m.session.prospect_form_answers = [{ label: 'Note', value: 'Please send a checklist.' }];
+  const off = await leadPage();
+  expect(off).toContain('Plan (only you)');
+  expect(off).not.toContain('What they need');
+
+  m.flags.NEEDS_SUMMARY_ENABLED = true;
+  const on = await leadPage();
+  expect(on).not.toContain('Plan (only you)');
+  expect(on).toMatch(/What they need.*Please send a checklist\..*id="page"/s);
+  expect(on).toContain('How we know');
+  expect(on.replaceAll('<!-- -->', '')).toContain('Kept private: 1 detail');
+  expect(on).not.toContain('Hidden side project');
+  expect(on).toContain('id="follow"');
+});
 
 it.each([
   [true, 'Copy &amp; open LinkedIn'],

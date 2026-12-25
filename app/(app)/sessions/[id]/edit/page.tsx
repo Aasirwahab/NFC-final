@@ -68,6 +68,7 @@ import { getAutopilotSettings, leadSend } from '@/lib/autopilot/view';
 import { getConnection } from '@/lib/mailbox';
 import { PlanSection } from './plan-section';
 import { readPlan } from '@/lib/enrich/plan';
+import { loadNeedsSummary } from '@/lib/db/needs-summary';
 import { AboutThem } from './about-them';
 import { ResearchCard } from './research-card';
 import type { Research } from '@/lib/enrich/research';
@@ -472,16 +473,30 @@ async function renderSession(
   const hot = leadGroup(leadState, Boolean(ask), { cardFree: !session.card_id }) === 'hot';
   const formatTimestamp = boardTimestamp(boardDateContext(now, timezone));
   const askAt = ask ? Date.parse(ask.createdAt) : NaN;
-  const plan = env.PLAN_PITCH_ENABLED ? readPlan(session.research) : null;
+  const summaryEnabled = env.NEEDS_SUMMARY_ENABLED;
+  const plan = env.PLAN_PITCH_ENABLED && !summaryEnabled ? readPlan(session.research) : null;
   const peopleNavigation = peopleNav ? (
     <Neighbours owner={rep.userId} id={id} nav={peopleNav} order={ordered.map((x) => x.id)} />
   ) : null;
-  const [resolved, facts] = session.details_completed_at
-    ? await Promise.all([
-        previewForRep(rep.userId, id, pageCode ?? digitalPage?.code),
-        loadLeadFacts(id),
-      ])
-    : [null, null];
+  const [resolved, facts, needsSummary] = await Promise.all([
+    session.details_completed_at
+      ? previewForRep(rep.userId, id, pageCode ?? digitalPage?.code)
+      : null,
+    session.details_completed_at ? loadLeadFacts(id) : null,
+    summaryEnabled
+      ? loadNeedsSummary(
+          rep.userId,
+          session,
+          ask?.kind ??
+            (requestStatus?.status === 'open'
+              ? requestStatus.kind === 'call'
+                ? 'call'
+                : 'details'
+              : null),
+          Boolean(activeBooking),
+        )
+      : null,
+  ]);
   const lead = (
     <>
       <LeadSummary
@@ -571,8 +586,17 @@ async function renderSession(
           hasLeadPage={Boolean(digitalPage || pageCode)}
         />
       }
+      needsSummary={needsSummary}
       folds={
         <>
+          {needsSummary && needsSummary.kept !== null && (
+            <details className={s.panel}>
+              <summary>How we know</summary>
+              <p className="text-ink-2 text-sm">
+                Kept private: {needsSummary.kept} {needsSummary.kept === 1 ? 'detail' : 'details'}
+              </p>
+            </details>
+          )}
           {plan && (
             <details className={s.panel} id="plan">
               <summary>Plan (only you)</summary>
@@ -635,7 +659,7 @@ async function renderSession(
         )
       }
       manualFollowUp={showAutopilot && autopilotSend ? reach : null}
-      session={session}
+      session={{ ...session, needs_summary: null }}
       niches={event?.niches ?? []}
       fallbackProblems={playbookProblems}
       eventName={event?.name ?? null}
