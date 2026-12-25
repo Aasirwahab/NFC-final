@@ -387,18 +387,11 @@
 .bookNow > .stack {
   min-height: 100%;
 }
+/* The sheet draws its own handle; this only makes it draggable. */
 .bookHandle {
-  display: grid;
-  height: 24px;
-  place-items: center;
+  height: 40px;
+  margin: -30px 0 -10px;
   touch-action: none;
-}
-.bookHandle::before {
-  content: '';
-  width: 36px;
-  height: 4px;
-  border-radius: 4px;
-  background: var(--line);
 }
 .bookCalendar {
   flex: 1;
