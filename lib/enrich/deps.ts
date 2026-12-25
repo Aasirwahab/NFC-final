@@ -34,7 +34,7 @@ export function productionEnrichDeps(): EnrichDeps {
     async commit({ sessionId, research, pitch, model, prompt, revision }) {
       const { data, error } = await db.rpc('complete_enrichment', {
         p_session_id: sessionId,
-        p_research: research as unknown as Json,
+        p_research: { ...research, plan_details_revision: revision } as unknown as Json,
         p_pitch: pitch,
         p_model: model,
         p_revision: revision,
@@ -47,7 +47,7 @@ export function productionEnrichDeps(): EnrichDeps {
     async reject({ sessionId, research, reason, revision }) {
       const { data, error } = await db.rpc('reject_enrichment', {
         p_session_id: sessionId,
-        p_research: research as unknown as Json,
+        p_research: { ...research, plan_details_revision: revision } as unknown as Json,
         p_reason: reason,
         p_revision: revision,
       });

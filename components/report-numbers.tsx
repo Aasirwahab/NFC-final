@@ -43,13 +43,13 @@ export function TopicCounts({
           <span>
             <bdi>{name}</bdi>
           </span>
-          <span className="shrink-0 font-bold">{count}</span>
+          <strong className="shrink-0">{count}</strong>
         </li>
       ))}
       {other ? (
         <li className={rowClassName}>
           <span>Something else</span>
-          <span className="shrink-0 font-bold">{other}</span>
+          <strong className="shrink-0">{other}</strong>
         </li>
       ) : null}
     </ul>

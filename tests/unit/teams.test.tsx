@@ -250,7 +250,7 @@ describe('the event report', () => {
       <ShareReport id={id} live={0} topics={[{ name: 'Late deliveries', count: 2 }]} />,
     );
     expect(page.indexOf('Late deliveries')).toBeLessThan(page.indexOf('Include topics'));
-    expect(page).toContain('<strong>Off</strong>');
+    expect(page).toContain('>Off</strong>');
     expect(page).not.toContain('checked');
     answers({ team_report_share: '2027-01-24T00:00:00Z' });
     await createLink(id, []);

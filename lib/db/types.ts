@@ -2092,6 +2092,7 @@ export type Database = {
           autopilot_ignored_submission_hash: string | null;
           capture_email_shared_at: string | null;
           capture_email_reviewed: boolean;
+          needs_summary: Json | null;
         };
         Insert: {
           id: string;
@@ -2151,6 +2152,7 @@ export type Database = {
           autopilot_ignored_submission_hash?: string | null;
           capture_email_shared_at?: string | null;
           capture_email_reviewed?: boolean;
+          needs_summary?: Json | null;
         };
         Update: {
           id?: string;
@@ -2210,6 +2212,7 @@ export type Database = {
           autopilot_ignored_submission_hash?: string | null;
           capture_email_shared_at?: string | null;
           capture_email_reviewed?: boolean;
+          needs_summary?: Json | null;
         };
         Relationships: [
           {
@@ -2754,6 +2757,17 @@ export type Database = {
       team_purge_invites: { Args: Record<never, never>; Returns: number };
       team_report_unshare: { Args: { p_actor: string; p_team_event: string }; Returns: undefined };
       team_report_open: { Args: { p_hash: string }; Returns: Json };
+      save_needs_summary: {
+        Args: {
+          p_session_id: string;
+          p_user_id: string;
+          p_revision: number;
+          p_version: string | null;
+          p_line: string;
+          p_text: string | null;
+        };
+        Returns: string;
+      };
       crm_consume_state: { Args: { p_user_id: string; p_nonce: string }; Returns: boolean };
       crm_connect: {
         Args: { p_user_id: string; p_nonce: string; p_account_id: string; p_cipher: string };

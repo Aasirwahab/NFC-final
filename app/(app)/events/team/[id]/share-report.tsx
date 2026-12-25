@@ -38,7 +38,7 @@ export function ShareReport({ id, live, topics }: { id: string; live: number; to
             <details className={styles.folded}>
               <summary>
                 Topics on the shared page
-                <strong>{include ? 'On' : 'Off'}</strong>
+                <strong className="flex-1 text-end">{include ? 'On' : 'Off'}</strong>
               </summary>
               <div className={styles.foldedBody}>
                 <p>The reader would see exactly this. Check it names nobody.</p>

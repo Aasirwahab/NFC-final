@@ -176,3 +176,13 @@ to its leads stop; the last manager cannot leave. The report counts live leads, 
 leads are erased, deleted or reach the retention limit. A removed rep keeps, in their own account,
 the leads they captured. Deleting that account removes those leads from the report too. Deleting the
 account of a team's only manager leaves the team without one; staff then create a new team.
+
+### Needs summary
+
+| Migration                          | When                                                                            | Checks                                                                                                                                                                                                   |
+| ---------------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `20261225100000_needs_summary.sql` | Apply once before enabling `NEEDS_SUMMARY_ENABLED`. The switch defaults to off. | On synthetic leads, check source wording, stale plans, Save and Clear on two phones, owner isolation, erasure and retention. Confirm the prospect page, HubSpot and the team report exclude rep wording. |
+
+For rollback switch off `NEEDS_SUMMARY_ENABLED` and restore the previous app.
+Keep the nullable column to retain rep edits. The migration lists the SQL for
+permanent removal, which also deletes the saved wording.

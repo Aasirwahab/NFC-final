@@ -36,6 +36,17 @@ describe('server environment (§22.3)', () => {
     ).toBe(true);
   });
 
+  it.each([
+    [undefined, false],
+    ['', false],
+    ['false', false],
+    ['true', true],
+  ])('sets the needs summary switch from %s to %s', (value, enabled) => {
+    expect(
+      serverEnvSchema.parse({ ...valid, NEEDS_SUMMARY_ENABLED: value }).NEEDS_SUMMARY_ENABLED,
+    ).toBe(enabled);
+  });
+
   it('keeps people search off by default and requires an Exa key when enabled', () => {
     expect(serverEnvSchema.parse(valid).PEOPLE_SEARCH_ENABLED).toBe(false);
     const enabled = { ...valid, PEOPLE_SEARCH_ENABLED: 'true' };

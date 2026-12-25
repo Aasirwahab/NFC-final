@@ -24,7 +24,7 @@ const SINGLE_AUTH_API: [methods: string[], path: RegExp][] = [
   [['POST', 'DELETE'], /^\/api\/sessions\/[^/]+\/profile$/],
   [
     ['POST'],
-    /^\/api\/sessions\/[^/]+\/(?:card|channel|event|followup\/(?:compose|met|sent)|pitch\/(?:approve|rating)|profile\/retry|re-enrich|release|requests\/[^/]+\/done|void|website)$/,
+    /^\/api\/sessions\/[^/]+\/(?:card|channel|event|followup\/(?:compose|met|sent)|needs-summary|pitch\/(?:approve|rating)|profile\/retry|re-enrich|release|requests\/[^/]+\/done|void|website)$/,
   ],
 ];
 

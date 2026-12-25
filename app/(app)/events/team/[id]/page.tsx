@@ -99,10 +99,13 @@ function Report({ id, report }: { id: string; report: TeamReport }) {
         <p className={styles.emptyWork}>No one saved yet</p>
       )}
 
-      <details className={styles.folded}>
+      {/* Keyed on the cost, so saving one folds the form away. */}
+      <details key={`${report.cost}${report.currency}`} className={styles.folded}>
         <summary>
           Stand cost
-          <strong>{report.cost ? money(report.cost, report.currency) : 'Add'}</strong>
+          <strong className="flex-1 text-end">
+            {report.cost ? money(report.cost, report.currency) : 'Add'}
+          </strong>
         </summary>
         <div className={styles.foldedBody}>
           <CostForm id={id} cost={report.cost} currency={report.currency} />
