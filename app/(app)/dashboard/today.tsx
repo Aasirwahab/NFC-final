@@ -16,6 +16,7 @@ import type { BoardSession, EventSummary, FollowupItem } from '@/lib/db/rep';
 import { askActionLabel, boardDateContext, boardTimestamp, relativeTime } from '@/lib/rep/board';
 import {
   openedNotBooked,
+  cameBackToPage,
   todayMode,
   todayQueue,
   todaySections,
@@ -69,9 +70,11 @@ function rowFor(
     row.description = 'Reminder due';
     row.end = 'Open';
     row.action = 'Open reminder';
-  } else if (reason === 'booking') {
-    row.description = 'Opened booking, not booked';
-    row.end = relativeTime(session.bookingOpenedAt!, now).replace(/ ago$/, '');
+  } else if (reason === 'booking' || reason === 'return') {
+    row.description =
+      reason === 'booking' ? 'Opened booking, not booked' : 'Came back to your page';
+    const signalAt = reason === 'booking' ? session.bookingOpenedAt : session.pageReturnedAt;
+    row.end = relativeTime(signalAt!, now).replace(/ ago$/, '');
     if (needsContact(session)) {
       const { label, target } = recoveryAction(session.prospect_name, session.prospect_company);
       row.href = tabHref(lead.id, 'details') + target;
@@ -122,6 +125,7 @@ export function Today({
   autopilotPlanned = [],
   autopilotNeeds = [],
   batch = [],
+  rightMoment = false,
   autopilot,
   firstRun,
 }: {
@@ -141,6 +145,7 @@ export function Today({
   autopilotPlanned?: string[];
   autopilotNeeds?: Pick<NeedItem, 'sessionId' | 'kind' | 'reason' | 'manualChannel'>[];
   batch?: BatchItem[];
+  rightMoment?: boolean;
   autopilot?: ReactNode;
 }) {
   const dateContext = boardDateContext(now, timezone);
@@ -228,6 +233,18 @@ export function Today({
           Date.parse(b.cardProps.session.bookingOpenedAt!) -
           Date.parse(a.cardProps.session.bookingOpenedAt!),
       ),
+    return: rightMoment
+      ? leads
+          .filter(
+            ({ id, booked, cardProps }) =>
+              !planned.has(id) && cameBackToPage(cardProps.session, booked, now.getTime()),
+          )
+          .sort(
+            (a, b) =>
+              Date.parse(b.cardProps.session.pageReturnedAt!) -
+              Date.parse(a.cardProps.session.pageReturnedAt!),
+          )
+      : [],
     recovery: leads
       .filter(({ id, cardProps }) => !planned.has(id) && needsContact(cardProps.session))
       .sort(todayWorkOrder),
@@ -238,6 +255,12 @@ export function Today({
     send: toSend.sort(todayWorkOrder),
     batch: batch.map(({ sessionId }) => ({ id: sessionId })),
   });
+  const visibleBatch = rightMoment
+    ? batch.filter(({ sessionId }) => {
+        const reason = queue.assigned.get(sessionId);
+        return reason !== 'booking' && reason !== 'return';
+      })
+    : batch;
   const waitingCount = queue.count;
   const todo = [...queue.assigned.keys()]
     .filter(
@@ -254,7 +277,9 @@ export function Today({
       autopilotByLead.get(lead.id),
     );
   const hero = next && makeRow(next);
-  const nextUp = hero ? <NextUp row={hero} phoneOff={phoneOff} quiet={batch.length > 0} /> : null;
+  const nextUp = hero ? (
+    <NextUp row={hero} phoneOff={phoneOff} quiet={visibleBatch.length > 0} />
+  ) : null;
   const recent = leads.filter((lead) => !queue.assigned.has(lead.id) && inView(lead));
   const done = recent.sort((a, b) => b.registeredAt - a.registeredAt);
   const waiting = replyNow.reduce(
@@ -309,14 +334,14 @@ export function Today({
 
           {nextReason === 'callback' && nextUp}
           {autopilot}
-          <BatchReview items={batch} />
+          <BatchReview items={visibleBatch} />
           <TodayTabs
             replies={waiting}
             hero={nextReason !== 'callback' && nextUp}
             todo={
               <TodayRows
                 rows={todo.map(makeRow)}
-                empty={next || batch.length ? 'Nothing else to do.' : 'All clear.'}
+                empty={next || visibleBatch.length ? 'Nothing else to do.' : 'All clear.'}
               />
             }
             done={<TodayRows rows={done.map(makeRow)} empty="Nobody here yet." />}

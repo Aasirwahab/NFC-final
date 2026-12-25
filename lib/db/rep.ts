@@ -149,6 +149,7 @@ export type BoardSession = SessionListItem &
     bookings: (Pick<Row<'bookings'>, 'status'> & Partial<Pick<Row<'bookings'>, 'starts_at'>>)[];
     /** When the prospect last opened the booking calendar. */
     bookingOpenedAt?: string | null;
+    pageReturnedAt?: string | null;
     /** The latest send; followup_sent_at keeps only the first. */
     lastSentAt?: string | null;
     callbackRequestedAt?: string | null;
@@ -177,12 +178,12 @@ async function readSessionPages<T extends { id: string }>(
 
 export function listSessions(
   userId: string,
-  filter: SessionFilter & { board: true },
+  filter: SessionFilter & { board: true; pageReturns?: boolean },
 ): Promise<BoardSession[]>;
 export function listSessions(userId: string, filter?: SessionFilter): Promise<SessionListItem[]>;
 export async function listSessions(
   userId: string,
-  filter: SessionFilter & { board?: boolean } = {},
+  filter: SessionFilter & { board?: boolean; pageReturns?: boolean } = {},
 ): Promise<SessionListItem[]> {
   const db = serviceClient();
   const sessionsQuery = (columns: string) => {
@@ -209,13 +210,14 @@ export async function listSessions(
         status: string;
       })[];
       booking_opens?: { occurred_at: string }[];
+      page_returns?: { occurred_at: string }[];
       prospect_consent_at: string | null;
       callback_events?: { occurred_at: string }[];
       followup_events?: { created_at: string }[];
     };
     const readPage = async (after?: string) => {
       let query = sessionsQuery(
-        `${SESSION_LIST_COLUMNS}, view_count, last_viewed_at, prospect_phone, prospect_consent_at, problems, custom_problems, memorable_info, details_revision, pitch_approved_revision, followup_outcome, followup_sent_at, rep_pitch, bookings(status, starts_at), prospect_requests(id, status, channel, created_at, best_time), booking_opens:session_events(occurred_at), callback_events:session_events(occurred_at), followup_events(created_at)`,
+        `${SESSION_LIST_COLUMNS}, view_count, last_viewed_at, prospect_phone, prospect_consent_at, problems, custom_problems, memorable_info, details_revision, pitch_approved_revision, followup_outcome, followup_sent_at, rep_pitch, bookings(status, starts_at), prospect_requests(id, status, channel, created_at, best_time), booking_opens:session_events(occurred_at), callback_events:session_events(occurred_at), followup_events(created_at)${filter.pageReturns ? ', page_returns:session_events(occurred_at)' : ''}`,
       )
         .eq('prospect_requests.status', 'open')
         // Two reads of one table: without its own alias, each filter lands on the wrong one.
@@ -232,6 +234,12 @@ export async function listSessions(
         .limit(1, { referencedTable: 'followup_events' })
         .order('id')
         .limit(SESSION_PAGE_SIZE);
+      if (filter.pageReturns) {
+        query = query
+          .eq('page_returns.type', 'page_returned')
+          .order('occurred_at', { referencedTable: 'page_returns', ascending: false })
+          .limit(1, { referencedTable: 'page_returns' });
+      }
       if (after) query = query.gt('id', after);
       return readMany('rep sessions read', await query.returns<BoardRow[]>());
     };
@@ -242,6 +250,7 @@ export async function listSessions(
         rep_pitch,
         prospect_requests,
         booking_opens,
+        page_returns,
         followup_events,
         prospect_consent_at,
         callback_events,
@@ -252,6 +261,7 @@ export async function listSessions(
           ...listLeadIdentity(row),
           has_rep_pitch: Boolean(rep_pitch?.trim()),
           bookingOpenedAt: booking_opens?.[0]?.occurred_at ?? null,
+          ...(filter.pageReturns ? { pageReturnedAt: page_returns?.[0]?.occurred_at ?? null } : {}),
           lastSentAt: followup_events?.[0]?.created_at ?? null,
           callbackRequestedAt:
             row.prospect_submitted_email &&

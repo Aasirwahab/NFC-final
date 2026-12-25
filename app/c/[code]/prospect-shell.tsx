@@ -11,8 +11,10 @@ export const ChatOpenContext = createContext(false);
 export function ProspectShell({
   className,
   children,
+  rightMoment,
 }: {
   className: string;
+  rightMoment?: boolean;
   children: React.ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -76,7 +78,7 @@ export function ProspectShell({
 
   return (
     <ChatOpenContext.Provider value={chatOpen}>
-      <CtaChainProvider>
+      <CtaChainProvider rightMoment={rightMoment}>
         <div ref={root} className={className} data-chat-open={chatOpen}>
           {children}
         </div>

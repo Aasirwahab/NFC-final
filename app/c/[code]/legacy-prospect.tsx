@@ -298,7 +298,10 @@ export function ProspectView({
 
   return (
     // A private note from one person: recognition first, one action, nothing that competes with it.
-    <ProspectShell className={`${styles.surface} ${styles.publicPage} ${styles.prospectPage}`}>
+    <ProspectShell
+      rightMoment={env.RIGHT_MOMENT_ENABLED}
+      className={`${styles.surface} ${styles.publicPage} ${styles.prospectPage}`}
+    >
       <Header rep={rep} business={business} />
 
       <main className="flex-1">

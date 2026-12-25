@@ -1,9 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ email: false, ran: 0 }));
+const state = vi.hoisted(() => ({ email: false, rightMoment: false, ran: 0 }));
 
 vi.mock('server-only', () => ({}));
-vi.mock('@/lib/env', () => ({ env: { VERCEL_ENV: 'development' } }));
+vi.mock('@/lib/env', () => ({
+  env: {
+    VERCEL_ENV: 'development',
+    get RIGHT_MOMENT_ENABLED() {
+      return state.rightMoment;
+    },
+  },
+}));
 vi.mock('@/lib/ai/models', () => ({ enrichmentDisabled: () => false }));
 vi.mock('@/lib/email/mailer', () => ({ emailConfigured: () => state.email }));
 vi.mock('@/lib/enrich/deps', () => ({ productionEnrichDeps: () => ({}) }));
@@ -20,7 +27,13 @@ vi.mock('@/lib/notify/contact', () => ({
 vi.mock('@/lib/notify/contact-deps', () => ({ productionNotifyContactDeps: () => ({}) }));
 vi.mock('@/lib/notify/digest', () => ({ createEventDigestHandler: () => async () => undefined }));
 vi.mock('@/lib/notify/digest-deps', () => ({ productionEventDigestDeps: () => ({}) }));
-vi.mock('@/lib/notify/deps', () => ({ productionNotifyTapDeps: () => ({}) }));
+vi.mock('@/lib/notify/deps', () => ({
+  productionNotifyTapDeps: () => ({}),
+  productionNotifyBookingDeps: () => ({}),
+}));
+vi.mock('@/lib/notify/booking', () => ({
+  createNotifyBookingHandler: () => async () => void (state.ran += 1),
+}));
 vi.mock('@/lib/notify/tap', () => ({ createNotifyTapHandler: () => async () => undefined }));
 
 import { handlers } from '@/lib/jobs/handlers';
@@ -49,4 +62,16 @@ describe.each(['notify_contact', 'notify_card_lead'])('%s without a mail provide
     expect(state.ran).toBe(1);
     expect(warn).not.toHaveBeenCalled();
   });
+});
+
+it('finishes queued booking jobs quietly with the switch off', async () => {
+  state.ran = 0;
+  state.email = true;
+  state.rightMoment = false;
+  await handlers.notify_booking!(context);
+  expect(state.ran).toBe(0);
+
+  state.rightMoment = true;
+  await handlers.notify_booking!(context);
+  expect(state.ran).toBe(1);
 });

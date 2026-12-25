@@ -8,7 +8,7 @@ import { CalCalendar } from '@/components/cal-calendar';
 import { useRouter } from 'next/navigation';
 import { Video } from 'lucide-react';
 import type { BookingLink } from '@/lib/booking/link';
-import { apiSend } from '@/lib/http/client';
+import { trackBookingOpen } from '@/lib/landing/interaction';
 import { scheduleBookingRefresh } from '@/lib/booking/refresh';
 import { useCtaChain } from './cta-chain';
 import { BOOK_MEETING_LABEL } from '@/lib/landing/cta';
@@ -139,9 +139,8 @@ export function BookMeetingAction({
   /** quiet: outlined, when something else is the main action. row: a repeat lower down. */
   variant?: 'main' | 'quiet' | 'row';
 }) {
-  const { bookRequests, requestBook } = useCtaChain();
-  // A count, not a gate: a failure here must never stop anyone booking.
-  const count = () => apiSend(`/api/landing/${code}/booking-opened`, 'POST').catch(() => {});
+  const { bookRequests, requestBook, rightMoment } = useCtaChain();
+  const count = (trusted: boolean) => trackBookingOpen(code, rightMoment, trusted);
 
   const className =
     variant === 'main' ? `${styles.primaryAction} ${styles.bookAction}` : page.quietButton;
@@ -157,7 +156,7 @@ export function BookMeetingAction({
           href={link.href}
           target="_blank"
           rel="noopener noreferrer"
-          onClick={() => void count()}
+          onClick={(event) => count(event.isTrusted)}
           className={className}
         >
           <Video className="h-5 w-5" aria-hidden="true" />
@@ -173,9 +172,9 @@ export function BookMeetingAction({
     <button
       id={id}
       type="button"
-      onClick={() => {
+      onClick={(event) => {
         requestBook();
-        void count();
+        count(event.isTrusted);
       }}
       className={className}
     >

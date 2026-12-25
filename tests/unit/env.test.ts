@@ -26,6 +26,16 @@ describe('server environment (§22.3)', () => {
     expect(parsed.MODEL_PITCH).toBe('mock');
   });
 
+  it('keeps right moment off unless explicitly enabled', () => {
+    expect(serverEnvSchema.parse(valid).RIGHT_MOMENT_ENABLED).toBe(false);
+    expect(
+      serverEnvSchema.parse({ ...valid, RIGHT_MOMENT_ENABLED: 'false' }).RIGHT_MOMENT_ENABLED,
+    ).toBe(false);
+    expect(
+      serverEnvSchema.parse({ ...valid, RIGHT_MOMENT_ENABLED: 'true' }).RIGHT_MOMENT_ENABLED,
+    ).toBe(true);
+  });
+
   it('keeps people search off by default and requires an Exa key when enabled', () => {
     expect(serverEnvSchema.parse(valid).PEOPLE_SEARCH_ENABLED).toBe(false);
     const enabled = { ...valid, PEOPLE_SEARCH_ENABLED: 'true' };

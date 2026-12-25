@@ -102,7 +102,9 @@ export default async function SettingsPage() {
           <SettingsRow
             href="/settings/privacy"
             title="Account and privacy"
-            subtitle="Sign out, data, notices"
+            subtitle={
+              env.RIGHT_MOMENT_ENABLED ? 'Sign out, alerts, privacy' : 'Sign out, data, notices'
+            }
             warning={emailConfigured() ? undefined : 'Email alerts off'}
           />
           <SettingsRow

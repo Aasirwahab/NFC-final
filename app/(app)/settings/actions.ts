@@ -487,3 +487,19 @@ export async function saveFollowupAction(
   revalidatePath('/settings/card');
   return { saved: true };
 }
+
+export async function setBookingAlertAction(enabled: boolean): Promise<SettingsState> {
+  const { userId } = await requireRep();
+  if (!env.RIGHT_MOMENT_ENABLED || typeof enabled !== 'boolean') {
+    return { error: 'Could not save your notification setting.' };
+  }
+  const { data, error } = await serviceClient()
+    .from('profiles')
+    .update({ notify_booking_enabled: enabled })
+    .eq('id', userId)
+    .select('id')
+    .maybeSingle();
+  if (error || !data) return { error: 'Could not save your notification setting.' };
+  revalidatePath('/settings/privacy');
+  return { saved: true };
+}

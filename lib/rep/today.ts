@@ -123,12 +123,13 @@ export function todayWorkOrder(a: Pick<TodayLead, 'opened' | 'registeredAt' | 'i
 }
 
 export type QueueReason =
-  'callback' | 'reply' | 'due' | 'booking' | 'needs' | 'recovery' | 'send' | 'batch';
+  'callback' | 'reply' | 'due' | 'booking' | 'return' | 'needs' | 'recovery' | 'send' | 'batch';
 const queuePriority: QueueReason[] = [
   'callback',
   'reply',
   'due',
   'booking',
+  'return',
   'recovery',
   'needs',
   'send',
@@ -137,27 +138,46 @@ const queuePriority: QueueReason[] = [
 
 // Long enough to finish booking before the rep is told they did not.
 const BOOKING_GRACE_MS = 30 * 60_000;
-const BOOKING_LEAD_MS = 14 * 86_400_000;
+const SIGNAL_LEAD_MS = 14 * 86_400_000;
+
+type FollowupState = {
+  followup_sent_at?: string | null;
+  lastSentAt?: string | null;
+  followup_outcome?: string | null;
+};
+
+function waitingAfter(
+  lead: FollowupState,
+  booked: boolean,
+  signalAt: string | null | undefined,
+  now: number,
+  grace: number,
+): boolean {
+  const opened = Date.parse(signalAt ?? '');
+  if (booked || !Number.isFinite(opened)) return false;
+  if (now - opened < grace || now - opened > SIGNAL_LEAD_MS) return false;
+  if (['dropped', 'replied', 'met_in_person'].includes(lead.followup_outcome ?? '')) return false;
+  return ![lead.followup_sent_at, lead.lastSentAt].some((at) => Date.parse(at ?? '') >= opened);
+}
 
 /**
  * They opened the calendar and did not book: the rep's cue to get in touch. It clears once
  * they book, the rep sends something after it, the lead is closed, or two weeks pass.
  */
 export function openedNotBooked(
-  lead: {
-    bookingOpenedAt?: string | null;
-    followup_sent_at?: string | null;
-    lastSentAt?: string | null;
-    followup_outcome?: string | null;
-  },
+  lead: FollowupState & { bookingOpenedAt?: string | null },
   booked: boolean,
   now: number,
 ): boolean {
-  const opened = Date.parse(lead.bookingOpenedAt ?? '');
-  if (booked || !Number.isFinite(opened)) return false;
-  if (now - opened < BOOKING_GRACE_MS || now - opened > BOOKING_LEAD_MS) return false;
-  if (['dropped', 'replied', 'met_in_person'].includes(lead.followup_outcome ?? '')) return false;
-  return ![lead.followup_sent_at, lead.lastSentAt].some((at) => Date.parse(at ?? '') >= opened);
+  return waitingAfter(lead, booked, lead.bookingOpenedAt, now, BOOKING_GRACE_MS);
+}
+
+export function cameBackToPage(
+  lead: FollowupState & { pageReturnedAt?: string | null },
+  booked: boolean,
+  now: number,
+): boolean {
+  return waitingAfter(lead, booked, lead.pageReturnedAt, now, 0);
 }
 
 export function todayQueue(groups: Record<QueueReason, readonly { id: string }[]>) {
